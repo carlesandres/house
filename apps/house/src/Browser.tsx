@@ -357,7 +357,6 @@ export const Browser = ({
 		error: null,
 		diagnostics: [],
 	}))
-	const [discoveryErrorStatus, setDiscoveryErrorStatus] = useState<string | null>(null)
 	const liveSnapshot = navigatorRef.current?.getSnapshot() ?? navigatorSnapshot
 	const displayedFiles = liveSnapshot.filteredFiles
 	const selected = liveSnapshot.selectedFile
@@ -407,10 +406,10 @@ export const Browser = ({
 	const fatalDiagnostic =
 		[...liveSnapshot.diagnostics].reverse().find((diagnostic) => !isSkippedDirectory(diagnostic)) ??
 		(liveSnapshot.error ? { phase: "watch" as const, error: liveSnapshot.error } : null)
-	// A failure ends discovery, so it outranks the skipped-directory warning.
+	// A failure ends discovery, so it outranks the skipped-directory warning. It is derived from
+	// the navigator's diagnostics, which the engine clears once the failed phase succeeds.
 	const fatalDiscoveryStatus =
-		discoveryErrorStatus ??
-		(fatalDiagnostic === null ? null : formatFatalDiscoveryStatus(fatalDiagnostic))
+		fatalDiagnostic === null ? null : formatFatalDiscoveryStatus(fatalDiagnostic)
 	const diagnosticStatus =
 		fatalDiscoveryStatus ??
 		(skippedDiagnostics.length > 0
@@ -1628,7 +1627,6 @@ export const Browser = ({
 					onSelectedFileInvalidated={(file) => invalidateSelectedReader(file)}
 					onDiagnostic={(diagnostic: Diagnostic) => {
 						const skipped = isSkippedDirectory(diagnostic)
-						if (!skipped) setDiscoveryErrorStatus(formatFatalDiscoveryStatus(diagnostic))
 						setNavigatorSnapshot((current) => ({
 							...current,
 							scanning: skipped ? current.scanning : false,
