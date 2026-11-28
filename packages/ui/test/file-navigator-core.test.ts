@@ -307,6 +307,42 @@ describe("File Navigator synchronization", () => {
 		})
 	})
 
+	test("names the phase of a failed start in its diagnostic", async () => {
+		await withRoot(async (root) => {
+			const failingWatcher: InternalWatcher = {
+				subscribe: () => Promise.reject(new Error("Error starting FSEvents stream")),
+			}
+			const watchFailures: string[] = []
+			const watchCore = new FileNavigatorCore(
+				{
+					root,
+					policy: policy(),
+					consistencyIntervalMs: null,
+					onDiagnostic: (diagnostic) =>
+						watchFailures.push(`${diagnostic.phase}: ${diagnostic.error.message}`),
+				},
+				failingWatcher,
+			)
+			await expect(watchCore.start()).rejects.toThrow("Error starting FSEvents stream")
+			expect(watchFailures).toEqual(["watch: Error starting FSEvents stream"])
+			await watchCore.close()
+
+			const scanFailures: string[] = []
+			const scanCore = new FileNavigatorCore(
+				{
+					root: join(root, "missing"),
+					policy: policy(),
+					consistencyIntervalMs: null,
+					onDiagnostic: (diagnostic) => scanFailures.push(diagnostic.phase),
+				},
+				new FakeWatcher(),
+			)
+			await expect(scanCore.start()).rejects.toThrow("ENOENT")
+			expect(scanFailures).toEqual(["scan"])
+			await scanCore.close()
+		})
+	})
+
 	test("publishes authoritative mutations, shares refresh, and ignores late generations", async () => {
 		await withRoot(async (root) => {
 			const selectedInvalidations: string[] = []

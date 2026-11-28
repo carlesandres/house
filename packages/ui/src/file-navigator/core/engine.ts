@@ -320,9 +320,17 @@ export class FileNavigatorCore {
 			watchRoots: [],
 		}
 		this.#candidate = generation
+		// Which step a failure belongs to: reading the tree is "scan", subscribing the watcher is
+		// "watch". Diagnostics report it so the UI can name what failed.
+		let phase: Diagnostic["phase"] = "scan"
+		const subscribe = async (): Promise<void> => {
+			phase = "watch"
+			await this.#subscribe(generation, generation.watchRoots)
+			phase = "scan"
+		}
 		try {
 			generation.watchRoots = Object.freeze([await physicalWatchRoot(generation.root)])
-			await this.#subscribe(generation, generation.watchRoots)
+			await subscribe()
 			this.#clearPhase("scan")
 			let topology: Generation["watchDirectories"] | null = null
 			let finalFiles: readonly FileRecord[] = []
@@ -347,7 +355,7 @@ export class FileNavigatorCore {
 								left < right ? -1 : left > right ? 1 : 0,
 							),
 						)
-						await this.#subscribe(generation, generation.watchRoots)
+						await subscribe()
 					},
 					onBatch: (files, complete) => {
 						if (!(initial && this.#isCurrentCandidate(generation))) {
@@ -371,7 +379,7 @@ export class FileNavigatorCore {
 				) {
 					topology = result.watchDirectories
 					generation.watchRoots = result.watchRoots
-					await this.#subscribe(generation, generation.watchRoots)
+					await subscribe()
 					continue
 				}
 				generation.watchDirectories = result.watchDirectories
@@ -409,7 +417,7 @@ export class FileNavigatorCore {
 			}
 			if (this.#candidate === generation) this.#candidate = null
 			await this.#closeGeneration(generation)
-			if (current) this.#diagnose("watch", error)
+			if (current) this.#diagnose(phase, error)
 			throw error
 		}
 	}

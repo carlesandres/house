@@ -104,8 +104,6 @@ export const formatPartialDiscoveryStatus = ({
 	return `scan incomplete: skipped ${skippedCount} ${noun}${suffix}`
 }
 
-export const formatFatalDiscoveryStatus = (): string => "scan failed: unable to read discovery root"
-
 const buildDiscoveryPolicy = (
 	show: readonly ShowCategory[],
 	extensions: readonly string[],

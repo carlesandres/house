@@ -108,6 +108,11 @@ export interface FileNavigatorProps {
 
 const emptyPolicy: DiscoveryPolicy = Object.freeze({ revision: 0 })
 
+// The scanner reports a directory it cannot read and keeps going, so this diagnostic is a
+// warning: it neither fails the scan nor ends it.
+const isSkippedDirectory = (diagnostic: Diagnostic): boolean =>
+	diagnostic.error.message.startsWith("skipped directory:")
+
 const snapshotOf = (
 	core: FileNavigatorCore | null,
 	root: string,
@@ -122,12 +127,10 @@ const snapshotOf = (
 	selectedIndex: core?.selectedIndex ?? null,
 	scanning,
 	watching: core?.watching ?? false,
-	error:
-		core && !core.diagnostics.at(-1)?.error.message.startsWith("skipped directory:")
-			? (core.diagnostics.at(-1)?.error ?? null)
-			: core
-				? null
-				: error,
+	error: core
+		? ([...core.diagnostics].reverse().find((diagnostic) => !isSkippedDirectory(diagnostic))
+				?.error ?? null)
+		: error,
 	diagnostics: core?.diagnostics ?? Object.freeze([]),
 })
 
@@ -315,9 +318,10 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 						onSelectedInvalidation: (file, event) =>
 							callbacks.current.onSelectedFileInvalidated?.(file, event),
 						onDiagnostic: (diagnostic) => {
-							if (!diagnostic.error.message.startsWith("skipped directory:"))
+							if (!isSkippedDirectory(diagnostic)) {
 								errorRef.current = diagnostic.error
-							scanningRef.current = false
+								scanningRef.current = false
+							}
 							callbacks.current.onDiagnostic?.(diagnostic)
 							redraw()
 						},

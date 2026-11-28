@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { testRender } from "@opentui/react/test-utils"
@@ -161,6 +161,54 @@ describe("public FileNavigator", () => {
 		const after = setup!.captureCharFrame()
 		expect(after).toContain("README.md")
 		expect(after).not.toContain("Scanning…")
+	})
+
+	test("keeps reporting scanning after a skipped directory until the scan finishes", async () => {
+		const directory = await createRoot()
+		// The scanner walks directories in name order, so it skips `a-locked` and then waits on
+		// the held `docs` directory with the scan still running.
+		const locked = join(directory, "a-locked")
+		await mkdir(locked)
+		await chmod(locked, 0)
+		const diagnostics: string[] = []
+		const handle = createRef<FileNavigatorHandle>()
+		const held = holdReaddir(join(directory, "docs"))
+		releaseReaddir = held.release
+		try {
+			await act(async () => {
+				setup = await testRender(
+					<FileNavigator
+						ref={handle}
+						root={directory}
+						query=""
+						watch={false}
+						width={32}
+						height={8}
+						active
+						visible
+						onDiagnostic={(diagnostic) => diagnostics.push(diagnostic.error.message)}
+					/>,
+					{ width: 32, height: 8 },
+				)
+			})
+			await held.entered
+			await waitFor(() => diagnostics.length > 0, "the skipped-directory diagnostic")
+			await act(async () => setup!.renderOnce())
+			expect(diagnostics).toEqual(["skipped directory: a-locked"])
+			const during = handle.current!.getSnapshot()
+			expect(during.scanning).toBe(true)
+			expect(during.error).toBeNull()
+
+			held.release()
+			await waitFor(() => !handle.current!.getSnapshot().scanning, "the scan to finish")
+			expect(handle.current!.getSnapshot().files.map((file) => file.relativePath)).toEqual([
+				"README.md",
+				"docs/guide.md",
+			])
+		} finally {
+			// Let the afterEach cleanup read the directory to remove it.
+			await chmod(locked, 0o755)
+		}
 	})
 
 	test("applies initial and empty queries immediately and flushes a pending query", async () => {
