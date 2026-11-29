@@ -1509,11 +1509,33 @@ describe("Browser — #22 layout v2", () => {
 				VIEWPORT,
 			)
 		})
-		for (let i = 0; i < 5; i++) await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("scan failed: unable to read discovery root")
+		const frame = await waitForFrameContaining("scan failed:")
+		expect(frame).toContain("scan failed: ENOENT")
 		expect(frame).not.toContain("Cause")
 		expect(frame).not.toContain("DiscoveryError")
+	})
+
+	test("stops showing discovery as active when the file watcher fails to start", async () => {
+		;(globalThis as Record<string, unknown>)[WATCHER_FACTORY_KEY] = () => ({
+			subscribe: () => Promise.reject(new Error("Error starting FSEvents stream")),
+		})
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["alpha.md"])}
+					readFile={makeReader({ "alpha.md": "a" })}
+					watch
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		const frame = await waitForFrameContaining("watch failed: Error starting FSEvents stream")
+		expect(frame).toContain("watch failed: Error starting FSEvents stream")
+		expect(frame).not.toContain("Scanning")
+		expect(frame).not.toContain("unable to read discovery root")
+		// No spinner frame anywhere: the footer spinner is gone once discovery has failed.
+		expect(frame).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/)
 	})
 
 	test("renders partial discovery warnings behind the compact footer trigger", async () => {
