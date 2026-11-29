@@ -398,6 +398,47 @@ describe("File Navigator synchronization", () => {
 		})
 	})
 
+	test("clears a background re-scan failure once a later re-scan succeeds", async () => {
+		await withRoot(async (root) => {
+			await writeFile(join(root, "valid.md"), "valid")
+			let failNextScan = false
+			const diagnostics: string[] = []
+			const core = new FileNavigatorCore(
+				{
+					root,
+					policy: policy(),
+					consistencyIntervalMs: null,
+					barrier: async (phase, directory) => {
+						if (failNextScan && phase === "before-read" && directory === root) {
+							failNextScan = false
+							throw new Error("EIO: i/o error, scandir")
+						}
+					},
+					onDiagnostic: (entry) => diagnostics.push(`${entry.phase}: ${entry.error.message}`),
+				},
+				new FakeWatcher(),
+			)
+			await core.start()
+			expect(core.watching).toBe(true)
+
+			failNextScan = true
+			await expect(core.refresh()).rejects.toThrow("EIO")
+			expect(core.diagnostics.map((entry) => entry.phase)).toEqual(["scan"])
+
+			await core.refresh()
+			expect(core.diagnostics).toEqual([])
+			expect(core.files.map((file) => file.relativePath)).toEqual(["valid.md"])
+
+			failNextScan = true
+			await expect(core.refresh()).rejects.toThrow("EIO")
+			expect(diagnostics).toEqual([
+				"scan: EIO: i/o error, scandir",
+				"scan: EIO: i/o error, scandir",
+			])
+			await core.close()
+		})
+	})
+
 	test("removes a known file that vanishes during a refresh without a diagnostic", async () => {
 		await withRoot(async (root) => {
 			await writeFile(join(root, "a.md"), "a")

@@ -468,6 +468,9 @@ export class FileNavigatorCore {
 		if (generation.closed || this.#active !== generation || this.#candidate) return
 		generation.invalidated = false
 		const previous = byPath(this.#files)
+		// A re-scan replaces the last scan's diagnostics, as a static scan does, so a failure
+		// clears once the folder reads again and a repeat failure is reported afresh.
+		this.#clearPhase("scan")
 		try {
 			const result = await scanFiles(this.#root, generation.policy, {
 				...(this.#options.metadata === undefined ? {} : { metadata: this.#options.metadata }),
