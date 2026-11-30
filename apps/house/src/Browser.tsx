@@ -34,7 +34,7 @@ import {
 	useSyncExternalStore,
 } from "react"
 import { buildCommands } from "./commands/buildCommands.ts"
-import { formatFatalDiscoveryStatus } from "./discovery/status.ts"
+import { formatFatalDiscoveryStatus, formatLiveUpdateStatus } from "./discovery/status.ts"
 import { clampSelectedIndex, filterCommands } from "./commands/score.ts"
 import { CommandPalette, orderCommandsForPalette } from "./CommandPalette.tsx"
 import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
@@ -401,17 +401,30 @@ export const Browser = ({
 		refresh: () => navigatorRef.current?.refresh() ?? Promise.resolve(),
 	}
 	const skippedDiagnostics = liveSnapshot.diagnostics.filter(isSkippedDirectory)
+	// A watcher error while the navigator is watching came after the files were listed: the list
+	// stays, only live updates stop, so it is a warning. Failing to start watching is still fatal.
+	const isLiveUpdateFailure = (diagnostic: Diagnostic): boolean =>
+		diagnostic.phase === "watch" && liveSnapshot.watching
+	const liveUpdateDiagnostic = [...liveSnapshot.diagnostics].reverse().find(isLiveUpdateFailure)
+	const liveUpdateStatus = liveUpdateDiagnostic
+		? formatLiveUpdateStatus(liveUpdateDiagnostic)
+		: null
 	// An error without a diagnostic means the navigator never got an engine running, which only
 	// happens when the file watcher cannot be loaded.
 	const fatalDiagnostic =
-		[...liveSnapshot.diagnostics].reverse().find((diagnostic) => !isSkippedDirectory(diagnostic)) ??
-		(liveSnapshot.error ? { phase: "watch" as const, error: liveSnapshot.error } : null)
+		[...liveSnapshot.diagnostics]
+			.reverse()
+			.find((diagnostic) => !isSkippedDirectory(diagnostic) && !isLiveUpdateFailure(diagnostic)) ??
+		(liveSnapshot.error && liveSnapshot.diagnostics.length === 0
+			? { phase: "watch" as const, error: liveSnapshot.error }
+			: null)
 	// A failure ends discovery, so it outranks the skipped-directory warning. It is derived from
 	// the navigator's diagnostics, which the engine clears once the failed phase succeeds.
 	const fatalDiscoveryStatus =
 		fatalDiagnostic === null ? null : formatFatalDiscoveryStatus(fatalDiagnostic)
 	const diagnosticStatus =
 		fatalDiscoveryStatus ??
+		liveUpdateStatus ??
 		(skippedDiagnostics.length > 0
 			? `scan incomplete: skipped ${skippedDiagnostics.length} ${
 					skippedDiagnostics.length === 1 ? "directory" : "directories"
@@ -466,9 +479,12 @@ export const Browser = ({
 	const activeStatusPopover = floatingOverlay.kind === "status-popover" ? floatingOverlay : null
 	const effectiveDiscoveryStatus = discoveryStatus ?? diagnosticStatus
 	const discoveryFailed = discoveryStatus === null && fatalDiscoveryStatus !== null
-	const discoveryWarningStatus = isPartialDiscoveryWarning(effectiveDiscoveryStatus)
-		? effectiveDiscoveryStatus
-		: null
+	const discoveryWarningStatus =
+		effectiveDiscoveryStatus !== null &&
+		(effectiveDiscoveryStatus === liveUpdateStatus ||
+			isPartialDiscoveryWarning(effectiveDiscoveryStatus))
+			? effectiveDiscoveryStatus
+			: null
 	const [paletteQuery, setPaletteQuery] = useState<string>("")
 	const [paletteIndex, setPaletteIndex] = useState<number>(0)
 	// Synchronous mirrors for the keyboard handler — same reason filterOpenRef
@@ -1536,6 +1552,7 @@ export const Browser = ({
 		notice: footerNotice?.text ?? null,
 		discoveryStatus: effectiveDiscoveryStatus,
 		discoveryFailed,
+		discoveryWarning: discoveryWarningStatus !== null,
 		indicators:
 			optionsSession.current === null
 				? []

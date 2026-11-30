@@ -46,6 +46,9 @@ export interface FooterProps<C> {
 	readonly discoveryStatus?: string | null
 	/** The status reports a failure: discovery has stopped, so it shows no spinner. */
 	readonly discoveryFailed?: boolean
+	/** The status is a warning: it shows behind the "!" indicator instead of as text. A status
+	 *  starting with "scan incomplete:" is treated as a warning without this flag. */
+	readonly discoveryWarning?: boolean
 	/** Persistent compact state/status indicators, rendered after built-in warning indicators. */
 	readonly indicators?: readonly (StatusIndicatorProps & { readonly id: string })[]
 	/** Test seam: override spinner tick speed so tests don't sleep on the full
@@ -109,6 +112,7 @@ export const Footer = <C,>({
 	notice,
 	discoveryStatus,
 	discoveryFailed = false,
+	discoveryWarning = false,
 	indicators = [],
 	discoverySpinnerIntervalMs,
 	discoverySpinnerInitialFrameIndex,
@@ -143,9 +147,9 @@ export const Footer = <C,>({
 	// the indicator stays visible while less-essential hints drop off.
 	const status =
 		discoveryStatus && discoveryStatus.length > 0 ? normalizeStatusLine(discoveryStatus) : null
-	const isPartialWarning = isPartialDiscoveryWarning(status)
+	const isWarning = status !== null && (discoveryWarning || isPartialDiscoveryWarning(status))
 	const renderedIndicators = [
-		...(isPartialWarning
+		...(isWarning
 			? [
 					{
 						id: "discovery-warning",
@@ -175,11 +179,10 @@ export const Footer = <C,>({
 			? 1
 			: 0
 	const contentBudget = Math.max(0, usableWidth - indicatorBudget - indicatorContentGapBudget)
-	const statusPrefixWidth =
-		status && !isPartialWarning && !discoveryFailed ? SPINNER_PREFIX_WIDTH : 0
+	const statusPrefixWidth = status && !isWarning && !discoveryFailed ? SPINNER_PREFIX_WIDTH : 0
 	const statusChromeWidth = status ? statusPrefixWidth + STATUS_SEPARATOR.length : 0
 	const statusBudget = status
-		? Math.min((isPartialWarning ? 0 : status.length) + statusChromeWidth, contentBudget)
+		? Math.min((isWarning ? 0 : status.length) + statusChromeWidth, contentBudget)
 		: 0
 	const hintsWidth = Math.max(0, contentBudget - statusBudget)
 	const visibleHints = fitHints(hints, hintsWidth)
@@ -277,7 +280,7 @@ export const Footer = <C,>({
 				{statusPrefixBudget >= 2 ? (
 					<text content=" " wrapMode="none" style={{ fg: colors.textMuted }} />
 				) : null}
-				{isPartialWarning ? null : (
+				{isWarning ? null : (
 					<text
 						content={statusContent}
 						wrapMode="none"

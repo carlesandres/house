@@ -13,3 +13,7 @@ export const formatFatalDiscoveryStatus = (
 	`${PHASE_LABELS[diagnostic.phase]} failed: ${diagnostic.error.message}`
 		.replace(/\s+/g, " ")
 		.trim()
+
+/** Warning for a watcher that broke after the files were listed: the list stays, updates stop. */
+export const formatLiveUpdateStatus = (diagnostic: Pick<Diagnostic, "error">): string =>
+	`live updates stopped: ${diagnostic.error.message}`.replace(/\s+/g, " ").trim()
