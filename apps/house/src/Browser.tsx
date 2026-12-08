@@ -34,6 +34,7 @@ import {
 	useSyncExternalStore,
 } from "react"
 import { buildCommands } from "./commands/buildCommands.ts"
+import { formatFatalDiscoveryStatus, formatLiveUpdateStatus } from "./discovery/status.ts"
 import { clampSelectedIndex, filterCommands } from "./commands/score.ts"
 import { CommandPalette, orderCommandsForPalette } from "./CommandPalette.tsx"
 import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
@@ -206,6 +207,9 @@ const printableFromKey = (key: {
 const isPartialDiscoveryWarning = (status: string | null | undefined): boolean =>
 	status?.trimStart().startsWith("scan incomplete:") ?? false
 
+const isSkippedDirectory = (diagnostic: Diagnostic): boolean =>
+	diagnostic.error.message.startsWith("skipped directory:")
+
 type FloatingOverlay =
 	| { readonly kind: "none" }
 	| { readonly kind: "command-palette" }
@@ -353,7 +357,6 @@ export const Browser = ({
 		error: null,
 		diagnostics: [],
 	}))
-	const [discoveryErrorStatus, setDiscoveryErrorStatus] = useState<string | null>(null)
 	const liveSnapshot = navigatorRef.current?.getSnapshot() ?? navigatorSnapshot
 	const displayedFiles = liveSnapshot.filteredFiles
 	const selected = liveSnapshot.selectedFile
@@ -397,17 +400,36 @@ export const Browser = ({
 			syncSnapshot(navigatorAction((handle) => handle.selectPath(path)) ?? navigatorSnapshot),
 		refresh: () => navigatorRef.current?.refresh() ?? Promise.resolve(),
 	}
-	const skippedDiagnostics = liveSnapshot.diagnostics.filter((diagnostic) =>
-		diagnostic.error.message.startsWith("skipped directory:"),
-	)
+	const skippedDiagnostics = liveSnapshot.diagnostics.filter(isSkippedDirectory)
+	// A watcher error while the navigator is watching came after the files were listed: the list
+	// stays, only live updates stop, so it is a warning. Failing to start watching is still fatal.
+	const isLiveUpdateFailure = (diagnostic: Diagnostic): boolean =>
+		diagnostic.phase === "watch" && liveSnapshot.watching
+	const liveUpdateDiagnostic = [...liveSnapshot.diagnostics].reverse().find(isLiveUpdateFailure)
+	const liveUpdateStatus = liveUpdateDiagnostic
+		? formatLiveUpdateStatus(liveUpdateDiagnostic)
+		: null
+	// An error without a diagnostic means the navigator never got an engine running, which only
+	// happens when the file watcher cannot be loaded.
+	const fatalDiagnostic =
+		[...liveSnapshot.diagnostics]
+			.reverse()
+			.find((diagnostic) => !isSkippedDirectory(diagnostic) && !isLiveUpdateFailure(diagnostic)) ??
+		(liveSnapshot.error && liveSnapshot.diagnostics.length === 0
+			? { phase: "watch" as const, error: liveSnapshot.error }
+			: null)
+	// A failure ends discovery, so it outranks the skipped-directory warning. It is derived from
+	// the navigator's diagnostics, which the engine clears once the failed phase succeeds.
+	const fatalDiscoveryStatus =
+		fatalDiagnostic === null ? null : formatFatalDiscoveryStatus(fatalDiagnostic)
 	const diagnosticStatus =
-		skippedDiagnostics.length > 0
+		fatalDiscoveryStatus ??
+		liveUpdateStatus ??
+		(skippedDiagnostics.length > 0
 			? `scan incomplete: skipped ${skippedDiagnostics.length} ${
 					skippedDiagnostics.length === 1 ? "directory" : "directories"
 				}${skippedDiagnostics.length === 1 ? `: ${skippedDiagnostics[0]!.error.message.slice(19)}` : ""}`
-			: liveSnapshot.error
-				? "scan failed: unable to read discovery root"
-				: null
+			: null)
 	// Armed after New file creates a path; cleared by user nav so a late
 	// membership wait cannot steal selection and launch `$EDITOR`.
 	const newFileEditPathRef = useRef<string | null>(null)
@@ -455,10 +477,14 @@ export const Browser = ({
 	const promptOpen = floatingOverlay.kind === "prompt"
 	const floatingModalOpen = paletteOpen || promptOpen
 	const activeStatusPopover = floatingOverlay.kind === "status-popover" ? floatingOverlay : null
-	const effectiveDiscoveryStatus = discoveryStatus ?? discoveryErrorStatus ?? diagnosticStatus
-	const discoveryWarningStatus = isPartialDiscoveryWarning(effectiveDiscoveryStatus)
-		? effectiveDiscoveryStatus
-		: null
+	const effectiveDiscoveryStatus = discoveryStatus ?? diagnosticStatus
+	const discoveryFailed = discoveryStatus === null && fatalDiscoveryStatus !== null
+	const discoveryWarningStatus =
+		effectiveDiscoveryStatus !== null &&
+		(effectiveDiscoveryStatus === liveUpdateStatus ||
+			isPartialDiscoveryWarning(effectiveDiscoveryStatus))
+			? effectiveDiscoveryStatus
+			: null
 	const [paletteQuery, setPaletteQuery] = useState<string>("")
 	const [paletteIndex, setPaletteIndex] = useState<number>(0)
 	// Synchronous mirrors for the keyboard handler — same reason filterOpenRef
@@ -1510,9 +1536,14 @@ export const Browser = ({
 		readerEmptyStateVisibleRef.current = false
 	}, [disableReaderEmptyStateRotation, readerEmptyStateVisible])
 
+	// Discovery is active while it scans or while a caller reports progress. A failure has ended
+	// it, and a skipped-directory warning outlives the scan, so neither keeps it active.
 	const discoveryActive =
-		(liveSnapshot.scanning && effectiveDiscoveryStatus === null) ||
-		(effectiveDiscoveryStatus !== null && effectiveDiscoveryStatus.length > 0)
+		!discoveryFailed &&
+		(liveSnapshot.scanning ||
+			(discoveryStatus !== null &&
+				discoveryStatus.length > 0 &&
+				!isPartialDiscoveryWarning(discoveryStatus)))
 
 	const footerProps = {
 		bindings: browserBindings,
@@ -1520,6 +1551,8 @@ export const Browser = ({
 		width,
 		notice: footerNotice?.text ?? null,
 		discoveryStatus: effectiveDiscoveryStatus,
+		discoveryFailed,
+		discoveryWarning: discoveryWarningStatus !== null,
 		indicators:
 			optionsSession.current === null
 				? []
@@ -1610,15 +1643,12 @@ export const Browser = ({
 					}}
 					onSelectedFileInvalidated={(file) => invalidateSelectedReader(file)}
 					onDiagnostic={(diagnostic: Diagnostic) => {
-						if (!diagnostic.error.message.startsWith("skipped directory:"))
-							setDiscoveryErrorStatus("scan failed: unable to read discovery root")
+						const skipped = isSkippedDirectory(diagnostic)
 						setNavigatorSnapshot((current) => ({
 							...current,
-							scanning: false,
+							scanning: skipped ? current.scanning : false,
 							diagnostics: [...current.diagnostics, diagnostic],
-							error: diagnostic.error.message.startsWith("skipped directory:")
-								? null
-								: diagnostic.error,
+							error: skipped ? current.error : diagnostic.error,
 						}))
 						setTimeout(() => {
 							const next = navigatorRef.current?.getSnapshot()

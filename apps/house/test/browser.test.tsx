@@ -51,6 +51,10 @@ class FakeBrowserWatcher {
 	emit(events: readonly FakeWatcherEvent[]): void {
 		for (const callback of this.callbacks) callback(null, events)
 	}
+
+	fail(error: Error): void {
+		for (const callback of this.callbacks) callback(error, [])
+	}
 }
 
 const installFakeWatcher = (): FakeBrowserWatcher => {
@@ -1509,11 +1513,65 @@ describe("Browser — #22 layout v2", () => {
 				VIEWPORT,
 			)
 		})
-		for (let i = 0; i < 5; i++) await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("scan failed: unable to read discovery root")
+		const frame = await waitForFrameContaining("scan failed:")
+		expect(frame).toContain("scan failed: ENOENT")
 		expect(frame).not.toContain("Cause")
 		expect(frame).not.toContain("DiscoveryError")
+	})
+
+	test("stops showing discovery as active when the file watcher fails to start", async () => {
+		;(globalThis as Record<string, unknown>)[WATCHER_FACTORY_KEY] = () => ({
+			subscribe: () => Promise.reject(new Error("Error starting FSEvents stream")),
+		})
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["alpha.md"])}
+					readFile={makeReader({ "alpha.md": "a" })}
+					watch
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		const frame = await waitForFrameContaining("watch failed: Error starting FSEvents stream")
+		expect(frame).toContain("watch failed: Error starting FSEvents stream")
+		expect(frame).not.toContain("Scanning")
+		expect(frame).not.toContain("unable to read discovery root")
+		// No spinner frame anywhere: the footer spinner is gone once discovery has failed.
+		expect(frame).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/)
+	})
+
+	test("shows a watcher error mid-session as a warning, not a failure", async () => {
+		const watcher = installFakeWatcher()
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["alpha.md"])}
+					readFile={makeReader({ "alpha.md": "a" })}
+					watch
+					discoverySpinnerIntervalMs={1}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => frame.includes("alpha.md") && !/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(frame))
+		await act(async () => {
+			watcher.fail(new Error("FSEvents stream dropped"))
+		})
+		const frame = await waitForFrame(
+			(candidate) => candidate.includes("!") && candidate.includes("alpha.md"),
+		)
+		// The files are still listed, so this is not a failure: no red "watch failed" text.
+		expect(frame).not.toContain("watch failed")
+		expect(frame).not.toContain("Scanning")
+
+		await act(async () => {
+			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
+		})
+		await stepFrame(setup!.renderOnce)
+		expect(setup!.captureCharFrame()).toMatch(/live updates stopped: FSEvents stream dr[\s\S]*opped/)
 	})
 
 	test("renders partial discovery warnings behind the compact footer trigger", async () => {

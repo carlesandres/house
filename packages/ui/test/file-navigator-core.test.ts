@@ -307,6 +307,42 @@ describe("File Navigator synchronization", () => {
 		})
 	})
 
+	test("names the phase of a failed start in its diagnostic", async () => {
+		await withRoot(async (root) => {
+			const failingWatcher: InternalWatcher = {
+				subscribe: () => Promise.reject(new Error("Error starting FSEvents stream")),
+			}
+			const watchFailures: string[] = []
+			const watchCore = new FileNavigatorCore(
+				{
+					root,
+					policy: policy(),
+					consistencyIntervalMs: null,
+					onDiagnostic: (diagnostic) =>
+						watchFailures.push(`${diagnostic.phase}: ${diagnostic.error.message}`),
+				},
+				failingWatcher,
+			)
+			await expect(watchCore.start()).rejects.toThrow("Error starting FSEvents stream")
+			expect(watchFailures).toEqual(["watch: Error starting FSEvents stream"])
+			await watchCore.close()
+
+			const scanFailures: string[] = []
+			const scanCore = new FileNavigatorCore(
+				{
+					root: join(root, "missing"),
+					policy: policy(),
+					consistencyIntervalMs: null,
+					onDiagnostic: (diagnostic) => scanFailures.push(diagnostic.phase),
+				},
+				new FakeWatcher(),
+			)
+			await expect(scanCore.start()).rejects.toThrow("ENOENT")
+			expect(scanFailures).toEqual(["scan"])
+			await scanCore.close()
+		})
+	})
+
 	test("publishes authoritative mutations, shares refresh, and ignores late generations", async () => {
 		await withRoot(async (root) => {
 			const selectedInvalidations: string[] = []
@@ -358,6 +394,47 @@ describe("File Navigator synchronization", () => {
 			await expect(core.refresh()).rejects.toThrow()
 			expect(core.files.map((file) => file.relativePath)).toEqual(["valid.md"])
 			expect(diagnostics).toEqual([1])
+			await core.close()
+		})
+	})
+
+	test("clears a background re-scan failure once a later re-scan succeeds", async () => {
+		await withRoot(async (root) => {
+			await writeFile(join(root, "valid.md"), "valid")
+			let failNextScan = false
+			const diagnostics: string[] = []
+			const core = new FileNavigatorCore(
+				{
+					root,
+					policy: policy(),
+					consistencyIntervalMs: null,
+					barrier: async (phase, directory) => {
+						if (failNextScan && phase === "before-read" && directory === root) {
+							failNextScan = false
+							throw new Error("EIO: i/o error, scandir")
+						}
+					},
+					onDiagnostic: (entry) => diagnostics.push(`${entry.phase}: ${entry.error.message}`),
+				},
+				new FakeWatcher(),
+			)
+			await core.start()
+			expect(core.watching).toBe(true)
+
+			failNextScan = true
+			await expect(core.refresh()).rejects.toThrow("EIO")
+			expect(core.diagnostics.map((entry) => entry.phase)).toEqual(["scan"])
+
+			await core.refresh()
+			expect(core.diagnostics).toEqual([])
+			expect(core.files.map((file) => file.relativePath)).toEqual(["valid.md"])
+
+			failNextScan = true
+			await expect(core.refresh()).rejects.toThrow("EIO")
+			expect(diagnostics).toEqual([
+				"scan: EIO: i/o error, scandir",
+				"scan: EIO: i/o error, scandir",
+			])
 			await core.close()
 		})
 	})

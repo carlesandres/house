@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { testRender } from "@opentui/react/test-utils"
@@ -10,6 +10,7 @@ import type {
 	FileNavigatorSnapshot,
 	ParcelEvent,
 } from "../src/file-navigator/index.ts"
+import { holdReaddir } from "./helpers/readdir-gate.ts"
 
 beforeAll(() => {
 	// @ts-expect-error React's act environment flag is intentionally global.
@@ -18,6 +19,7 @@ beforeAll(() => {
 
 let setup: Awaited<ReturnType<typeof testRender>> | null = null
 let root: string | null = null
+let releaseReaddir: (() => void) | null = null
 const WATCHER_FACTORY_KEY = "__house_file_navigator_watcher_factory__"
 
 class FakeWatcher {
@@ -53,6 +55,8 @@ const installFakeWatcher = (): FakeWatcher => {
 
 afterEach(async () => {
 	delete (globalThis as Record<string, unknown>)[WATCHER_FACTORY_KEY]
+	releaseReaddir?.()
+	releaseReaddir = null
 	if (setup) {
 		await act(async () => setup!.renderer.destroy())
 		setup = null
@@ -113,6 +117,103 @@ describe("public FileNavigator", () => {
 		expect(selected!.selectedFile?.relativePath).toBe("docs/guide.md")
 		expect(setup!.captureCharFrame()).toContain("guide.md")
 	})
+
+	test("reports scanning until a slow first static scan finishes", async () => {
+		const directory = await createRoot()
+		const handle = createRef<FileNavigatorHandle>()
+		const held = holdReaddir(directory)
+		releaseReaddir = held.release
+		await act(async () => {
+			setup = await testRender(
+				<FileNavigator
+					ref={handle}
+					root={directory}
+					query=""
+					watch={false}
+					width={32}
+					height={8}
+					active
+					visible
+				/>,
+				{ width: 32, height: 8 },
+			)
+		})
+		await held.entered
+		// The scan cannot finish while readdir is held, so every pending effect and promise
+		// callback gets a chance to (wrongly) clear the scanning state before the assertions.
+		await act(async () => {
+			await new Promise<void>((resolve) => setTimeout(resolve, 50))
+			await setup!.renderOnce()
+		})
+		expect(handle.current!.getSnapshot().scanning).toBe(true)
+		expect(handle.current!.getSnapshot().files).toEqual([])
+		const during = setup!.captureCharFrame()
+		expect(during).toContain("Scanning…")
+		expect(during).not.toContain("No files found.")
+
+		held.release()
+		await waitFor(() => !handle.current!.getSnapshot().scanning, "first static scan to finish")
+		await act(async () => setup!.renderOnce())
+		expect(handle.current!.getSnapshot().files.map((file) => file.relativePath)).toEqual([
+			"README.md",
+			"docs/guide.md",
+		])
+		const after = setup!.captureCharFrame()
+		expect(after).toContain("README.md")
+		expect(after).not.toContain("Scanning…")
+	})
+
+	// Root can read a mode-0 directory, so the scanner would not skip it.
+	test.skipIf(process.getuid?.() === 0)(
+		"keeps reporting scanning after a skipped directory until the scan finishes",
+		async () => {
+			const directory = await createRoot()
+			// The scanner walks directories in name order, so it skips `a-locked` and then waits on
+			// the held `docs` directory with the scan still running.
+			const locked = join(directory, "a-locked")
+			await mkdir(locked)
+			await chmod(locked, 0)
+			const diagnostics: string[] = []
+			const handle = createRef<FileNavigatorHandle>()
+			const held = holdReaddir(join(directory, "docs"))
+			releaseReaddir = held.release
+			try {
+				await act(async () => {
+					setup = await testRender(
+						<FileNavigator
+							ref={handle}
+							root={directory}
+							query=""
+							watch={false}
+							width={32}
+							height={8}
+							active
+							visible
+							onDiagnostic={(diagnostic) => diagnostics.push(diagnostic.error.message)}
+						/>,
+						{ width: 32, height: 8 },
+					)
+				})
+				await held.entered
+				await waitFor(() => diagnostics.length > 0, "the skipped-directory diagnostic")
+				await act(async () => setup!.renderOnce())
+				expect(diagnostics).toEqual(["skipped directory: a-locked"])
+				const during = handle.current!.getSnapshot()
+				expect(during.scanning).toBe(true)
+				expect(during.error).toBeNull()
+
+				held.release()
+				await waitFor(() => !handle.current!.getSnapshot().scanning, "the scan to finish")
+				expect(handle.current!.getSnapshot().files.map((file) => file.relativePath)).toEqual([
+					"README.md",
+					"docs/guide.md",
+				])
+			} finally {
+				// Let the afterEach cleanup read the directory to remove it.
+				await chmod(locked, 0o755)
+			}
+		},
+	)
 
 	test("applies initial and empty queries immediately and flushes a pending query", async () => {
 		const directory = await createRoot()

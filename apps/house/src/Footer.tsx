@@ -44,6 +44,11 @@ export interface FooterProps<C> {
 	 *  no TTL, cleared by the caller when the underlying activity finishes.
 	 *  Loses to `notice` when both are set so transient toasts still surface. */
 	readonly discoveryStatus?: string | null
+	/** The status reports a failure: discovery has stopped, so it shows no spinner. */
+	readonly discoveryFailed?: boolean
+	/** The status is a warning: it shows behind the "!" indicator instead of as text. A status
+	 *  starting with "scan incomplete:" is treated as a warning without this flag. */
+	readonly discoveryWarning?: boolean
 	/** Persistent compact state/status indicators, rendered after built-in warning indicators. */
 	readonly indicators?: readonly (StatusIndicatorProps & { readonly id: string })[]
 	/** Test seam: override spinner tick speed so tests don't sleep on the full
@@ -95,7 +100,7 @@ const fitHints = (hints: readonly Hint[], width: number): Hint[] => {
 const STATUS_SEPARATOR = " · "
 const INDICATOR_SEPARATOR = " "
 const INDICATOR_SEPARATOR_WIDTH = 1
-const NON_WARNING_STATUS_PREFIX_WIDTH = 2 // 1-cell spinner + 1-cell spacer
+const SPINNER_PREFIX_WIDTH = 2 // 1-cell spinner + 1-cell spacer
 
 const isPartialDiscoveryWarning = (status: string | null): boolean =>
 	status?.startsWith("scan incomplete:") ?? false
@@ -106,6 +111,8 @@ export const Footer = <C,>({
 	width,
 	notice,
 	discoveryStatus,
+	discoveryFailed = false,
+	discoveryWarning = false,
 	indicators = [],
 	discoverySpinnerIntervalMs,
 	discoverySpinnerInitialFrameIndex,
@@ -140,9 +147,9 @@ export const Footer = <C,>({
 	// the indicator stays visible while less-essential hints drop off.
 	const status =
 		discoveryStatus && discoveryStatus.length > 0 ? normalizeStatusLine(discoveryStatus) : null
-	const isPartialWarning = isPartialDiscoveryWarning(status)
+	const isWarning = status !== null && (discoveryWarning || isPartialDiscoveryWarning(status))
 	const renderedIndicators = [
-		...(isPartialWarning
+		...(isWarning
 			? [
 					{
 						id: "discovery-warning",
@@ -172,21 +179,19 @@ export const Footer = <C,>({
 			? 1
 			: 0
 	const contentBudget = Math.max(0, usableWidth - indicatorBudget - indicatorContentGapBudget)
-	const statusChromeWidth = status
-		? (isPartialWarning ? 0 : NON_WARNING_STATUS_PREFIX_WIDTH) + STATUS_SEPARATOR.length
-		: 0
+	const statusPrefixWidth = status && !isWarning && !discoveryFailed ? SPINNER_PREFIX_WIDTH : 0
+	const statusChromeWidth = status ? statusPrefixWidth + STATUS_SEPARATOR.length : 0
 	const statusBudget = status
-		? Math.min((isPartialWarning ? 0 : status.length) + statusChromeWidth, contentBudget)
+		? Math.min((isWarning ? 0 : status.length) + statusChromeWidth, contentBudget)
 		: 0
 	const hintsWidth = Math.max(0, contentBudget - statusBudget)
 	const visibleHints = fitHints(hints, hintsWidth)
-	const nonWarningStatusPrefixBudget =
-		status && !isPartialWarning ? Math.min(NON_WARNING_STATUS_PREFIX_WIDTH, statusBudget) : 0
+	const statusPrefixBudget = Math.min(statusPrefixWidth, statusBudget)
 	const statusContent = status ? status.slice(0, Math.max(0, statusBudget - statusChromeWidth)) : ""
 	const statusSeparatorContent = status
 		? STATUS_SEPARATOR.slice(
 				0,
-				Math.max(0, statusBudget - nonWarningStatusPrefixBudget - statusContent.length),
+				Math.max(0, statusBudget - statusPrefixBudget - statusContent.length),
 			)
 		: ""
 	const noticeContent = notice
@@ -242,7 +247,7 @@ export const Footer = <C,>({
 		})
 
 	// Priority: notice > (status + hints). Discovery status uses the secondary
-	// token: active metadata, but not a warning/error event.
+	// token (active metadata), or the error token once discovery has failed.
 	if (noticeContent !== null) {
 		return (
 			<box style={rowStyle}>
@@ -271,12 +276,16 @@ export const Footer = <C,>({
 			<box style={rowStyle}>
 				{renderIndicators()}
 				{renderIndicatorContentGap()}
-				{nonWarningStatusPrefixBudget >= 1 ? <Spinner {...spinnerProps} /> : null}
-				{nonWarningStatusPrefixBudget >= 2 ? (
+				{statusPrefixBudget >= 1 ? <Spinner {...spinnerProps} /> : null}
+				{statusPrefixBudget >= 2 ? (
 					<text content=" " wrapMode="none" style={{ fg: colors.textMuted }} />
 				) : null}
-				{isPartialWarning ? null : (
-					<text content={statusContent} wrapMode="none" style={{ fg: colors.secondary }} />
+				{isWarning ? null : (
+					<text
+						content={statusContent}
+						wrapMode="none"
+						style={{ fg: discoveryFailed ? colors.error : colors.secondary }}
+					/>
 				)}
 				{statusSeparatorContent.length > 0 && (
 					<text content={statusSeparatorContent} wrapMode="none" style={{ fg: colors.textMuted }} />
