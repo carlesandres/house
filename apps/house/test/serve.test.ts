@@ -31,10 +31,24 @@ describe("renderHtml", () => {
 		const html = await renderHtml("# Usage\n### Start *here*\n# Usage\n## !", "doc.md")
 		expect(html).toContain('<details class="preview-contents">')
 		expect(html).not.toContain('<details class="preview-contents" open>')
+		expect(html).toContain('<main class="has-contents">')
+		const sidebar = html.slice(
+			html.indexOf('<aside class="preview-sidebar">'),
+			html.indexOf("</aside>"),
+		)
+		expect(sidebar).toContain('<a href="#usage">Usage</a>')
+		expect(sidebar).toContain('<a href="#start-here">Start here</a>')
 		expect(html).toContain('<a href="#usage">Usage</a>')
 		expect(html).toContain('<a href="#start-here">Start here</a>')
 		expect(html).toContain('<a href="#usage-1">Usage</a>')
 		expect(html).toContain('<a href="#section">!</a>')
+	})
+
+	test("keeps a single column without contents for fewer than two headings", async () => {
+		const html = await renderHtml("# Only\n\ntext", "doc.md")
+		expect(html).toContain("<main>")
+		expect(html).not.toContain("<aside")
+		expect(html).not.toContain("<details")
 	})
 })
 
@@ -127,7 +141,9 @@ describe("startServer", () => {
 			`<meta name="house-preview-origin" content="${localhostOrigin}">`,
 		)
 
-		expect((await fetch(handle.url, { headers: { Origin: "http://example.com" } })).status).toBe(403)
+		expect((await fetch(handle.url, { headers: { Origin: "http://example.com" } })).status).toBe(
+			403,
+		)
 	})
 
 	test("does not mix a stale render with a newer target", async () => {

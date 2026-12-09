@@ -51,9 +51,13 @@ const renderContentsList = (nodes: readonly ContentsNode[]): string =>
 		})
 		.join("")}</ol>`
 
+const hasContents = (headings: readonly MarkdownHeading[]): boolean => headings.length >= 2
+
 const renderContents = (headings: readonly MarkdownHeading[]): string => {
-	if (headings.length < 2) return ""
-	return `<details class="preview-contents"><summary>Contents</summary><nav aria-label="Document contents">${renderContentsList(contentsTree(headings))}</nav></details>`
+	if (!hasContents(headings)) return ""
+	const list = renderContentsList(contentsTree(headings))
+	return `<aside class="preview-sidebar"><nav aria-label="Document contents"><p class="preview-sidebar-title">Contents</p>${list}</nav></aside>
+<details class="preview-contents"><summary>Contents</summary><nav aria-label="Document contents">${list}</nav></details>`
 }
 
 export interface RenderHtmlOptions {
@@ -93,7 +97,7 @@ ${mermaidMeta}
 <style>${css}\n${markdownHtmlCss}</style>
 </head>
 <body>
-<main>
+<main${hasContents(result.headings) ? ' class="has-contents"' : ""}>
 ${renderContents(result.headings)}
 <article class="markdown-html">${result.html}</article>
 </main>
