@@ -5,48 +5,40 @@
  * and the other strips every terminal hint, where the link text must still show, followed by
  * the URL.
  *
+ * The links come from `test/fixtures/sample.md`, the file people open in house to check the
+ * reader by hand, so the manual and automated checks look at the same links.
+ *
  * Off by default. Run with: `HOUSE_PTY=1 bun test test/pty/markdown-links.test.ts`.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { launchTerminal, type Session } from "tuistory"
 
 const HOUSE_ENTRY = new URL("../../src/index.tsx", import.meta.url).pathname
+const FIXTURES = new URL("../fixtures/", import.meta.url).pathname
 const RUN = process.env.HOUSE_PTY === "1"
 
 setDefaultTimeout(30_000)
 
-const tempDirs: string[] = []
 const sessions: Session[] = []
 
 afterAll(() => {
 	for (const s of sessions) s.close()
-	for (const d of tempDirs) rmSync(d, { recursive: true, force: true })
 })
 
-const DOC = `# Title [heading link](https://example.com/heading)
-
-Inline [inline text](https://example.com/inline) here.
-
-Reference [ref text][ref1] here.
-
-Autolink <https://example.com/auto> here.
-
-- item with [list link](https://example.com/list)
-
-[ref1]: https://example.com/reference
-`
-
-// URL → visible text that each link kind must carry inside its OSC 8 span.
+// URL → visible text that each link kind in sample.md's Links section must carry inside its
+// OSC 8 span.
 const EXPECTED: Record<string, string> = {
-	"https://example.com/heading": "heading link",
 	"https://example.com/inline": "inline text",
 	"https://example.com/reference": "ref text",
+	"https://example.com/collapsed": "collapsed ref",
+	"https://example.com/shortcut": "shortcut ref",
 	"https://example.com/auto": "https://example.com/auto",
+	"https://example.com/bare": "https://example.com/bare",
+	"https://example.com/heading": "heading link",
 	"https://example.com/list": "list link",
+	"https://example.com/table": "table link",
+	"https://example.com/quote": "quote link",
 }
 
 // Environment variables OpenTUI 0.6.6 passes to its native terminal detection
@@ -84,20 +76,15 @@ const TERMINAL_HINTS = [
 	"WSL_INTEROP",
 ]
 
-function makeFixture(): string {
-	const dir = mkdtempSync(join(tmpdir(), "house-links-pty-"))
-	tempDirs.push(dir)
-	writeFileSync(join(dir, "links.md"), DOC)
-	return dir
-}
-
-async function launchHouse(cwd: string, hints: Record<string, string>): Promise<Session> {
+async function launchHouse(hints: Record<string, string>): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "--root", cwd, "links.md"],
+		args: ["run", HOUSE_ENTRY, "--root", FIXTURES, "sample.md"],
 		cols: 120,
-		rows: 30,
-		cwd,
+		// House only writes the rows on screen. sample.md's Links section comes first and ends
+		// before row 80, so this shows all of it without scrolling.
+		rows: 100,
+		cwd: FIXTURES,
 		// tuistory spreads `process.env` under this, and Bun drops `undefined` values.
 		env: {
 			...Object.fromEntries(TERMINAL_HINTS.map((key) => [key, undefined])),
@@ -122,7 +109,7 @@ function hyperlinks(raw: string): [string, string][] {
 
 describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 	test("a terminal with OSC 8 support gets each link kind as a hyperlink", async () => {
-		const session = await launchHouse(makeFixture(), { TERM_PROGRAM: "vscode" })
+		const session = await launchHouse({ TERM_PROGRAM: "vscode" })
 		const linked = () => hyperlinks(session.getRawOutput())
 		await session.text({
 			timeout: 15_000,
@@ -131,7 +118,8 @@ describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 					linked().some(([u, t]) => u === url && t === text),
 				),
 		})
-		// The reference URL also appears as a bare URL on its definition line, so match one span.
+		// Some URLs get more than one span (the reference URL is also a bare URL on its definition
+		// line), so check each expected span is among them.
 		expect(linked()).toEqual(expect.arrayContaining(Object.entries(EXPECTED)))
 
 		// With hyperlinks, OpenTUI drops the `(url)` suffix after the link text.
@@ -141,14 +129,19 @@ describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 	})
 
 	test("a terminal without OSC 8 support shows the link text and URL instead", async () => {
-		const session = await launchHouse(makeFixture(), {})
-		const screen = await session.waitForText("(https://example.com/list)", { timeout: 15_000 })
+		const session = await launchHouse({})
+		const screen = await session.waitForText("(https://example.com/quote)", { timeout: 15_000 })
 
-		expect(screen).toContain("heading link (https://example.com/heading)")
 		expect(screen).toContain("Inline inline text (https://example.com/inline) here.")
 		expect(screen).toContain("Reference ref text (https://example.com/reference) here.")
+		expect(screen).toContain("Collapsed collapsed ref (https://example.com/collapsed) here.")
+		expect(screen).toContain("Shortcut shortcut ref (https://example.com/shortcut) here.")
 		expect(screen).toContain("Autolink https://example.com/auto here.")
+		expect(screen).toContain("Bare https://example.com/bare here.")
+		expect(screen).toContain("Title heading link (https://example.com/heading)")
 		expect(screen).toContain("item with list link (https://example.com/list)")
+		expect(screen).toContain("table link (https://example.com/table)")
+		expect(screen).toContain("quoted quote link (https://example.com/quote)")
 		expect(session.getRawOutput()).not.toContain("\x1b]8;")
 	})
 })
