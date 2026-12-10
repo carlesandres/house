@@ -106,6 +106,11 @@ try {
 		const launcher = resolve(launcherDirectory, process.platform === "darwin" ? "open" : "xdg-open")
 		await writeFile(launcher, "#!/bin/sh\nexit 0\n")
 		await chmod(launcher, 0o755)
+		// The binary writes nothing to the PTY until it has loaded the TUI code, passed the
+		// markdown highlighter check and created the renderer (`runTui` in src/index.tsx). By default
+		// launchTerminal first waits for any output with its own 5 s limit, which a slow runner
+		// can miss, so skip that and wait only for the reader to draw the file name.
+		// waitForText returns early with the exit code if the process exits first.
 		const session = await launchTerminal({
 			command: binary,
 			args: ["--no-update-check", "--root", startupRoot],
@@ -113,9 +118,11 @@ try {
 			cols: 80,
 			rows: 24,
 			env: { ...artifactEnv, PATH: [launcherDirectory, sanitizedPath].join(delimiter) },
+			waitForData: false,
 		})
-		let step = "TUI did not start"
+		let step = 'TUI did not draw "Startup smoke"'
 		try {
+			// Last-resort limit for a binary that hangs without drawing or exiting.
 			await session.waitForText(/Startup smoke/, { timeout: 15_000 })
 
 			// `O` loads the preview server through a dynamic import. Only this run
@@ -139,7 +146,17 @@ try {
 			console.log(`file-navigator smoke: ${mode} TUI served the preview`)
 		} catch (error) {
 			const screen = await session.text({ immediate: true, trimEnd: true }).catch(() => "")
-			throw new Error(`file-navigator smoke: ${mode} ${step}\n${screen}`, { cause: error })
+			const exit = session.exitInfo
+			const state = exit
+				? `exited with code ${exit.exitCode}${exit.signal ? ` (signal ${exit.signal})` : ""}`
+				: "still running"
+			// The PTY carries stdout and stderr together, so this includes any error the binary printed.
+			const output = session.readAll().trim().slice(-4000)
+			throw new Error(
+				`file-navigator smoke: ${mode} ${step} (process ${state})\n` +
+					`screen:\n${screen}\noutput (stdout and stderr):\n${output || "<none>"}`,
+				{ cause: error },
+			)
 		} finally {
 			session.close()
 		}

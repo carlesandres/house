@@ -581,6 +581,46 @@ describe("Browser — selection", () => {
 		expect(readerTitleContains(frame, "docs/readme.md")).toBe(true)
 	})
 
+	test("selects and shows the first row of a large root once every batch is in", async () => {
+		// 150 older notes in `a/` stream in several scanner batches before the newest file,
+		// `z/latest.md`, which "recently modified" puts on the first row.
+		const notes = Array.from(
+			{ length: 150 },
+			(_, index) => `a/note-${String(index).padStart(3, "0")}.md`,
+		)
+		const root = makeFiles([...notes, "z/latest.md"])
+		await Promise.all(
+			notes.map((note, index) => utimes(join(root, note), 1_000 + index, 1_000 + index)),
+		)
+		await utimes(join(root, "z", "latest.md"), 1_000_000, 1_000_000)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					order="recently-modified"
+					readFile={makeReader({ "z/latest.md": "latest" })}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		const frame = await waitForFrame(
+			(candidate) =>
+				readerTitleContains(candidate, "z/latest.md") && candidate.includes("note-149.md"),
+		)
+		expect(readerTitleContains(frame, "z/latest.md")).toBe(true)
+		const lines = sidebarText(frame).split("\n")
+		// The list is scrolled to the top: the selected first row sits right under the filter.
+		const filterRow = lines.findIndex((line) => line.includes("type / to filter"))
+		const firstRow = filterRow + 1
+		const nextRow = firstRow + 1
+		expect(filterRow).toBeGreaterThan(0)
+		expect(lines[firstRow]).toContain("latest.md")
+		expect(lines[nextRow]).toContain("note-149.md")
+		const spans = setup!.captureSpans()
+		expect(bgAt(spans, firstRow, 1)?.equals(bgAt(spans, nextRow, 1)!)).toBe(false)
+	})
+
 	test("header shows the selected file and discovery root", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
