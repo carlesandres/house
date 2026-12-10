@@ -100,6 +100,11 @@ export class FileNavigatorCore {
 	#query = ""
 	#selectedPath: string | null = null
 	#selectionReady = false
+	// False until the user picks a file or the first scan announces the selection. Until then the
+	// selection follows the initial file once listed, else the first row, because streamed batches
+	// can add files that sort before it.
+	#selectionChosen = false
+	#initialPath: string | null = null
 	#generation = 0
 	#active: Generation | null = null
 	#candidate: Generation | null = null
@@ -122,6 +127,7 @@ export class FileNavigatorCore {
 		this.#consistencyInterval = options.consistencyIntervalMs
 		this.#options = options
 		this.#selectedPath = options.initialSelectedPath ?? null
+		this.#initialPath = options.initialSelectedPath ?? null
 	}
 
 	get files(): readonly FileRecord[] {
@@ -155,7 +161,6 @@ export class FileNavigatorCore {
 		if (this.#watch) await this.#replaceGeneration(true)
 		else {
 			await this.#scanStatic(true)
-			this.#restoreInitialSelection()
 			this.#selectionReady = true
 			this.#announceSelection()
 		}
@@ -215,6 +220,8 @@ export class FileNavigatorCore {
 		if (next === this.#root) return
 		this.#root = next
 		this.#selectedPath = null
+		this.#selectionChosen = false
+		this.#initialPath = null
 		this.#selectionReady = false
 		if (this.#watch) await this.#replaceGeneration(true)
 		else {
@@ -399,7 +406,6 @@ export class FileNavigatorCore {
 				generation,
 			)
 			await this.#deliverBatches(generation)
-			if (initial) this.#restoreInitialSelection()
 			this.#options.onComplete?.()
 			this.#selectionReady = true
 			this.#announceSelection()
@@ -599,26 +605,28 @@ export class FileNavigatorCore {
 	}
 	#syncSelection(): void {
 		const previousSelection = this.#selectedPath
-		if (
-			!this.#selectedPath ||
-			!this.#projection.some((file) => file.absolutePath === this.#selectedPath)
-		)
+		const listed = (path: string | null): path is string =>
+			path !== null && this.#projection.some((file) => file.absolutePath === path)
+		if (!this.#selectionChosen)
+			this.#selectedPath = listed(this.#initialPath)
+				? this.#initialPath
+				: (this.#projection[0]?.absolutePath ?? null)
+		else if (!listed(this.#selectedPath))
 			this.#selectedPath = this.#projection[0]?.absolutePath ?? null
 		if (this.#selectionReady && this.#selectedPath !== previousSelection)
 			this.#options.onSelectionChange?.(this.selected)
 	}
 	#setSelected(path: string | null): void {
+		// Re-selecting the current file is not a choice: the filter re-selects the first row on
+		// every keystroke, and that must not pin a default selection while files stream in.
 		if (path === this.#selectedPath) return
+		this.#selectionChosen = true
 		this.#selectedPath = path
 		if (this.#selectionReady) this.#options.onSelectionChange?.(this.selected)
 	}
 	#announceSelection(): void {
+		this.#selectionChosen = true
 		this.#options.onSelectionChange?.(this.selected)
-	}
-	#restoreInitialSelection(): void {
-		const initial = this.#options.initialSelectedPath
-		if (initial && this.#projection.some((file) => file.absolutePath === initial))
-			this.#selectedPath = initial
 	}
 	async #closeGeneration(generation: Generation): Promise<void> {
 		if (!generation.closePromise)
