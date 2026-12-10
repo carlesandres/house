@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, resolve } from "node:path"
 import { launchTerminal } from "tuistory"
@@ -95,29 +95,56 @@ try {
 	}
 
 	// The internal smoke below skips the TUI boot path, so start the real reader too.
-	const startupRoot = await mkdtemp(resolve(tmpdir(), "house-startup-smoke-"))
+	const startupDirectory = await mkdtemp(resolve(tmpdir(), "house-startup-smoke-"))
 	try {
+		const startupRoot = resolve(startupDirectory, "root")
+		// A no-op browser launcher, so opening the preview below doesn't start a real browser.
+		const launcherDirectory = resolve(startupDirectory, "bin")
+		await mkdir(startupRoot)
+		await mkdir(launcherDirectory)
 		await writeFile(resolve(startupRoot, "startup-smoke.md"), "# Startup smoke\n")
+		const launcher = resolve(launcherDirectory, process.platform === "darwin" ? "open" : "xdg-open")
+		await writeFile(launcher, "#!/bin/sh\nexit 0\n")
+		await chmod(launcher, 0o755)
 		const session = await launchTerminal({
 			command: binary,
 			args: ["--no-update-check", "--root", startupRoot],
 			cwd: startupRoot,
 			cols: 80,
 			rows: 24,
-			env: artifactEnv,
+			env: { ...artifactEnv, PATH: [launcherDirectory, sanitizedPath].join(delimiter) },
 		})
+		let step = "TUI did not start"
 		try {
 			await session.waitForText(/Startup smoke/, { timeout: 15_000 })
+
+			// `O` loads the preview server through a dynamic import. Only this run
+			// takes that path inside the compiled binary; the internal smoke never
+			// opens a preview.
+			step = "TUI did not serve the preview"
+			await session.press(["shift", "o"])
+			const screen = await session.waitForText(/serving at http:\/\/localhost:\d+|serve failed/, {
+				timeout: 15_000,
+			})
+			const url = screen.match(/http:\/\/localhost:\d+/)?.[0]
+			if (url === undefined) throw new Error("the footer reported a failure")
+			// The server binds 127.0.0.1 only, and `localhost` may resolve to ::1 first.
+			const response = await fetch(url.replace("localhost", "127.0.0.1"), {
+				signal: AbortSignal.timeout(15_000),
+			})
+			const html = await response.text()
+			if (response.status !== 200 || !html.includes("Startup smoke")) {
+				throw new Error(`${url} returned ${response.status} without the file's heading`)
+			}
+			console.log(`file-navigator smoke: ${mode} TUI served the preview`)
 		} catch (error) {
 			const screen = await session.text({ immediate: true, trimEnd: true }).catch(() => "")
-			throw new Error(`file-navigator smoke: ${mode} TUI did not start\n${screen}`, {
-				cause: error,
-			})
+			throw new Error(`file-navigator smoke: ${mode} ${step}\n${screen}`, { cause: error })
 		} finally {
 			session.close()
 		}
 	} finally {
-		await rm(startupRoot, { recursive: true, force: true })
+		await rm(startupDirectory, { recursive: true, force: true })
 	}
 
 	const smoke = Bun.spawnSync({
