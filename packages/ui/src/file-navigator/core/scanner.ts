@@ -3,10 +3,6 @@ import { readFile, readdir, realpath, stat } from "node:fs/promises"
 import ignore, { type Ignore } from "ignore"
 import type { DiscoveryPolicy, FileMetadata, FileRecord, ScanOptions, ScanResult } from "./types.ts"
 
-interface IgnoreLevel {
-	readonly directory: string
-	readonly matcher: Ignore
-}
 interface Topology {
 	readonly files: Map<string, FileRecord>
 	readonly directories: Map<string, Set<string>>
@@ -51,39 +47,131 @@ const frozenRecord = (path: string, root: string, metadata: FileMetadata): FileR
 		mtimeMs: metadata.mtimeMs,
 	})
 
-const ignored = (path: string, directory: boolean, levels: readonly IgnoreLevel[]): boolean => {
+/**
+ * One directory's ignore file. `matcher` holds its patterns as written, matched against paths
+ * relative to `directory`; `rebased` holds them rewritten relative to the scan root.
+ */
+interface IgnoreLevel {
+	readonly directory: string
+	readonly matcher: Ignore
+	readonly rebased: string
+}
+
+/**
+ * The ignore files that apply to a directory, shallowest first. Matching each level on its own is
+ * fast, because `ignore` can test most patterns against the basename alone, and gives git's answer
+ * until a deeper level re-includes a directory that a shallower level excludes. Below such a
+ * directory the shallower level's matcher keeps reporting the excluded ancestor, so the subtree
+ * switches to `combined`: every level's rebased patterns in one matcher, one ordered rule stack.
+ * That matcher tests full paths and costs more per file, but only inside that subtree.
+ */
+interface IgnoreStack {
+	readonly levels: readonly IgnoreLevel[]
+	readonly combined?: Ignore | undefined
+}
+
+const EMPTY_STACK: IgnoreStack = { levels: [] }
+
+/**
+ * Escapes a directory path so `ignore` matches it literally as a pattern prefix: glob characters
+ * anywhere, and a leading `#` or `!` that would turn the line into a comment or a negation.
+ */
+const escapePrefix = (value: string): string =>
+	value.replace(/[\\*?[\]]/g, "\\$&").replace(/^[#!]/, "\\$&")
+
+/**
+ * Rewrites the lines of an ignore file that lives in `base` (relative to the scan root, `/`-joined)
+ * so they match paths relative to the scan root, as git reads them: a pattern with a slash other
+ * than a trailing one is anchored to `base`, and any other pattern matches at any depth below it.
+ */
+export const rebaseIgnorePatterns = (content: string, base: string): string => {
+	if (!base) return content
+	const prefix = escapePrefix(base)
+	return content
+		.split(/\r?\n/)
+		.map((line) => {
+			if (!line.trim() || line.startsWith("#")) return line
+			const negated = line.startsWith("!")
+			const body = negated ? line.slice(1) : line
+			if (!body.trim()) return line
+			const anchored = body.replace(/\/\s*$/, "").includes("/")
+			const rebased = anchored ? `${prefix}/${body.replace(/^\//, "")}` : `${prefix}/**/${body}`
+			return negated ? `!${rebased}` : rebased
+		})
+		.join("\n")
+}
+
+/**
+ * Applies the stack to a path inside the scan root, later levels overriding earlier ones as in git.
+ * `reincluded` reports a path that some level excludes and a later level re-includes.
+ */
+const evaluate = (
+	root: string,
+	path: string,
+	directory: boolean,
+	stack: IgnoreStack,
+): { readonly ignored: boolean; readonly reincluded: boolean } => {
+	if (stack.combined) {
+		const candidate = slash(relative(root, path))
+		return {
+			ignored: candidate !== "" && stack.combined.ignores(directory ? `${candidate}/` : candidate),
+			reincluded: false,
+		}
+	}
 	let result = false
-	for (const level of levels) {
+	let excluded = false
+	for (const level of stack.levels) {
 		const candidate = slash(relative(level.directory, path))
 		if (!candidate || candidate === ".." || candidate.startsWith("../")) continue
 		const match = level.matcher.test(directory ? `${candidate}/` : candidate)
-		if (match.ignored) result = true
+		if (match.ignored) result = excluded = true
 		if (match.unignored) result = false
 	}
-	return result
+	return { ignored: result, reincluded: excluded && !result }
 }
 
-const loadLevels = async (
+const ignored = (root: string, path: string, directory: boolean, stack: IgnoreStack): boolean =>
+	evaluate(root, path, directory, stack).ignored
+
+/** The stack for a directory the walker enters, or `undefined` when the directory is ignored. */
+const enter = (root: string, path: string, stack: IgnoreStack): IgnoreStack | undefined => {
+	const result = evaluate(root, path, true, stack)
+	if (result.ignored) return undefined
+	if (!result.reincluded) return stack
+	return {
+		levels: stack.levels,
+		combined: ignore().add(stack.levels.map((level) => level.rebased).join("\n")),
+	}
+}
+
+/** Adds this directory's ignore files to the stack it inherited. */
+const loadStack = async (
+	root: string,
 	physical: string,
 	lexical: string,
 	ignoreFiles: readonly string[],
-	parent: readonly IgnoreLevel[],
-): Promise<readonly IgnoreLevel[]> => {
-	let levels = parent
+	parent: IgnoreStack,
+): Promise<IgnoreStack> => {
+	let stack = parent
 	for (const filename of ignoreFiles) {
+		let content: string
 		try {
-			levels = [
-				...levels,
-				{
-					directory: lexical,
-					matcher: ignore().add(await readFile(join(physical, filename), "utf8")),
-				},
-			]
+			content = await readFile(join(physical, filename), "utf8")
 		} catch (error) {
 			if (!missing(error)) throw error
+			continue
+		}
+		const level: IgnoreLevel = {
+			directory: lexical,
+			matcher: ignore().add(content),
+			rebased: rebaseIgnorePatterns(content, slash(relative(root, lexical))),
+		}
+		stack = {
+			levels: [...stack.levels, level],
+			combined: stack.combined && ignore().add(stack.combined).add(level.rebased),
 		}
 	}
-	return levels
+	return stack
 }
 
 const abort = (signal?: AbortSignal): void => {
@@ -128,10 +216,10 @@ export const scanFiles = async (
 		path: string,
 		lexical: string,
 		isFile: boolean,
-		levels: readonly IgnoreLevel[],
+		stack: IgnoreStack,
 	): Promise<FileRecord | null> => {
 		abort(options.signal)
-		if (ignored(lexical, false, levels)) return null
+		if (ignored(root, lexical, false, stack)) return null
 		const allowed = (isFile ? policy.includeFile : policy.includeDirectory)(lexical)
 		if (thenable(allowed) ? !(await allowed) : !allowed) return null
 		if (!isFile) return null
@@ -183,7 +271,7 @@ export const scanFiles = async (
 		physical: string,
 		lexical: string,
 		ancestry: Set<string>,
-		parents: readonly IgnoreLevel[],
+		parent: IgnoreStack,
 		isRoot = false,
 	): Promise<void> => {
 		abort(options.signal)
@@ -209,18 +297,19 @@ export const scanFiles = async (
 			present.add(entry.name)
 			;(entry.isDirectory() || entry.isSymbolicLink() ? directories : files).push(entry)
 		}
-		const levels = await loadLevels(
+		const stack = await loadStack(
+			root,
 			physical,
 			lexical,
 			filterPresentIgnoreFiles(policy.ignoreFiles, present),
-			parents,
+			parent,
 		)
 		for (const entry of files) {
 			if (options.topologyOnly) continue
 			const path = join(physical, entry.name)
 			const lexicalPath = join(lexical, entry.name)
 			try {
-				if (controlFiles.has(entry.name) || ignored(lexicalPath, false, levels)) continue
+				if (controlFiles.has(entry.name) || ignored(root, lexicalPath, false, stack)) continue
 				const allowed = policy.includeFile(lexicalPath)
 				if (thenable(allowed) ? await allowed : allowed)
 					eligible.push({ path, lexical: lexicalPath })
@@ -242,7 +331,8 @@ export const scanFiles = async (
 				const target = entry.isSymbolicLink() ? await realpath(physicalPath) : physicalPath
 				const targetStat = await stat(target)
 				if (targetStat.isDirectory()) {
-					if (ignored(lexicalPath, true, levels) || ancestry.has(target)) continue
+					const child = enter(root, lexicalPath, stack)
+					if (!child || ancestry.has(target)) continue
 					if ((targetStat.mode & 0o777) === 0) {
 						options.onDiagnostic?.(new Error(`skipped directory: ${basename(lexicalPath)}`))
 						continue
@@ -251,7 +341,7 @@ export const scanFiles = async (
 						if (entry.isSymbolicLink()) await watchExternal(target)
 						ancestry.add(target)
 						try {
-							await walk(target, lexicalPath, ancestry, levels)
+							await walk(target, lexicalPath, ancestry, child)
 						} finally {
 							ancestry.delete(target)
 						}
@@ -261,7 +351,7 @@ export const scanFiles = async (
 					}
 				} else if (targetStat.isFile() && !entry.isDirectory()) {
 					if (!options.topologyOnly) {
-						const value = add(await record(target, lexicalPath, true, levels))
+						const value = add(await record(target, lexicalPath, true, stack))
 						if (thenable(value)) await value
 					}
 				}
@@ -274,7 +364,7 @@ export const scanFiles = async (
 	try {
 		const includeRoot = policy.includeDirectory(root)
 		if (thenable(includeRoot) ? await includeRoot : includeRoot)
-			await walk(physicalRoot, root, new Set([physicalRoot]), [], true)
+			await walk(physicalRoot, root, new Set([physicalRoot]), EMPTY_STACK, true)
 		await flushEligible()
 		const complete = publish(true)
 		if (thenable(complete)) await complete
