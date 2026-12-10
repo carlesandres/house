@@ -123,15 +123,16 @@ function hyperlinks(raw: string): [string, string][] {
 describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 	test("a terminal with OSC 8 support gets each link kind as a hyperlink", async () => {
 		const session = await launchHouse(makeFixture(), { TERM_PROGRAM: "vscode" })
-		const linkedUrls = () => new Set(hyperlinks(session.getRawOutput()).map(([url]) => url))
+		const linked = () => hyperlinks(session.getRawOutput())
 		await session.text({
 			timeout: 15_000,
-			waitFor: () => Object.keys(EXPECTED).every((url) => linkedUrls().has(url)),
+			waitFor: () =>
+				Object.entries(EXPECTED).every(([url, text]) =>
+					linked().some(([u, t]) => u === url && t === text),
+				),
 		})
 		// The reference URL also appears as a bare URL on its definition line, so match one span.
-		expect(hyperlinks(session.getRawOutput())).toEqual(
-			expect.arrayContaining(Object.entries(EXPECTED)),
-		)
+		expect(linked()).toEqual(expect.arrayContaining(Object.entries(EXPECTED)))
 
 		// With hyperlinks, OpenTUI drops the `(url)` suffix after the link text.
 		const screen = await session.text({ immediate: true, trimEnd: true })

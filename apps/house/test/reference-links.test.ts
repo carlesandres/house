@@ -72,6 +72,12 @@ describe("inlineReferenceLinks", () => {
 		expect(inlineReferenceLinks(footnote)).toBe(footnote)
 	})
 
+	test("rewrites links in CRLF documents", () => {
+		expect(inlineReferenceLinks("# T\r\n\r\nSee [a][r].\r\n\r\n[r]: https://x.com/r\r\n")).toBe(
+			"# T\n\nSee [a](https://x.com/r).\n\n[r]: https://x.com/r\n",
+		)
+	})
+
 	test("returns documents without definitions unchanged", () => {
 		const source = "# Plain\n\n[not a link] and [inline](https://example.com)\n"
 		expect(inlineReferenceLinks(source)).toBe(source)

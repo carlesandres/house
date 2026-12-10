@@ -15,17 +15,19 @@ import { Lexer, type Token, type Tokens, type TokensList } from "marked"
 // inside `(…)`. Leave those links as they are rather than risk rewriting them wrongly.
 const UNSAFE_HREF = /[\s()<>\\]/
 
-export function inlineReferenceLinks(markdown: string): string {
+export function inlineReferenceLinks(source: string): string {
 	// Skip the lexer for the common document that cannot hold a reference definition.
-	if (!markdown.includes("]:")) return markdown
+	if (!source.includes("]:")) return source
+	// marked turns CRLF into LF in each token's `raw`, so match against LF source.
+	const markdown = source.replace(/\r\n?/g, "\n")
 
 	let tokens: TokensList
 	try {
 		tokens = Lexer.lex(markdown, { gfm: true })
 	} catch {
-		return markdown
+		return source
 	}
-	if (Object.keys(tokens.links).length === 0) return markdown
+	if (Object.keys(tokens.links).length === 0) return source
 
 	const edits: Edit[] = []
 	collectEdits(tokens, markdown, 0, edits)
