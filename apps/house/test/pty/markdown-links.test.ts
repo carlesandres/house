@@ -49,21 +49,44 @@ const EXPECTED: Record<string, string> = {
 	"https://example.com/list": "list link",
 }
 
-// Environment variables OpenTUI reads to guess terminal features.
+// Environment variables OpenTUI 0.6.6 passes to its native terminal detection
+// (`DEFAULT_FORWARDED_ENV_KEYS`, minus `TMPDIR`), plus a few emulator markers. The test sets
+// `TERM` itself and removes the rest, so the runner's own terminal can't change the result.
 const TERMINAL_HINTS = [
+	"SSH_CONNECTION",
+	"SSH_CLIENT",
+	"SSH_TTY",
+	"MOSH_CONNECTION",
+	"TMUX",
+	"ZELLIJ",
+	"ZELLIJ_SESSION_NAME",
+	"ZELLIJ_PANE_ID",
+	"OPENTUI_GRAPHICS",
+	"OPENTUI_IMAGE_PROTOCOL",
 	"TERM_PROGRAM",
 	"TERM_PROGRAM_VERSION",
 	"TERM_FEATURES",
 	"VTE_VERSION",
+	"FORCE_HYPERLINK",
+	"ALACRITTY_SOCKET",
+	"ALACRITTY_LOG",
+	"COLORTERM",
+	"TERMUX_VERSION",
+	"VHS_RECORD",
+	"OPENTUI_FORCE_WCWIDTH",
+	"OPENTUI_FORCE_UNICODE",
+	"OPENTUI_FORCE_NOZWJ",
+	"OPENTUI_FORCE_EXPLICIT_WIDTH",
+	"OPENTUI_NOTIFICATION_PROTOCOL",
+	"OPENTUI_NOTIFICATIONS",
 	"WT_SESSION",
-	"TMUX",
+	"STY",
+	"WSL_DISTRO_NAME",
+	"WSL_INTEROP",
 	"KITTY_WINDOW_ID",
 	"KITTY_PID",
-	"ALACRITTY_LOG",
-	"ALACRITTY_SOCKET",
 	"WEZTERM_EXECUTABLE",
 	"GHOSTTY_RESOURCES_DIR",
-	"TERMUX_VERSION",
 	"KONSOLE_VERSION",
 ]
 
@@ -75,17 +98,17 @@ function makeFixture(): string {
 }
 
 async function launchHouse(cwd: string, hints: Record<string, string>): Promise<Session> {
-	const env: Record<string, string> = {}
-	for (const [key, value] of Object.entries(process.env)) {
-		if (value !== undefined && !TERMINAL_HINTS.includes(key)) env[key] = value
-	}
+	// tuistory spreads `process.env` under the launch env, so it cannot remove a variable. Start
+	// house through `env -u` instead, and set the hints for this run after the removals.
+	const unset = TERMINAL_HINTS.flatMap((key) => ["-u", key])
+	const set = Object.entries(hints).map(([key, value]) => `${key}=${value}`)
 	const session = await launchTerminal({
-		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "--root", cwd, "links.md"],
+		command: "env",
+		args: [...unset, ...set, process.execPath, "run", HOUSE_ENTRY, "--root", cwd, "links.md"],
 		cols: 120,
 		rows: 30,
 		cwd,
-		env: { ...env, TERM: "xterm-256color", HOUSE_THEME: "opencode", HOUSE_TONE: "dark", ...hints },
+		env: { TERM: "xterm-256color", HOUSE_THEME: "opencode", HOUSE_TONE: "dark" },
 	})
 	sessions.push(session)
 	return session
@@ -137,8 +160,7 @@ async function waitFor<T>(
 describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 	test("a terminal with OSC 8 support gets each link kind as a hyperlink", async () => {
 		const session = await launchHouse(makeFixture(), { TERM_PROGRAM: "vscode" })
-		await session.waitForText(/list link/, { timeout: 15_000 })
-
+		// One polling wait, shorter than the test timeout, so a failure shows the diff below.
 		const spans = await waitFor(
 			() => hyperlinkSpans(session.getRawOutput()),
 			(found) => Object.keys(EXPECTED).every((url) => found.has(url)),

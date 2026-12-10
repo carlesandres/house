@@ -44,6 +44,34 @@ describe("inlineReferenceLinks", () => {
 		expect(inlineReferenceLinks(source)).toBe(source)
 	})
 
+	test("never rewrites inside an earlier inline link, image or code span", () => {
+		expect(
+			inlineReferenceLinks("See [foo](https://a.com) and [foo].\n\n[foo]: https://b.com\n"),
+		).toBe("See [foo](https://a.com) and [foo](https://b.com).\n\n[foo]: https://b.com\n")
+		expect(inlineReferenceLinks(`![x][ref] and [x][ref]${DEF}`)).toBe(
+			`![x][ref] and [x](https://example.com/ref)${DEF}`,
+		)
+		expect(inlineReferenceLinks(`[a](https://e.com/[x][ref]) [x][ref]${DEF}`)).toBe(
+			`[a](https://e.com/[x][ref]) [x](https://example.com/ref)${DEF}`,
+		)
+		expect(inlineReferenceLinks(`[\`x\`][ref] [b][ref] \`x\`${DEF}`)).toBe(
+			`[\`x\`](https://example.com/ref) [b](https://example.com/ref) \`x\`${DEF}`,
+		)
+	})
+
+	test("rewrites links inside table cells", () => {
+		expect(inlineReferenceLinks(`| a |\n| - |\n| [t][ref] |${DEF}`)).toBe(
+			`| a |\n| - |\n| [t](https://example.com/ref) |${DEF}`,
+		)
+	})
+
+	test("leaves destinations with backslashes and GFM footnotes alone", () => {
+		const backslash = "[t][r]\n\n[r]: https://x.y/a\\\\\n"
+		expect(inlineReferenceLinks(backslash)).toBe(backslash)
+		const footnote = "Text[^1].\n\n[^1]: Ibid.\n"
+		expect(inlineReferenceLinks(footnote)).toBe(footnote)
+	})
+
 	test("returns documents without definitions unchanged", () => {
 		const source = "# Plain\n\n[not a link] and [inline](https://example.com)\n"
 		expect(inlineReferenceLinks(source)).toBe(source)
