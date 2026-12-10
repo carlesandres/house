@@ -182,6 +182,12 @@ describe("preview server assets", () => {
 		expect((await response.arrayBuffer()).byteLength).toBe(0)
 	})
 
+	test("answers a Range request so video can seek", async () => {
+		const response = await fetch(`${handle.url}tape/house.gif`, { headers: { Range: "bytes=0-9" } })
+		expect(response.status).toBe(206)
+		expect(response.headers.get("content-range")).toBe(`bytes 0-9/${gif.length}`)
+	})
+
 	test("resolves ../ from a document in a subfolder against the root", async () => {
 		handle.setTarget(join(root, "docs", "guide.md"))
 		try {
