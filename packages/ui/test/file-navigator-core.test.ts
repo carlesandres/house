@@ -854,8 +854,7 @@ describe("File Navigator default selection", () => {
 	test("keeps following the first row when the filter re-selects it while files stream in", async () => {
 		await withRoot(async (root) => {
 			await writeLargeRoot(root)
-			let core: FileNavigatorCore | null = null
-			core = new FileNavigatorCore(
+			const core: FileNavigatorCore = new FileNavigatorCore(
 				{
 					root,
 					policy: policy(),
@@ -863,7 +862,7 @@ describe("File Navigator default selection", () => {
 					consistencyIntervalMs: null,
 					metadata: largeRootMetadata,
 					// What Browser does on every filter keystroke.
-					onBatch: () => core!.selectIndex(0),
+					onBatch: () => core.selectIndex(0),
 				},
 				new FakeWatcher(),
 			)
@@ -879,8 +878,7 @@ describe("File Navigator default selection", () => {
 			await writeLargeRoot(root)
 			const initial = join(root, "a", "note-100.md")
 			const afterListed: (string | null)[] = []
-			let core: FileNavigatorCore | null = null
-			core = new FileNavigatorCore({
+			const core: FileNavigatorCore = new FileNavigatorCore({
 				root,
 				policy: policy(),
 				watch: false,
@@ -890,7 +888,7 @@ describe("File Navigator default selection", () => {
 				initialSelectedPath: initial,
 				onSnapshot: (files) => {
 					if (files.some((file) => file.absolutePath === initial))
-						afterListed.push(core!.selected?.relativePath ?? null)
+						afterListed.push(core.selected?.relativePath ?? null)
 				},
 			})
 			await core.start()
@@ -907,8 +905,7 @@ describe("File Navigator default selection", () => {
 			const initial = join(root, "a", "note-100.md")
 			let replaced: Promise<void> | null = null
 			const announced: (string | null)[] = []
-			let core: FileNavigatorCore | null = null
-			core = new FileNavigatorCore(
+			const core: FileNavigatorCore = new FileNavigatorCore(
 				{
 					root,
 					policy: policy(),
@@ -917,7 +914,7 @@ describe("File Navigator default selection", () => {
 					metadata: largeRootMetadata,
 					initialSelectedPath: initial,
 					onBatch: () => {
-						replaced ??= core!.updatePolicy(policy({ revision: 2 }))
+						replaced ??= core.updatePolicy(policy({ revision: 2 }))
 					},
 					onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
 				},
@@ -937,8 +934,7 @@ describe("File Navigator default selection", () => {
 			await withRoot(async (root) => {
 				await writeLargeRoot(root)
 				const picked = join(root, "a", "note-010.md")
-				let core: FileNavigatorCore | null = null
-				core = new FileNavigatorCore(
+				const core: FileNavigatorCore = new FileNavigatorCore(
 					{
 						root,
 						policy: policy(),
@@ -947,7 +943,7 @@ describe("File Navigator default selection", () => {
 						metadata: largeRootMetadata,
 						initialSelectedPath: initialSelectedPath ? join(root, initialSelectedPath) : null,
 						onBatch: () => {
-							if (core?.projection.some((file) => file.absolutePath === picked))
+							if (core.projection.some((file) => file.absolutePath === picked))
 								core.selectPath(picked)
 						},
 					},
