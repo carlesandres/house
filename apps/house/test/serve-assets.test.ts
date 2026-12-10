@@ -107,7 +107,11 @@ describe("resolvePreviewAsset", () => {
 	})
 })
 
-/** Sends a request line as-is, so `..` and `%2e%2e` reach the server unnormalized. */
+/**
+ * Sends a request line as-is, so `..` and `%2e%2e` reach the server
+ * unnormalized. Resolves on the status line and closes the socket itself
+ * rather than waiting for the server to close the connection.
+ */
 const rawStatus = (port: string, path: string, host = `127.0.0.1:${port}`): Promise<number> =>
 	new Promise((resolve, reject) => {
 		const socket = connect(Number(port), "127.0.0.1")
@@ -117,13 +121,14 @@ const rawStatus = (port: string, path: string, host = `127.0.0.1:${port}`): Prom
 		})
 		socket.on("data", (chunk) => {
 			response += chunk.toString("latin1")
+			const status = response.match(/^HTTP\/1\.1 (\d{3}) /)?.[1]
+			if (status !== undefined) {
+				socket.destroy()
+				resolve(Number(status))
+			}
 		})
 		socket.on("error", reject)
-		socket.on("end", () => {
-			const status = Number(response.match(/^HTTP\/1\.1 (\d{3})/)?.[1])
-			if (Number.isNaN(status)) reject(new Error(`no status line in ${JSON.stringify(response)}`))
-			else resolve(status)
-		})
+		socket.on("close", () => reject(new Error(`no status line in ${JSON.stringify(response)}`)))
 	})
 
 describe("preview server assets", () => {
