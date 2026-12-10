@@ -50,8 +50,8 @@ const EXPECTED: Record<string, string> = {
 }
 
 // Environment variables OpenTUI 0.6.6 passes to its native terminal detection
-// (`DEFAULT_FORWARDED_ENV_KEYS`, minus `TMPDIR`), plus a few emulator markers. The test sets
-// `TERM` itself and removes the rest, so the runner's own terminal can't change the result.
+// (`DEFAULT_FORWARDED_ENV_KEYS`, minus `TMPDIR`, and `TERM` and `COLORTERM`, which tuistory sets).
+// The test removes them so the runner's own terminal can't change the result.
 const TERMINAL_HINTS = [
 	"SSH_CONNECTION",
 	"SSH_CLIENT",
@@ -70,7 +70,6 @@ const TERMINAL_HINTS = [
 	"FORCE_HYPERLINK",
 	"ALACRITTY_SOCKET",
 	"ALACRITTY_LOG",
-	"COLORTERM",
 	"TERMUX_VERSION",
 	"VHS_RECORD",
 	"OPENTUI_FORCE_WCWIDTH",
@@ -83,11 +82,6 @@ const TERMINAL_HINTS = [
 	"STY",
 	"WSL_DISTRO_NAME",
 	"WSL_INTEROP",
-	"KITTY_WINDOW_ID",
-	"KITTY_PID",
-	"WEZTERM_EXECUTABLE",
-	"GHOSTTY_RESOURCES_DIR",
-	"KONSOLE_VERSION",
 ]
 
 function makeFixture(): string {
@@ -98,80 +92,46 @@ function makeFixture(): string {
 }
 
 async function launchHouse(cwd: string, hints: Record<string, string>): Promise<Session> {
-	// tuistory spreads `process.env` under the launch env, so it cannot remove a variable. Start
-	// house through `env -u` instead, and set the hints for this run after the removals.
-	const unset = TERMINAL_HINTS.flatMap((key) => ["-u", key])
-	const set = Object.entries(hints).map(([key, value]) => `${key}=${value}`)
 	const session = await launchTerminal({
-		command: "env",
-		args: [...unset, ...set, process.execPath, "run", HOUSE_ENTRY, "--root", cwd, "links.md"],
+		command: process.execPath,
+		args: ["run", HOUSE_ENTRY, "--root", cwd, "links.md"],
 		cols: 120,
 		rows: 30,
 		cwd,
-		env: { TERM: "xterm-256color", HOUSE_THEME: "opencode", HOUSE_TONE: "dark" },
+		// tuistory spreads `process.env` under this, and Bun drops `undefined` values.
+		env: {
+			...Object.fromEntries(TERMINAL_HINTS.map((key) => [key, undefined])),
+			HOUSE_THEME: "opencode",
+			HOUSE_TONE: "dark",
+			...hints,
+		},
 	})
 	sessions.push(session)
 	return session
 }
 
-const OSC8 = "\x1b]8;"
-const BEL = "\x07"
-const ST = "\x1b\\"
+// An OSC 8 span: `ESC ] 8 ; params ; url ST`, its text, up to the next OSC 8 (an empty url closes).
+// ST is BEL or `ESC \`.
+// oxlint-disable-next-line no-control-regex -- terminal escapes are what this matches
+const OSC8_SPAN = /\x1b\]8;[^;]*;([^\x07\x1b]+)(?:\x07|\x1b\\)([\s\S]*?)(?=\x1b\]8;)/g
 
-/** Visible text of every OSC 8 span in `raw`, grouped by URL, with SGR and cursor moves dropped. */
-function hyperlinkSpans(raw: string): Map<string, string[]> {
-	const spans = new Map<string, string[]>()
-	let open: { url: string; start: number } | null = null
-	// OSC 8 is `ESC ] 8 ; params ; url ST`, where ST is BEL or `ESC \`, and an empty url closes.
-	let index = raw.indexOf(OSC8)
-	while (index !== -1) {
-		const bel = raw.indexOf(BEL, index)
-		const st = raw.indexOf(ST, index)
-		const end = bel === -1 ? st : st === -1 ? bel : Math.min(bel, st)
-		if (end === -1) break
-		if (open) {
-			const text = Bun.stripANSI(raw.slice(open.start, index))
-			spans.set(open.url, [...(spans.get(open.url) ?? []), text])
-			open = null
-		}
-		const body = raw.slice(index + OSC8.length, end)
-		const url = body.slice(body.indexOf(";") + 1)
-		const next = end + (end === bel ? BEL.length : ST.length)
-		if (url) open = { url, start: next }
-		index = raw.indexOf(OSC8, next)
-	}
-	return spans
-}
-
-async function waitFor<T>(
-	read: () => T | Promise<T>,
-	done: (value: T) => boolean,
-	timeoutMs = 15_000,
-): Promise<T> {
-	const deadline = Date.now() + timeoutMs
-	let value = await read()
-	while (!done(value) && Date.now() < deadline) {
-		await new Promise<void>((resolve) => setTimeout(resolve, 100))
-		value = await read()
-	}
-	return value
+/** `[url, visible text]` for every OSC 8 span house has written, with SGR and cursor moves dropped. */
+function hyperlinks(raw: string): [string, string][] {
+	return [...raw.matchAll(OSC8_SPAN)].map(([, url, text]) => [url!, Bun.stripANSI(text!)])
 }
 
 describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 	test("a terminal with OSC 8 support gets each link kind as a hyperlink", async () => {
 		const session = await launchHouse(makeFixture(), { TERM_PROGRAM: "vscode" })
-		// One polling wait, shorter than the test timeout, so a failure shows the diff below.
-		const spans = await waitFor(
-			() => hyperlinkSpans(session.getRawOutput()),
-			(found) => Object.keys(EXPECTED).every((url) => found.has(url)),
-		)
+		const linkedUrls = () => new Set(hyperlinks(session.getRawOutput()).map(([url]) => url))
+		await session.text({
+			timeout: 15_000,
+			waitFor: () => Object.keys(EXPECTED).every((url) => linkedUrls().has(url)),
+		})
 		// The reference URL also appears as a bare URL on its definition line, so match one span.
-		for (const [url, text] of Object.entries(EXPECTED)) {
-			expect({ url, spans: spans.get(url) ?? [] }).toEqual({
-				url,
-				spans: expect.arrayContaining([text]),
-			})
-		}
+		expect(hyperlinks(session.getRawOutput())).toEqual(
+			expect.arrayContaining(Object.entries(EXPECTED)),
+		)
 
 		// With hyperlinks, OpenTUI drops the `(url)` suffix after the link text.
 		const screen = await session.text({ immediate: true, trimEnd: true })
@@ -181,10 +141,7 @@ describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 
 	test("a terminal without OSC 8 support shows the link text and URL instead", async () => {
 		const session = await launchHouse(makeFixture(), {})
-		const screen = await waitFor(
-			() => session.text({ immediate: true, trimEnd: true }),
-			(text) => text.includes("(https://example.com/list)"),
-		)
+		const screen = await session.waitForText("(https://example.com/list)", { timeout: 15_000 })
 
 		expect(screen).toContain("heading link (https://example.com/heading)")
 		expect(screen).toContain("Inline inline text (https://example.com/inline) here.")
