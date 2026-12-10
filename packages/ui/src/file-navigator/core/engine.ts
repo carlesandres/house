@@ -100,11 +100,10 @@ export class FileNavigatorCore {
 	#query = ""
 	#selectedPath: string | null = null
 	#selectionReady = false
-	// False until the selection is someone's choice: the user picked a file, the initial file was
-	// restored, or the first scan finished and announced it. Until then the selection is only a
-	// default and follows the first row, because streamed batches can add files that sort before it.
+	// False until the user picks a file or the first scan announces the selection. Until then the
+	// selection follows the initial file once listed, else the first row, because streamed batches
+	// can add files that sort before it.
 	#selectionChosen = false
-	// The initial file to restore, until the first announcement or a root change.
 	#initialPath: string | null = null
 	#generation = 0
 	#active: Generation | null = null
@@ -626,21 +625,8 @@ export class FileNavigatorCore {
 		if (this.#selectionReady) this.#options.onSelectionChange?.(this.selected)
 	}
 	#announceSelection(): void {
-		// The first announcement after launch restores the initial file, even when a policy or
-		// watch change replaced the first scan before it finished.
-		this.#restoreInitialSelection()
 		this.#selectionChosen = true
-		this.#initialPath = null
 		this.#options.onSelectionChange?.(this.selected)
-	}
-	#restoreInitialSelection(): void {
-		// A file the user picked while the scan streamed wins over the initial file.
-		if (this.#selectionChosen) return
-		const initial = this.#initialPath
-		if (initial && this.#projection.some((file) => file.absolutePath === initial)) {
-			this.#selectedPath = initial
-			this.#selectionChosen = true
-		}
 	}
 	async #closeGeneration(generation: Generation): Promise<void> {
 		if (!generation.closePromise)

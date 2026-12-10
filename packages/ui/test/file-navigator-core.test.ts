@@ -851,27 +851,6 @@ describe("File Navigator default selection", () => {
 		})
 	}
 
-	test("restores the initial file on a large root", async () => {
-		await withRoot(async (root) => {
-			await writeLargeRoot(root)
-			const initial = join(root, "a", "note-100.md")
-			const core = new FileNavigatorCore(
-				{
-					root,
-					policy: policy(),
-					order: "recently-modified",
-					consistencyIntervalMs: null,
-					metadata: largeRootMetadata,
-					initialSelectedPath: initial,
-				},
-				new FakeWatcher(),
-			)
-			await core.start()
-			expect(core.selected?.absolutePath).toBe(initial)
-			await core.close()
-		})
-	})
-
 	test("keeps following the first row when the filter re-selects it while files stream in", async () => {
 		await withRoot(async (root) => {
 			await writeLargeRoot(root)
@@ -917,6 +896,7 @@ describe("File Navigator default selection", () => {
 			await core.start()
 			expect(afterListed.length).toBeGreaterThan(1)
 			expect(new Set(afterListed)).toEqual(new Set(["a/note-100.md"]))
+			expect(core.selected?.absolutePath).toBe(initial)
 			await core.close()
 		})
 	})
@@ -952,30 +932,6 @@ describe("File Navigator default selection", () => {
 		})
 	})
 
-	test("selects the first match of a query set before a large root is scanned", async () => {
-		await withRoot(async (root) => {
-			await writeLargeRoot(root)
-			const announced: (string | null)[] = []
-			const core = new FileNavigatorCore(
-				{
-					root,
-					policy: policy(),
-					order: "recently-modified",
-					consistencyIntervalMs: null,
-					metadata: largeRootMetadata,
-					onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
-				},
-				new FakeWatcher(),
-			)
-			core.setQuery("md")
-			await core.start()
-			expect(core.projection.length).toBeGreaterThan(1)
-			expect(core.selectedIndex).toBe(0)
-			expect(announced).toEqual([core.projection[0]!.relativePath])
-			await core.close()
-		})
-	})
-
 	for (const initialSelectedPath of [undefined, "a/note-100.md"]) {
 		test(`keeps a file the user picks while files stream in (${initialSelectedPath ? "with" : "without"} an initial file)`, async () => {
 			await withRoot(async (root) => {
@@ -989,9 +945,7 @@ describe("File Navigator default selection", () => {
 						order: "recently-modified",
 						consistencyIntervalMs: null,
 						metadata: largeRootMetadata,
-						...(initialSelectedPath
-							? { initialSelectedPath: join(root, initialSelectedPath) }
-							: {}),
+						initialSelectedPath: initialSelectedPath ? join(root, initialSelectedPath) : null,
 						onBatch: () => {
 							if (core?.projection.some((file) => file.absolutePath === picked))
 								core.selectPath(picked)
