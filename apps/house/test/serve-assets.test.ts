@@ -62,6 +62,9 @@ describe("resolvePreviewAsset", () => {
 		["dot directory", ".git/leak.png", "hidden"],
 		["dotfile", ".hidden.png", "hidden"],
 		["node_modules", "node_modules/pkg/icon.png", "hidden"],
+		["node_modules in another case", "Node_Modules/pkg/icon.png", "hidden"],
+		["double-encoded parent segment", "%252e%252e/outside/secret.png", "missing"],
+		["overlong UTF-8 dot", "%c0%ae%c0%ae/outside/secret.png", "bad-encoding"],
 		["svg", "notes.svg", "extension"],
 		["html", "page.html", "extension"],
 		["js", "script.js", "extension"],
@@ -198,7 +201,6 @@ describe("preview server assets", () => {
 		["html", () => "page.html"],
 		["js", () => "script.js"],
 		["css", () => "style.css"],
-		["a markdown file that isn't the document", () => "docs/guide.md"],
 		["a NUL byte", () => "tape/house.gif%00.png"],
 		["a missing file", () => "tape/missing.gif"],
 		["a directory", () => "folder.png"],
@@ -208,6 +210,19 @@ describe("preview server assets", () => {
 			expect(await rawStatus(port, `${prefix}${path()}`)).toBe(404)
 		})
 	}
+
+	test("sends a previous document's URL to the current document", async () => {
+		const response = await fetch(`${handle.url}docs/guide.md`, { redirect: "manual" })
+		expect(response.status).toBe(302)
+		expect(response.headers.get("location")).toBe(`${prefix}README.md`)
+	})
+
+	test("rejects a cross-origin Origin on the asset route", async () => {
+		const response = await fetch(`${handle.url}tape/house.gif`, {
+			headers: { Origin: "http://evil.example" },
+		})
+		expect(response.status).toBe(403)
+	})
 
 	test("404s files outside the token prefix", async () => {
 		expect(await rawStatus(port, "/tape/house.gif")).toBe(404)

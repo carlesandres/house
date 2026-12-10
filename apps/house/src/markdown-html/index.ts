@@ -134,8 +134,9 @@ const documentOptions: sanitizeHtml.IOptions = {
 	allowedSchemes: ["http", "https", "mailto"],
 	allowedSchemesByTag: {
 		img: ["http", "https"],
-		video: ["http", "https"],
-		source: ["http", "https"],
+		// Relative URLs only: the preview's CSP allows media from itself alone.
+		video: [],
+		source: [],
 	},
 	allowedSchemesAppliedToAttributes: ["href", "src", "cite", "poster"],
 	selfClosing: [...sanitizeHtml.defaults.selfClosing, "source"],

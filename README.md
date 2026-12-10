@@ -80,9 +80,10 @@ open a live local preview. Code highlighting and a collapsible table of contents
 the HTML itself. Mermaid diagrams enhance in the browser from assets bundled with house; their
 source remains readable if JavaScript is unavailable or a diagram cannot render. Built-in preview
 features work offline while house is running. Relative images, videos and fonts (PNG, JPEG, GIF,
-WebP, AVIF, MP4, WebM, WOFF) load from anywhere inside the folder house is browsing, so
+WebP, AVIF, MP4, WebM) load from anywhere inside the folder house is browsing, so
 `../assets/logo.png` works from a subfolder. With `--serve`, that folder is the file's own folder
-unless you pass `--root`. Hidden files, `node_modules` and other file types are never served.
+unless you pass `--root`. Files inside hidden folders (such as `.github/`) or `node_modules`, and
+other file types, are never served.
 
 ### Options
 

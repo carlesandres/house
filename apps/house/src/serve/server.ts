@@ -21,7 +21,7 @@
  */
 
 import { randomBytes } from "node:crypto"
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path"
 import { watch, type FSWatcher } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createMarkdownRenderer } from "../markdown-html/index.ts"
@@ -248,8 +248,23 @@ export const startServer = ({
 			const current = documentLocation()
 			if (safeDecode(requestedPath) !== current.relativePath) {
 				const asset = await resolvePreviewAsset(current.root, requestedPath)
-				// Every refusal looks like a missing file, so a probe learns
-				// nothing about what exists.
+				// A previous document's URL (old tab, history, bookmark) after a
+				// retarget: send it to the current document instead of a dead end.
+				// This reveals nothing `/<token>/` doesn't already.
+				const decoded = safeDecode(requestedPath)
+				if (
+					!asset.ok &&
+					asset.reason === "extension" &&
+					decoded !== null &&
+					extname(decoded).toLowerCase() === extname(current.relativePath).toLowerCase()
+				) {
+					return new Response(null, {
+						status: 302,
+						headers: { ...securityHeaders, location: documentPath(), "cache-control": "no-store" },
+					})
+				}
+				// Every other refusal looks like a missing file, so a probe
+				// learns nothing about what exists.
 				if (!asset.ok) {
 					return new Response("not found", { status: 404, headers: securityHeaders })
 				}

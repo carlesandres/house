@@ -1229,9 +1229,8 @@ export const Browser = ({
 				handle.setTarget(file.absolutePath, root)
 			}
 			// Always re-open: if the user closed the tab, retargeting alone
-			// would leave them with nothing visible. `open`/`xdg-open` focus
-			// an existing tab on the same URL when one is open, so this is
-			// idempotent for the common case.
+			// would leave them with nothing visible. An open tab follows the
+			// retarget over live reload; re-opening may add a second tab.
 			openInBrowser(handle.url)
 			pushFooterNotice(`serving ${file.relativePath} at ${handle.url}`)
 		},

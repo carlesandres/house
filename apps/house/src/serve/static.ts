@@ -55,7 +55,7 @@ const checkRelativePath = (
 	const segments = path.split("/")
 	for (const segment of segments) {
 		// Covers `.`, `..`, `.git`, `.env`, … in one rule.
-		if (segment.startsWith(".") || segment === "node_modules") {
+		if (segment.startsWith(".") || segment.toLowerCase() === "node_modules") {
 			return { ok: false, reason: "hidden" }
 		}
 	}
