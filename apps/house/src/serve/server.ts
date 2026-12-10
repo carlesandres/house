@@ -21,13 +21,13 @@
  */
 
 import { randomBytes } from "node:crypto"
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
+import { basename, dirname, relative, resolve, sep } from "node:path"
 import { watch, type FSWatcher } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createMarkdownRenderer } from "../markdown-html/index.ts"
 import { getPreviewAssets } from "./assets.ts"
 import { renderHtml } from "./render.ts"
-import { resolvePreviewAsset } from "./static.ts"
+import { isInside, resolvePreviewAsset } from "./static.ts"
 
 export interface ServerHandle {
 	/** URL to open, e.g. http://localhost:51234/<token>/ */
@@ -92,16 +92,13 @@ export const startServer = ({
 	let watcher: FSWatcher | null = null
 	let watcherTimer: ReturnType<typeof setTimeout> | null = null
 	const clients = new Set<ReloadController>()
-	/** Paths (relative to their root) of documents served before the current one. */
-	const earlierDocuments = new Set<string>()
 	const renderer = createMarkdownRenderer()
 
 	/** Root and `/`-separated path of the target within it. */
 	const documentLocation = (): { root: string; relativePath: string } => {
 		const absolute = resolve(target)
-		const inRoot = relative(root, absolute)
-		if (inRoot !== "" && !inRoot.startsWith(`..${sep}`) && inRoot !== ".." && !isAbsolute(inRoot)) {
-			return { root, relativePath: inRoot.split(sep).join("/") }
+		if (isInside(root, absolute)) {
+			return { root, relativePath: relative(root, absolute).split(sep).join("/") }
 		}
 		return { root: dirname(absolute), relativePath: basename(absolute) }
 	}
@@ -249,30 +246,17 @@ export const startServer = ({
 			const requestedPath = url.pathname.slice(filePrefix.length)
 			const current = documentLocation()
 			if (safeDecode(requestedPath) !== current.relativePath) {
-				// An earlier document's URL (old tab, history, bookmark) after a
-				// retarget: send it to the current document instead of a dead end.
-				// Only exact earlier paths, so a link to another markdown file
-				// still 404s rather than silently showing this one.
-				const decoded = safeDecode(requestedPath)
-				if (decoded !== null && earlierDocuments.has(decoded)) {
-					return new Response(null, {
-						status: 302,
-						headers: { ...securityHeaders, location: documentPath(), "cache-control": "no-store" },
-					})
-				}
 				const asset = await resolvePreviewAsset(current.root, requestedPath)
 				// Every refusal looks like a missing file, so a probe
 				// learns nothing about what exists.
-				if (!asset.ok) {
+				if (asset === null) {
 					return new Response("not found", { status: 404, headers: securityHeaders })
 				}
-				// `Bun.file` streams (and answers Range requests) rather than
-				// reading the whole file into memory.
-				return new Response(req.method === "HEAD" ? null : Bun.file(asset.path), {
+				// `Bun.file` streams and answers HEAD and Range requests itself.
+				return new Response(Bun.file(asset.path), {
 					headers: {
 						...securityHeaders,
 						"content-type": asset.contentType,
-						"content-length": String(asset.size),
 						"cache-control": "no-cache",
 					},
 				})
@@ -328,11 +312,7 @@ export const startServer = ({
 		url,
 		currentTarget: () => target,
 		setTarget: (next, nextRoot) => {
-			const previous = documentLocation().relativePath
 			if (nextRoot !== undefined) root = resolve(nextRoot)
-			if (documentLocation().relativePath !== previous || next !== target) {
-				earlierDocuments.add(previous)
-			}
 			if (next === target) {
 				broadcastReload()
 				return

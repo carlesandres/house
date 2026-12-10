@@ -26,94 +26,63 @@ export const previewAssetContentTypes: ReadonlyMap<string, string> = new Map([
 	[".webm", "video/webm"],
 ])
 
-export type PreviewAssetRefusal =
-	| "bad-encoding"
-	| "nul-byte"
-	| "absolute"
-	| "hidden"
-	| "extension"
-	| "outside-root"
-	| "missing"
-	| "not-a-file"
-
-export type PreviewAssetResolution =
-	| {
-			readonly ok: true
-			readonly path: string
-			readonly contentType: string
-			readonly size: number
-	  }
-	| { readonly ok: false; readonly reason: PreviewAssetRefusal }
-
-const refuse = (reason: PreviewAssetRefusal): PreviewAssetResolution => ({ ok: false, reason })
-
-/** Checks a decoded, `/`-separated path relative to the root. */
-const checkRelativePath = (
-	path: string,
-): { ok: true; contentType: string } | { ok: false; reason: PreviewAssetRefusal } => {
-	const segments = path.split("/")
-	for (const segment of segments) {
-		// Covers `.`, `..`, `.git`, `.env`, … in one rule.
-		if (segment.startsWith(".") || segment.toLowerCase() === "node_modules") {
-			return { ok: false, reason: "hidden" }
-		}
-	}
-	const contentType = previewAssetContentTypes.get(extname(segments.at(-1)!).toLowerCase())
-	if (contentType === undefined) return { ok: false, reason: "extension" }
-	return { ok: true, contentType }
+export interface PreviewAsset {
+	readonly path: string
+	readonly contentType: string
 }
 
-const isInside = (root: string, path: string): boolean =>
+/** Content type of a decoded, `/`-separated path relative to the root, or `null` if refused. */
+const allowedContentType = (path: string): string | null => {
+	const segments = path.split("/")
+	// Covers `.`, `..`, `.git`, `.env`, … in one rule.
+	if (segments.some((s) => s.startsWith(".") || s.toLowerCase() === "node_modules")) return null
+	return previewAssetContentTypes.get(extname(segments.at(-1)!).toLowerCase()) ?? null
+}
+
+export const isInside = (root: string, path: string): boolean =>
 	path.startsWith(root.endsWith(sep) ? root : root + sep)
 
 /**
  * @param root Directory the request is confined to.
  * @param encodedPath URL path below the preview's file prefix, still
  *   percent-encoded and without a leading `/` (e.g. `tape/house.gif`).
+ * @returns The file to serve, or `null` for any refusal or missing file.
  */
 export const resolvePreviewAsset = async (
 	root: string,
 	encodedPath: string,
-): Promise<PreviewAssetResolution> => {
+): Promise<PreviewAsset | null> => {
 	let decoded: string
 	try {
 		decoded = decodeURIComponent(encodedPath)
 	} catch {
-		return refuse("bad-encoding")
+		return null
 	}
-	if (decoded.includes("\0")) return refuse("nul-byte")
 	// Backslashes are separators on Windows; refuse them rather than reason
 	// about them. A leading `/` comes from `%2F` or a doubled slash.
-	if (decoded.includes("\\") || decoded.startsWith("/") || isAbsolute(decoded)) {
-		return refuse("absolute")
+	if (
+		decoded.includes("\0") ||
+		decoded.includes("\\") ||
+		decoded.startsWith("/") ||
+		isAbsolute(decoded) ||
+		allowedContentType(decoded) === null
+	) {
+		return null
 	}
-	const requested = checkRelativePath(decoded)
-	if (!requested.ok) return refuse(requested.reason)
 
 	const lexicalRoot = resolve(root)
 	const candidate = resolve(lexicalRoot, decoded)
-	if (!isInside(lexicalRoot, candidate)) return refuse("outside-root")
+	if (!isInside(lexicalRoot, candidate)) return null
 
-	let realRoot: string
-	let realCandidate: string
 	try {
-		realRoot = await realpath(lexicalRoot)
-		realCandidate = await realpath(candidate)
+		const realRoot = await realpath(lexicalRoot)
+		const realCandidate = await realpath(candidate)
+		// Symlinks: re-check what the path really points at, not what it says.
+		if (!isInside(realRoot, realCandidate)) return null
+		const contentType = allowedContentType(relative(realRoot, realCandidate).split(sep).join("/"))
+		if (contentType === null || !(await stat(realCandidate)).isFile()) return null
+		return { path: realCandidate, contentType }
 	} catch {
-		return refuse("missing")
+		return null
 	}
-	// Symlinks: re-check what the path really points at, not what it says.
-	if (!isInside(realRoot, realCandidate)) return refuse("outside-root")
-	const real = checkRelativePath(relative(realRoot, realCandidate).split(sep).join("/"))
-	if (!real.ok) return refuse(real.reason)
-
-	let size: number
-	try {
-		const stats = await stat(realCandidate)
-		if (!stats.isFile()) return refuse("not-a-file")
-		size = stats.size
-	} catch {
-		return refuse("missing")
-	}
-	return { ok: true, path: realCandidate, contentType: real.contentType, size }
 }

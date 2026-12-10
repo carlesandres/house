@@ -4,7 +4,7 @@ import { connect } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { startServer, type ServerHandle } from "../src/serve/server.ts"
-import { resolvePreviewAsset, type PreviewAssetRefusal } from "../src/serve/static.ts"
+import { resolvePreviewAsset } from "../src/serve/static.ts"
 
 const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64")
 const png = Buffer.from(
@@ -58,60 +58,57 @@ afterAll(async () => {
 })
 
 describe("resolvePreviewAsset", () => {
-	const refusals: [string, string, PreviewAssetRefusal][] = [
-		["parent segment", "../outside/secret.png", "hidden"],
-		["encoded parent segment", "%2e%2e/outside/secret.png", "hidden"],
-		["encoded parent with encoded slash", "%2e%2e%2foutside%2fsecret.png", "hidden"],
-		["nested parent segment", "docs/../../outside/secret.png", "hidden"],
-		["absolute path", "%2Fetc%2Fpasswd.png", "absolute"],
-		["backslash", "..%5Coutside%5Csecret.png", "absolute"],
-		["NUL byte", "tape/house.gif%00.png", "nul-byte"],
-		["malformed encoding", "tape/%E0%A4%A.gif", "bad-encoding"],
-		["dot directory", ".git/leak.png", "hidden"],
-		["dotfile", ".hidden.png", "hidden"],
-		["node_modules", "node_modules/pkg/icon.png", "hidden"],
-		["node_modules in another case", "Node_Modules/pkg/icon.png", "hidden"],
-		["double-encoded parent segment", "%252e%252e/outside/secret.png", "missing"],
-		["overlong UTF-8 dot", "%c0%ae%c0%ae/outside/secret.png", "bad-encoding"],
-		["svg", "notes.svg", "extension"],
-		["html", "page.html", "extension"],
-		["js", "script.js", "extension"],
-		["css", "style.css", "extension"],
-		["json", "data.json", "extension"],
-		["woff font", "font.woff", "extension"],
-		["woff2 font", "font.woff2", "extension"],
-		["markdown", "docs/guide.md", "extension"],
-		["no extension", "tape", "extension"],
-		["symlinked file escaping the root", "escape.png", "outside-root"],
-		["symlinked directory escaping the root", "outlink/secret.png", "outside-root"],
-		["symlink into a dot directory", "sneaky.png", "hidden"],
-		["missing file", "tape/missing.gif", "missing"],
-		["directory with an allowed extension", "folder.png", "not-a-file"],
+	const refusals: [string, string][] = [
+		["parent segment", "../outside/secret.png"],
+		["encoded parent segment", "%2e%2e/outside/secret.png"],
+		["encoded parent with encoded slash", "%2e%2e%2foutside%2fsecret.png"],
+		["nested parent segment", "docs/../../outside/secret.png"],
+		["absolute path", "%2Fetc%2Fpasswd.png"],
+		["backslash", "..%5Coutside%5Csecret.png"],
+		["NUL byte", "tape/house.gif%00.png"],
+		["malformed encoding", "tape/%E0%A4%A.gif"],
+		["dot directory", ".git/leak.png"],
+		["dotfile", ".hidden.png"],
+		["node_modules", "node_modules/pkg/icon.png"],
+		["node_modules in another case", "Node_Modules/pkg/icon.png"],
+		["double-encoded parent segment", "%252e%252e/outside/secret.png"],
+		["overlong UTF-8 dot", "%c0%ae%c0%ae/outside/secret.png"],
+		["svg", "notes.svg"],
+		["html", "page.html"],
+		["js", "script.js"],
+		["css", "style.css"],
+		["json", "data.json"],
+		["woff font", "font.woff"],
+		["woff2 font", "font.woff2"],
+		["markdown", "docs/guide.md"],
+		["no extension", "tape"],
+		["symlinked file escaping the root", "escape.png"],
+		["symlinked directory escaping the root", "outlink/secret.png"],
+		["symlink into a dot directory", "sneaky.png"],
+		["missing file", "tape/missing.gif"],
+		["directory with an allowed extension", "folder.png"],
 	]
-	for (const [name, path, reason] of refusals) {
+	for (const [name, path] of refusals) {
 		test(`refuses ${name}`, async () => {
-			expect(await resolvePreviewAsset(root, path)).toEqual({ ok: false, reason })
+			expect(await resolvePreviewAsset(root, path)).toBeNull()
 		})
 	}
 
 	test("resolves an allowed file inside the root", async () => {
 		expect(await resolvePreviewAsset(root, "tape/My%20Demo.gif")).toEqual({
-			ok: true,
 			path: join(root, "tape", "My Demo.gif"),
 			contentType: "image/gif",
-			size: gif.length,
 		})
 	})
 
 	test("follows a symlink that stays inside the root", async () => {
 		const resolved = await resolvePreviewAsset(root, "alias.png")
-		expect(resolved).toMatchObject({ ok: true, path: join(root, "assets", "logo.png") })
+		expect(resolved).toMatchObject({ path: join(root, "assets", "logo.png") })
 	})
 
 	test("matches extensions case-insensitively", async () => {
 		await writeFile(join(root, "assets", "UPPER.PNG"), png)
 		expect(await resolvePreviewAsset(root, "assets/UPPER.PNG")).toMatchObject({
-			ok: true,
 			contentType: "image/png",
 		})
 	})
@@ -199,43 +196,21 @@ describe("preview server assets", () => {
 		}
 	})
 
-	// Paths are thunks because `outside` is only known once beforeAll runs.
+	// The resolver tests above cover each refusal; these prove the paths the
+	// URL parser would normalize reach the server as sent. Paths are thunks
+	// because `outside` is only known once beforeAll runs.
 	const refused: [string, () => string][] = [
 		["a parent segment", () => "../outside/secret.png"],
 		["an encoded parent segment", () => "%2e%2e/outside/secret.png"],
 		["an encoded parent with encoded slash", () => "%2e%2e%2foutside%2fsecret.png"],
 		["an absolute path", () => encodeURIComponent(join(outside, "secret.png"))],
 		["a doubled-slash absolute path", () => `/${join(outside, "secret.png").slice(1)}`],
-		["a symlinked file escaping the root", () => "escape.png"],
-		["a symlinked directory escaping the root", () => "outlink/secret.png"],
-		["a dot directory", () => ".git/leak.png"],
-		["a dotfile", () => ".hidden.png"],
-		["node_modules", () => "node_modules/pkg/icon.png"],
-		["a symlink into a dot directory", () => "sneaky.png"],
-		["svg", () => "notes.svg"],
-		["html", () => "page.html"],
-		["js", () => "script.js"],
-		["css", () => "style.css"],
-		["a NUL byte", () => "tape/house.gif%00.png"],
-		["a missing file", () => "tape/missing.gif"],
-		["a directory", () => "folder.png"],
 	]
 	for (const [name, path] of refused) {
 		test(`404s ${name}`, async () => {
 			expect(await rawStatus(port, `${prefix}${path()}`)).toBe(404)
 		})
 	}
-
-	test("sends an earlier document's URL to the current document, and only that", async () => {
-		handle.setTarget(join(root, "docs", "guide.md"))
-		handle.setTarget(join(root, "README.md"))
-		const response = await fetch(`${handle.url}docs/guide.md`, { redirect: "manual" })
-		expect(response.status).toBe(302)
-		expect(response.headers.get("location")).toBe(`${prefix}README.md`)
-		// A link to a markdown file that was never the document stays a 404.
-		await writeFile(join(root, "OTHER.md"), "# Other\n")
-		expect((await fetch(`${handle.url}OTHER.md`, { redirect: "manual" })).status).toBe(404)
-	})
 
 	test("rejects a cross-origin Origin on the asset route", async () => {
 		const response = await fetch(`${handle.url}tape/house.gif`, {
