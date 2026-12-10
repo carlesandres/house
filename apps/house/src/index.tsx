@@ -20,7 +20,7 @@ import { formatDiscoveryRootLabel } from "./discovery/rootLabel.ts"
 import type { DiscoveryPolicy } from "@house/ui/file-navigator"
 import { ensureMarkdownHighlighter } from "./markdown/highlighter.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
-import { startServer } from "./serve/server.ts"
+import { loadPreviewServer } from "./serve/load.ts"
 import { setActiveTheme } from "./theme/colors.ts"
 import { themeAtom, type ThemeState } from "./theme/atom.ts"
 import { getThemeDefinition } from "./theme/registry.ts"
@@ -326,6 +326,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 			}
 			port = n
 		}
+		const startServer = await loadPreviewServer()
 		const handle = startServer({ path: target, port })
 		console.log(`house serving ${target} at ${handle.url}`)
 		console.log("press ctrl+c to stop")

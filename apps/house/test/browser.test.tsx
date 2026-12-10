@@ -1880,6 +1880,36 @@ describe("Browser — reader [ / ] navigates files", () => {
 	})
 })
 
+/** Runs `body` with no launcher on PATH, so openInBrowser's spawn fails quietly
+ *  instead of opening a browser. `body` must resolve only once the preview
+ *  command has visibly run; PATH is restored then, so a late dispatch can't spawn. */
+const withoutBrowserLauncher = async <T,>(body: () => Promise<T>): Promise<T> => {
+	const savedPath = process.env.PATH
+	process.env.PATH = mkdtempSync(join(tmpdir(), "house-no-launcher-"))
+	fixtureRoots.push(process.env.PATH)
+	try {
+		return await body()
+	} finally {
+		process.env.PATH = savedPath
+	}
+}
+
+/** Presses shift+o with no launcher on PATH and waits for `settled`. */
+const pressServeWithoutLauncher = <T,>(settled: () => Promise<T>): Promise<T> =>
+	withoutBrowserLauncher(async () => {
+		await act(async () => {
+			setup!.mockInput.pressKey("o", { shift: true })
+		})
+		return settled()
+	})
+
+const fakePreview = (url: string, path: string) => ({
+	url,
+	setTarget: () => {},
+	currentTarget: () => path,
+	stop: async () => {},
+})
+
 describe("Browser — open in browser (shift+o)", () => {
 	test("shift+o retargets the running preview to the selected file", async () => {
 		const root = makeFiles(["a.md", "b.md"])
@@ -1907,22 +1937,132 @@ describe("Browser — open in browser (shift+o)", () => {
 			)
 		})
 		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
-		// No launcher on PATH, so openInBrowser's spawn fails quietly instead of opening a browser.
-		const savedPath = process.env.PATH
-		process.env.PATH = mkdtempSync(join(tmpdir(), "house-no-launcher-"))
-		fixtureRoots.push(process.env.PATH)
-		let frame: string
-		try {
-			await act(async () => {
-				setup!.mockInput.pressKey("o", { shift: true })
-			})
-			// Restore PATH only once the command has visibly run, so a late dispatch can't spawn.
-			frame = await waitForFrameContaining("serving a.md at http://localhost:0")
-		} finally {
-			process.env.PATH = savedPath
-		}
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving a.md at http://localhost:0"),
+		)
 		expect(setTargets).toEqual([join(root, "a.md")])
 		expect(frame).toContain("serving a.md at http://localhost:0")
+	})
+
+	test("the first shift+o loads the preview server and starts it on the selected file", async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		let loads = 0
+		const started: string[] = []
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A", "b.md": "# B" })}
+					loadPreviewServer={async () => {
+						loads += 1
+						return ({ path }) => {
+							started.push(path)
+							return fakePreview("http://localhost:1", path)
+						}
+					}}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		// Nothing asks for the server until a preview is opened.
+		expect(loads).toBe(0)
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving at http://localhost:1"),
+		)
+		expect(frame).toContain("serving at http://localhost:1")
+		expect(loads).toBe(1)
+		expect(started).toEqual([join(root, "a.md")])
+	})
+
+	test("a second shift+o while the server loads serves the newer selection once", async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		let loads = 0
+		const started: string[] = []
+		const load = deferred<void>()
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A", "b.md": "# B" })}
+					loadPreviewServer={async () => {
+						loads += 1
+						await load.promise
+						return ({ path }) => {
+							started.push(path)
+							return fakePreview("http://localhost:2", path)
+						}
+					}}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		await pressServeWithoutLauncher(() => waitForCondition(() => loads === 1, "the server load"))
+		await act(async () => {
+			setup!.mockInput.pressKey("j")
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
+		const frame = await pressServeWithoutLauncher(async () => {
+			load.resolve()
+			return waitForFrameContaining("serving at http://localhost:2")
+		})
+		expect(frame).toContain("serving at http://localhost:2")
+		expect(loads).toBe(1)
+		expect(started).toEqual([join(root, "b.md")])
+	})
+
+	test("a preview server that finishes loading after unmount is not started", async () => {
+		const root = makeFiles(["a.md"])
+		let loads = 0
+		let starts = 0
+		const load = deferred<void>()
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A" })}
+					loadPreviewServer={async () => {
+						loads += 1
+						await load.promise
+						return ({ path }) => {
+							starts += 1
+							return fakePreview("http://localhost:3", path)
+						}
+					}}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		await pressServeWithoutLauncher(() => waitForCondition(() => loads === 1, "the server load"))
+		await destroyTestRenderer(setup)
+		setup = null
+		load.resolve()
+		// The start would run in the microtasks right after the load settles.
+		await yieldMacrotask()
+		expect(starts).toBe(0)
+	})
+
+	test("a preview server that fails to load reports it in the footer", async () => {
+		const root = makeFiles(["a.md"])
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A" })}
+					loadPreviewServer={() => Promise.reject(new Error("no preview module"))}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		const frame = await pressServeWithoutLauncher(() => waitForFrameContaining("serve failed"))
+		expect(frame).toContain("serve failed: Error: no preview module")
 	})
 })
 
@@ -6206,6 +6346,47 @@ describe("Browser — rename prompt", () => {
 		})
 		await waitUntil(() => existsSync(join(root, "renamed.md")), "renamed.md")
 		expect(setTargets).toEqual([])
+	})
+
+	test("renaming while the preview server loads starts it on the new name", async () => {
+		const root = makeFiles(["a.md", "other.md"])
+		writeFileSync(join(root, "a.md"), "A")
+		const dest = join(root, "renamed.md")
+		let loads = 0
+		const started: string[] = []
+		const load = deferred<void>()
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={async () => ""}
+					onQuit={() => {}}
+					loadPreviewServer={async () => {
+						loads += 1
+						await load.promise
+						return ({ path }) => {
+							started.push(path)
+							return fakePreview("http://localhost:4", path)
+						}
+					}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await pressServeWithoutLauncher(() => waitForCondition(() => loads === 1, "the server load"))
+		await openRename()
+		await act(async () => {
+			clearInput(4)
+			typeName("renamed")
+			setup!.mockInput.pressEnter()
+		})
+		await waitUntil(() => existsSync(dest), "renamed.md")
+		await withoutBrowserLauncher(async () => {
+			load.resolve()
+			await waitForCondition(() => started.length === 1, "the server start")
+		})
+		expect(started).toEqual([dest])
 	})
 
 	test("palette lists Rename… when a file is selected", async () => {
