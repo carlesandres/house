@@ -15,6 +15,7 @@ import {
 	setReaderEmptyStateTipRotationForTests,
 } from "../src/Browser.tsx"
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
+import type { OpenInEditorOptions } from "../src/io/editor.ts"
 import { DiscoverShell } from "../src/index.tsx"
 import { colors, setActiveTheme } from "../src/theme/colors.ts"
 import { themeAtom } from "../src/theme/atom.ts"
@@ -2069,6 +2070,90 @@ describe("Browser — editor", () => {
 			expect(setup!.captureCharFrame()).toContain("could not open the editor")
 			expect(resumes).toBe(1)
 		}))
+
+	/** Run with `$VISUAL` and `$EDITOR` both unset. */
+	const withoutEditorVars = async (fn: () => Promise<void>) => {
+		const prevEditor = process.env.EDITOR
+		const prevVisual = process.env.VISUAL
+		delete process.env.EDITOR
+		delete process.env.VISUAL
+		try {
+			await fn()
+		} finally {
+			if (prevEditor === undefined) delete process.env.EDITOR
+			else process.env.EDITOR = prevEditor
+			if (prevVisual === undefined) delete process.env.VISUAL
+			else process.env.VISUAL = prevVisual
+		}
+	}
+
+	const renderForEditor = async (opts: {
+		readonly findExecutable: (name: string) => string | null
+		readonly launched: OpenInEditorOptions[]
+	}) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["a.md"])}
+					readFile={makeReader({ "a.md": "x" })}
+					onQuit={() => {}}
+					findExecutable={opts.findExecutable}
+					launchEditor={async (options) => {
+						opts.launched.push(options)
+						return { ok: true, exitCode: 0 }
+					}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await act(async () => {
+			setup!.mockInput.pressKey("e", { shift: true })
+		})
+	}
+
+	test("E with no editor variables opens the first installed fallback and names it", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: (name) => (name === "nano" || name === "vi" ? `/usr/bin/${name}` : null),
+				launched,
+			})
+			const frame = await waitForFrameContaining("opened in nano")
+			expect(frame).toContain("opened in nano · set $EDITOR to choose your editor")
+			expect(launched).toHaveLength(1)
+			expect(launched[0]!.editor).toEqual({ cmd: "nano", args: [], source: "fallback" })
+			expect(launched[0]!.filePath).toEndWith("a.md")
+		}))
+
+	test("E with no editor variables and no fallback installed shows a notice", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({ findExecutable: () => null, launched })
+			const frame = await waitForFrameContaining("no editor found")
+			expect(frame).toContain("no editor found · set $EDITOR or install vim or nano")
+			expect(launched).toHaveLength(0)
+		}))
+
+	test("E with $EDITOR set uses it and shows no fallback notice", () =>
+		withoutEditorVars(async () => {
+			process.env.EDITOR = "true"
+			const launched: OpenInEditorOptions[] = []
+			const looked: string[] = []
+			await renderForEditor({
+				findExecutable: (name) => {
+					looked.push(name)
+					return `/usr/bin/${name}`
+				},
+				launched,
+			})
+			await waitForFrame(() => launched.length > 0)
+			await settleBrowser()
+			expect(launched).toHaveLength(1)
+			expect(launched[0]!.editor).toEqual({ cmd: "true", args: [], source: "env" })
+			expect(looked).toEqual([])
+			expect(setup!.captureCharFrame()).not.toContain("opened in")
+		}))
 })
 
 describe("Browser — footer", () => {
@@ -2157,7 +2242,7 @@ describe("Browser — footer", () => {
 		expect(frame).not.toMatch(/\bN\b/)
 	})
 
-	test("N without $EDITOR shows a footer notice even with no selected file", async () => {
+	test("N with no editor at all shows a footer notice even with no selected file", async () => {
 		const prevEditor = process.env.EDITOR
 		const prevVisual = process.env.VISUAL
 		delete process.env.EDITOR
@@ -2165,7 +2250,12 @@ describe("Browser — footer", () => {
 		try {
 			await act(async () => {
 				setup = await renderBrowser(
-					<Browser root={makeFiles([])} readFile={makeReader({})} onQuit={() => {}} />,
+					<Browser
+						root={makeFiles([])}
+						readFile={makeReader({})}
+						onQuit={() => {}}
+						findExecutable={() => null}
+					/>,
 					VIEWPORT,
 				)
 			})
@@ -2176,7 +2266,44 @@ describe("Browser — footer", () => {
 			})
 			await stepFrame(setup!.renderOnce)
 
-			expect(setup!.captureCharFrame()).toContain("set $EDITOR or $VISUAL to use N")
+			const frame = setup!.captureCharFrame()
+			expect(frame).toContain("no editor found · set $EDITOR or install vim or nano")
+			expect(frame).not.toContain("New file")
+		} finally {
+			if (prevEditor === undefined) delete process.env.EDITOR
+			else process.env.EDITOR = prevEditor
+			if (prevVisual === undefined) delete process.env.VISUAL
+			else process.env.VISUAL = prevVisual
+		}
+	})
+
+	test("N opens its prompt when only a fallback editor is installed", async () => {
+		const prevEditor = process.env.EDITOR
+		const prevVisual = process.env.VISUAL
+		delete process.env.EDITOR
+		delete process.env.VISUAL
+		try {
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={makeFiles([])}
+						readFile={makeReader({})}
+						onQuit={() => {}}
+						findExecutable={(name) => (name === "vi" ? "/usr/bin/vi" : null)}
+					/>,
+					VIEWPORT,
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+
+			await act(async () => {
+				setup!.mockInput.pressKey("n", { shift: true })
+			})
+			await stepFrame(setup!.renderOnce)
+
+			const frame = setup!.captureCharFrame()
+			expect(frame).toContain("New file")
+			expect(frame).not.toContain("no editor found")
 		} finally {
 			if (prevEditor === undefined) delete process.env.EDITOR
 			else process.env.EDITOR = prevEditor

@@ -45,9 +45,12 @@ import { Header } from "./Header.tsx"
 import { copyTextToClipboard } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import {
+	fallbackEditorNotice,
+	NO_EDITOR_NOTICE,
 	openInEditor,
 	resolveEditor,
 	type EditorRunResult,
+	type FindExecutable,
 	type OpenInEditorOptions,
 } from "./io/editor.ts"
 import { readFileText } from "./io/readFile.ts"
@@ -147,6 +150,8 @@ export interface BrowserProps {
 	readonly order?: BrowseOrder
 	/** Test seam: replaces the `$EDITOR` spawn. */
 	readonly launchEditor?: (options: OpenInEditorOptions) => Promise<EditorRunResult>
+	/** Test seam: replaces the `PATH` lookup for fallback editors. */
+	readonly findExecutable?: FindExecutable
 	/** Test seam: replaces exclusive empty-file create. */
 	readonly createEmptyFile?: (path: string) => Promise<CreateEmptyFileResult>
 	/** Test seam: replaces basename rename. */
@@ -179,6 +184,8 @@ const FILTER_DEBOUNCE_MS = 50
 const RENDERED_PATH_DEBOUNCE_MS = 80
 const NEW_FILE_MEMBERSHIP_TIMEOUT_MS = 2000
 const NEW_FILE_MEMBERSHIP_POLL_MS = 32
+/** Editor hints are longer than most notices, so they stay up longer. */
+const EDITOR_HINT_NOTICE_TTL_MS = 5000
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -275,6 +282,7 @@ export const Browser = ({
 	startupFocus = null,
 	order = "recently-modified",
 	launchEditor = openInEditor,
+	findExecutable,
 	createEmptyFile = createEmptyFileExclusive,
 	renameFile = renameMarkdownFile,
 	newFileMembershipTimeoutMs = NEW_FILE_MEMBERSHIP_TIMEOUT_MS,
@@ -803,9 +811,9 @@ export const Browser = ({
 	const editCurrent = (): void => {
 		const file = navigator.getSnapshot().selectedFile
 		if (!file) return
-		const editor = resolveEditor(process.env)
+		const editor = resolveEditor(process.env, findExecutable)
 		if (!editor) {
-			pushFooterNotice("set $EDITOR or $VISUAL to use E")
+			pushFooterNotice(NO_EDITOR_NOTICE, EDITOR_HINT_NOTICE_TTL_MS)
 			return
 		}
 		if (!renderer) {
@@ -851,6 +859,11 @@ export const Browser = ({
 				result = await launchEditor({ editor, filePath: file.absolutePath })
 			} finally {
 				if (mountedRef.current) await resumeOrExit()
+			}
+			// Name the fallback editor and how to choose another. Any reload or
+			// launch-failure notice below replaces this one.
+			if (mountedRef.current && editor.source === "fallback") {
+				pushFooterNotice(fallbackEditorNotice(editor), EDITOR_HINT_NOTICE_TTL_MS)
 			}
 			// Only reload the in-memory cache when the edited file is the
 			// one currently displayed. Editing a sidebar-selected file that
@@ -914,9 +927,9 @@ export const Browser = ({
 	}
 
 	const openNewFilePrompt = (): void => {
-		const editor = resolveEditor(process.env)
+		const editor = resolveEditor(process.env, findExecutable)
 		if (!editor) {
-			pushFooterNotice("set $EDITOR or $VISUAL to use N")
+			pushFooterNotice(NO_EDITOR_NOTICE, EDITOR_HINT_NOTICE_TTL_MS)
 			return
 		}
 		if (!renderer) {

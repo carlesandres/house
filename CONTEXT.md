@@ -53,7 +53,7 @@ Sidebar according to the `autoHideSidebar` Option; selection changes only update
 _Avoid_: Select file, preview file
 
 **New file**:
-The command that prompts for a name, creates an empty markdown file at the Discovery Root, waits for File Navigator membership, selects it, and opens it in `$EDITOR`.
+The command that prompts for a name, creates an empty markdown file at the Discovery Root, waits for File Navigator membership, selects it, and opens it in the same editor as `E` (`$VISUAL`, `$EDITOR`, or an installed fallback).
 _Avoid_: New note
 
 **Rename**:
@@ -93,7 +93,7 @@ _Avoid_: Click handler, toggle (too narrow — Activate also covers cycle)
 - **Open file** acts on the selected **File Identity**; navigation may change that selection without
   invoking **Open file**.
 - **New file** creates an empty markdown file at the **Discovery Root**; the **File Navigator** admits it as a
-  **File Identity** before it can be selected and opened in `$EDITOR`.
+  **File Identity** before it can be selected and opened in the editor.
 - **Rename** replaces one **File Identity** with another in the same parent directory; it is not a **Move**.
 - An **Action Target** is captured when **Rename** (and future confirmed file actions) open; submit operates on that target, not on whatever the live selection has become.
 - An **Option** may opt into one **Footer control**; **Activate** advances that Option's session value.

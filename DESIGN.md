@@ -168,11 +168,11 @@ Conventions follow `ghui` (escape-to-back, return-to-confirm, vim letters as arr
 | `tab`                                                     | Toggle focus between sidebar and reader                |
 | `s`                                                       | Toggle sidebar visibility                              |
 | `w`                                                       | Toggle reader wrap                                     |
-| `N`                                                       | Prompt for a name, create an empty `.md` at the discovery root, select it, open in `$EDITOR` |
+| `N`                                                       | Prompt for a name, create an empty `.md` at the discovery root, select it, open in the editor `E` uses |
 | `R`                                                       | Prompt to rename the selected file's basename (same parent; no Move) |
 | `/`                                                       | Open filter input (basename-first fuzzy match on path) |
 | `O`                                                       | Open the selected file as HTML in the browser preview  |
-| `E`                                                       | Open the selected file in `$EDITOR` (`$VISUAL` wins); reload after |
+| `E`                                                       | Open the selected file in `$VISUAL`, else `$EDITOR`, else the first of `vim` → `nano` → `vi` on `PATH` (footer names a fallback); reload after |
 | `t` / `T`                                                 | Next / previous theme                                  |
 | `L`                                                       | Toggle dark / light tone                               |
 | `A`                                                       | Toggle hidden + gitignored entries for the session     |

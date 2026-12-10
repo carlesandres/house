@@ -7,14 +7,35 @@
  * caller appends the file path as a separate argv element, which avoids
  * command-injection risk for paths containing shell metacharacters.
  *
- * Resolution order: `$VISUAL` → `$EDITOR` → `null`. No silent fallback to
- * `vi`; the caller surfaces a footer notice when neither is set.
+ * Resolution order: `$VISUAL` → `$EDITOR` → the first of `vim`, `nano`,
+ * `vi` found on `PATH` → `null`. The fallback names are fixed here, never
+ * built from input, and are all terminal editors (GUI editors don't work
+ * with the suspend-and-resume hand-off, see #126). When a fallback is used
+ * the caller names it in the footer along with how to choose another; when
+ * nothing is found the caller shows a footer notice instead. `E` and `N`
+ * both go through `resolveEditor`, so they always agree. See ADR 0002
+ * (amended by HOU-329).
  */
 
 export interface ResolvedEditor {
 	readonly cmd: string
 	readonly args: readonly string[]
+	/** `env` when it came from `$VISUAL` / `$EDITOR`, `fallback` when House
+	 *  picked it from {@link FALLBACK_EDITORS}. */
+	readonly source: "env" | "fallback"
 }
+
+/**
+ * Terminal editors tried, in order, when `$VISUAL` and `$EDITOR` are unset.
+ * `vim` is the long-standing Unix default, `nano` shows its shortcuts on
+ * screen, and plain `vi` is the POSIX last resort.
+ */
+export const FALLBACK_EDITORS = ["vim", "nano", "vi"] as const
+
+/** Looks a program name up on `PATH`; returns its path or `null`. */
+export type FindExecutable = (name: string) => string | null
+
+const findOnPath: FindExecutable = (name) => Bun.which(name)
 
 /**
  * Split a command string the way `sh` would for the simple cases users
@@ -92,22 +113,37 @@ export const splitEditorString = (input: string): string[] => {
 }
 
 /**
- * Pick the user's editor from env vars. Returns `null` when neither
- * `$VISUAL` nor `$EDITOR` is set to a non-empty, non-whitespace value.
+ * Pick the user's editor. `$VISUAL` or `$EDITOR` wins when either is set
+ * to a non-empty, non-whitespace value. Otherwise the first of
+ * {@link FALLBACK_EDITORS} that `findExecutable` finds is used. Returns
+ * `null` when nothing is available.
  *
- * `env` is parameterised so tests don't need to mutate `process.env`.
+ * `env` and `findExecutable` are parameterised so tests depend on neither
+ * `process.env` nor what the machine has installed.
  */
 export const resolveEditor = (
 	env: Readonly<Record<string, string | undefined>>,
+	findExecutable: FindExecutable = findOnPath,
 ): ResolvedEditor | null => {
 	const raw = pickEnv(env["VISUAL"]) ?? pickEnv(env["EDITOR"])
-	if (raw == null) return null
-	const parts = splitEditorString(raw)
-	if (parts.length === 0) return null
-	const [cmd, ...args] = parts
-	if (!cmd) return null
-	return { cmd, args }
+	if (raw != null) {
+		// A set variable is the user's choice, even when it doesn't parse to a
+		// command (e.g. `VISUAL='""'`); don't silently swap in a fallback.
+		const [cmd, ...args] = splitEditorString(raw)
+		return cmd ? { cmd, args, source: "env" } : null
+	}
+	for (const name of FALLBACK_EDITORS) {
+		if (findExecutable(name) != null) return { cmd: name, args: [], source: "fallback" }
+	}
+	return null
 }
+
+/** Footer notice shown when no editor could be resolved. */
+export const NO_EDITOR_NOTICE = "no editor found · set $EDITOR or install vim or nano"
+
+/** Footer notice shown after House used a fallback editor. */
+export const fallbackEditorNotice = (editor: ResolvedEditor): string =>
+	`opened in ${editor.cmd} · set $EDITOR to choose your editor`
 
 const pickEnv = (value: string | undefined): string | null => {
 	if (value == null) return null

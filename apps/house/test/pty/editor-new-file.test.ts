@@ -3,6 +3,9 @@
  * markdown file at the Discovery Root, selects it, and hands that path to
  * `$EDITOR` (the same Open in editor path as `E`).
  *
+ * A second case unsets `$VISUAL` and `$EDITOR` and puts only a fake `vim`
+ * on `PATH`, so `N` must open its prompt via the fallback editor.
+ *
  * Off by default. Run with: `HOUSE_PTY=1 bun test test/pty/`.
  */
 
@@ -46,7 +49,10 @@ await Bun.write(path, prev + "\\n## ${targetMarker}\\n")
 	return { vault: dir, editorCmd: `${process.execPath} ${script}`, targetMarker }
 }
 
-async function launchHouse(cwd: string, editorCmd: string): Promise<Session> {
+async function launchHouse(
+	cwd: string,
+	editorEnv: { readonly EDITOR: string; readonly PATH?: string },
+): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
 		args: ["run", HOUSE_ENTRY, "--root", cwd],
@@ -56,32 +62,60 @@ async function launchHouse(cwd: string, editorCmd: string): Promise<Session> {
 			...process.env,
 			HOUSE_THEME: "opencode",
 			HOUSE_TONE: "dark",
-			EDITOR: editorCmd,
 			VISUAL: "",
+			...editorEnv,
 		},
 	})
 	sessions.push(session)
 	return session
 }
 
+/** Press `N`, create `created.md`, and wait for the fake editor's edit.
+ *  `notice`, when given, is awaited before the edit: it lasts only 5 s. */
+async function createAndExpectEdited(
+	session: Session,
+	targetMarker: string,
+	notice?: RegExp,
+): Promise<void> {
+	await session.waitForText(/note\.md/, { timeout: 5_000 })
+	await session.waitIdle({ timeout: 500 }).catch(() => {})
+
+	await session.press(["shift", "n"])
+	await session.waitForText(/New file/, { timeout: 5_000 })
+	await session.type("created")
+	await session.press("return")
+
+	await session.waitForText(/created\.md/, { timeout: 10_000 })
+	if (notice) await session.waitForText(notice, { timeout: 10_000 })
+	await session.waitForText(new RegExp(targetMarker), { timeout: 10_000 })
+
+	const frame = await session.text({ trimEnd: true })
+	expect(frame).toContain("created.md")
+	expect(frame).toContain(targetMarker)
+}
+
 describe.skipIf(!RUN)("`N` prompts, creates, selects, and opens in $EDITOR (PTY)", () => {
 	test("the new file is selected and the reader reflects the editor edit", async () => {
 		const { vault, editorCmd, targetMarker } = makeFixture()
-		const session = await launchHouse(vault, editorCmd)
+		const session = await launchHouse(vault, { EDITOR: editorCmd })
+		await createAndExpectEdited(session, targetMarker)
+	})
 
-		await session.waitForText(/note\.md/, { timeout: 5_000 })
-		await session.waitIdle({ timeout: 500 }).catch(() => {})
-
-		await session.press(["shift", "n"])
-		await session.waitForText(/New file/, { timeout: 5_000 })
-		await session.type("created")
-		await session.press("return")
-
-		await session.waitForText(/created\.md/, { timeout: 10_000 })
-		await session.waitForText(new RegExp(targetMarker), { timeout: 10_000 })
-
-		const frame = await session.text({ trimEnd: true })
-		expect(frame).toContain("created.md")
-		expect(frame).toContain(targetMarker)
+	test("with $VISUAL and $EDITOR unset, the fallback editor on PATH is used", async () => {
+		const { vault, targetMarker } = makeFixture()
+		const bin = join(vault, "bin")
+		mkdirSync(bin)
+		const shim = join(bin, "vim")
+		writeFileSync(
+			shim,
+			`#!/bin/sh\nexec "${process.execPath}" "${join(vault, "fake-editor.ts")}" "$@"\n`,
+		)
+		chmodSync(shim, 0o755)
+		const session = await launchHouse(vault, { EDITOR: "", PATH: bin })
+		await createAndExpectEdited(
+			session,
+			targetMarker,
+			/opened in vim · set \$EDITOR to choose your editor/,
+		)
 	})
 })
