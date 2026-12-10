@@ -326,7 +326,13 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 			}
 			port = n
 		}
-		const handle = startServer({ path: target, port })
+		// Relative images may reach up to an explicit --root; otherwise they
+		// stay within the file's own directory.
+		const handle = startServer({
+			path: target,
+			port,
+			...(args.root === null ? {} : { root: discoveryRoot }),
+		})
 		console.log(`house serving ${target} at ${handle.url}`)
 		console.log("press ctrl+c to stop")
 		openInBrowser(handle.url)

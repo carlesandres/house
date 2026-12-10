@@ -79,8 +79,10 @@ Press `O` in the TUI, choose **Open in browser** from the command palette, or us
 open a live local preview. Code highlighting and a collapsible table of contents are present in
 the HTML itself. Mermaid diagrams enhance in the browser from assets bundled with house; their
 source remains readable if JavaScript is unavailable or a diagram cannot render. Built-in preview
-features work offline while house is running. Relative images and other linked local assets are
-not served yet ([#75](https://github.com/carlesandres/house/issues/75)).
+features work offline while house is running. Relative images, videos and fonts (PNG, JPEG, GIF,
+WebP, AVIF, MP4, WebM, WOFF) load from anywhere inside the folder house is browsing, so
+`../assets/logo.png` works from a subfolder. With `--serve`, that folder is the file's own folder
+unless you pass `--root`. Hidden files, `node_modules` and other file types are never served.
 
 ### Options
 

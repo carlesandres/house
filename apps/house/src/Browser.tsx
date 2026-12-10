@@ -1214,7 +1214,9 @@ export const Browser = ({
 			let handle = serverRef.current
 			if (!handle) {
 				try {
-					handle = startServer({ path: file.absolutePath })
+					// Relative images may reach anywhere under the root the
+					// user pointed house at, but no further.
+					handle = startServer({ path: file.absolutePath, root })
 					serverRef.current = handle
 					openInBrowser(handle.url)
 					pushFooterNotice(`serving at ${handle.url}`)
@@ -1224,7 +1226,7 @@ export const Browser = ({
 				return
 			}
 			if (handle.currentTarget() !== file.absolutePath) {
-				handle.setTarget(file.absolutePath)
+				handle.setTarget(file.absolutePath, root)
 			}
 			// Always re-open: if the user closed the tab, retargeting alone
 			// would leave them with nothing visible. `open`/`xdg-open` focus

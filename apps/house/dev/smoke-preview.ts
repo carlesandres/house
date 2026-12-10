@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /// <reference lib="dom" />
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { chromium, type Browser } from "playwright"
@@ -62,8 +62,28 @@ const markdownPath = join(directory, "preview.md")
 const plainPath = join(directory, "plain.md")
 await writeFile(markdownPath, fixture)
 await writeFile(plainPath, "# Plain preview\n")
+// Relative images: one beside the document, one reached with `../` from a
+// subfolder. Both resolve against the root the server was started with.
+const imagePath = join(directory, "image.md")
+const nestedPath = join(directory, "docs", "nested.md")
+await mkdir(join(directory, "tape"))
+await mkdir(join(directory, "docs"))
+await mkdir(join(directory, "assets"))
+await writeFile(
+	join(directory, "tape", "demo.gif"),
+	Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),
+)
+await writeFile(
+	join(directory, "assets", "logo.png"),
+	Buffer.from(
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+		"base64",
+	),
+)
+await writeFile(imagePath, "# Image\n\n![demo](tape/demo.gif)\n")
+await writeFile(nestedPath, "# Nested\n\n![logo](../assets/logo.png)\n")
 
-const server = startServer({ path: markdownPath })
+const server = startServer({ path: markdownPath, root: directory })
 let browser: Browser | null = null
 
 try {
@@ -179,6 +199,20 @@ try {
 		plainRequests.every((url) => !url.includes("/browser-")),
 		"plain page requested the Mermaid entry asset",
 	)
+
+	const imageLoaded = async (alt: string): Promise<boolean> =>
+		await page.locator(`img[alt="${alt}"]`).evaluate(async (element) => {
+			const image = element as HTMLImageElement
+			await image.decode().catch(() => undefined)
+			return image.complete && image.naturalWidth > 0
+		})
+	// The open tab follows setTarget over live reload, without a reload.
+	server.setTarget(imagePath)
+	await page.waitForURL((url) => url.pathname.endsWith("/image.md"))
+	assert(await imageLoaded("demo"), "relative GIF did not load in the preview")
+	server.setTarget(nestedPath)
+	await page.waitForURL((url) => url.pathname.endsWith("/docs/nested.md"))
+	assert(await imageLoaded("logo"), "../ image from a subfolder did not load in the preview")
 	await context.close()
 
 	server.setTarget(markdownPath)

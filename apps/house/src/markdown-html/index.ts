@@ -116,6 +116,9 @@ const documentOptions: sanitizeHtml.IOptions = {
 		"thead",
 		"tr",
 		"ul",
+		// Media for relative recordings (a README demo); inert, no events.
+		"video",
+		"source",
 	],
 	allowedAttributes: {
 		a: ["href", "title"],
@@ -125,9 +128,17 @@ const documentOptions: sanitizeHtml.IOptions = {
 		ol: ["start"],
 		td: ["align", "colspan", "rowspan"],
 		th: ["align", "colspan", "rowspan"],
+		video: ["src", "poster", "controls", "muted", "loop", "playsinline", "width", "height"],
+		source: ["src", "type"],
 	},
 	allowedSchemes: ["http", "https", "mailto"],
-	allowedSchemesByTag: { img: ["http", "https"] },
+	allowedSchemesByTag: {
+		img: ["http", "https"],
+		video: ["http", "https"],
+		source: ["http", "https"],
+	},
+	allowedSchemesAppliedToAttributes: ["href", "src", "cite", "poster"],
+	selfClosing: [...sanitizeHtml.defaults.selfClosing, "source"],
 	allowProtocolRelative: false,
 	transformTags: {
 		input: (_tagName, attribs) => ({

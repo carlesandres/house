@@ -22,12 +22,22 @@ const stopReload = () => {
 const startReload = () => {
 	stopReload()
 	const expectedOrigin = metadata("house-preview-origin")
+	const reloadPath = metadata("house-reload-path")
 	if (
 		expectedOrigin === null ||
+		reloadPath === null ||
 		expectedOrigin !== location.origin ||
 		!/^https?:$/.test(location.protocol)
 	) {
 		return
+	}
+	// Events carry the current document's path. Follow it when the TUI has
+	// retargeted the server; otherwise a `reload` just reloads in place.
+	const follow = (data: string, reloadInPlace: boolean) => {
+		const next = new URL(data, expectedOrigin)
+		if (next.origin !== expectedOrigin) return
+		if (next.pathname !== location.pathname) location.replace(next.pathname)
+		else if (reloadInPlace) location.reload()
 	}
 	const connect = () => {
 		if (reconnectTimer !== null) {
@@ -35,9 +45,12 @@ const startReload = () => {
 			reconnectTimer = null
 		}
 		if (document.visibilityState === "hidden" || reloadSource !== null) return
-		const events = new EventSource(new URL("/__reload", expectedOrigin))
+		const events = new EventSource(new URL(reloadPath, expectedOrigin))
 		reloadSource = events
-		events.addEventListener("reload", () => location.reload())
+		events.addEventListener("target", (event) =>
+			follow((event as MessageEvent<string>).data, false),
+		)
+		events.addEventListener("reload", (event) => follow((event as MessageEvent<string>).data, true))
 		events.onerror = () => {
 			events.close()
 			if (reloadSource === events) reloadSource = null

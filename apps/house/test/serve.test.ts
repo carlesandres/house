@@ -5,6 +5,13 @@ import { join } from "node:path"
 import { renderHtml } from "../src/serve/render.ts"
 import { startServer, type ServerHandle } from "../src/serve/server.ts"
 
+const reloadUrl = async (handle: ServerHandle): Promise<URL> => {
+	const page = await (await fetch(handle.url)).text()
+	const path = page.match(/<meta name="house-reload-path" content="([^"]+)">/)?.[1]
+	if (path === undefined) throw new Error("page has no reload path")
+	return new URL(path, handle.url)
+}
+
 describe("renderHtml", () => {
 	test("renders markdown to an HTML document with embedded CSS and local client", async () => {
 		const html = await renderHtml("# Hello\n\nworld", "doc.md", {
@@ -87,19 +94,13 @@ describe("startServer", () => {
 		)
 		expect(paths.length).toBeGreaterThanOrEqual(2)
 		for (const path of paths) {
-			const response = await fetch(`${handle.url}${path}`)
+			const response = await fetch(new URL(path, handle.url))
 			expect(response.status).toBe(200)
 			expect(response.headers.get("content-type")).toContain("javascript")
 			expect(response.headers.get("cache-control")).toContain("immutable")
 		}
-		expect((await fetch(`${handle.url}/`, { method: "POST" })).status).toBe(405)
-		expect(
-			(
-				await fetch(`${handle.url}/`, {
-					headers: { Host: "example.com" },
-				})
-			).status,
-		).toBe(403)
+		expect((await fetch(handle.url, { method: "POST" })).status).toBe(405)
+		expect((await fetch(handle.url, { headers: { Host: "example.com" } })).status).toBe(403)
 	})
 
 	test("setTarget swaps the served file", async () => {
@@ -125,7 +126,7 @@ describe("startServer", () => {
 		const loopbackOrigin = `http://127.0.0.1:${port}`
 		const localhostOrigin = `http://localhost:${port}`
 
-		const loopback = await fetch(`${loopbackOrigin}/`, {
+		const loopback = await fetch(`${loopbackOrigin}${new URL(handle.url).pathname}`, {
 			headers: { Origin: loopbackOrigin },
 		})
 		expect(loopback.status).toBe(200)
@@ -233,7 +234,7 @@ describe("startServer", () => {
 		expect(response.status).toBe(503)
 		expect(response.headers.get("retry-after")).toBe("1")
 		const body = await response.text()
-		expect(body).toContain('href="/"')
+		expect(body).toContain(`href="${new URL(handle.url).pathname}"`)
 		expect(body).toContain("Reload")
 		expect(calls).toBe(2)
 	})
@@ -279,15 +280,20 @@ describe("startServer", () => {
 		await writeFile(file, "# v1\n")
 		handle = startServer({ path: file })
 
-		const res = await fetch(`${handle.url}/__reload`)
+		const res = await fetch(await reloadUrl(handle))
 		expect(res.status).toBe(200)
 		const reader = res.body!.getReader()
 		const decoder = new TextDecoder()
 
-		// Drain the initial `: connected` comment so the next read blocks
-		// until the reload event (or the connection closes).
-		const first = await reader.read()
-		expect(decoder.decode(first.value)).toContain("connected")
+		// Drain the initial `: connected` comment and `target` event so the
+		// next read blocks until the reload event (or the connection closes).
+		let opening = ""
+		while (!opening.includes("event: target")) {
+			const chunk = await reader.read()
+			expect(chunk.done).toBe(false)
+			opening += decoder.decode(chunk.value, { stream: true })
+		}
+		expect(opening).toContain("connected")
 
 		// Wait well past the 10s default idleTimeout.
 		await new Promise((r) => setTimeout(r, 12_000))
@@ -307,7 +313,7 @@ describe("startServer", () => {
 		const file = join(dir, "a.md")
 		await writeFile(file, "x")
 		handle = startServer({ path: file })
-		const res = await fetch(`${handle.url}/nope`)
-		expect(res.status).toBe(404)
+		expect((await fetch(`${handle.url}nope`)).status).toBe(404)
+		expect((await fetch(new URL("/nope", handle.url))).status).toBe(404)
 	})
 })
