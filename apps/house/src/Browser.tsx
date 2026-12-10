@@ -74,8 +74,9 @@ import { Sidebar } from "./Sidebar.tsx"
 import { StatusPopoverPanel } from "./StatusPopover.tsx"
 import { buildReaderEmptyStateTips, pickTipByRotation } from "./tips.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
-import { loadPreviewServer, type StartPreviewServer } from "./serve/load.ts"
-import type { ServerHandle } from "./serve/server.ts"
+// Types only: the server and its markdown-to-HTML pipeline load on the first `O`
+// (`test/preview-server-lazy.test.ts`).
+import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
 import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
@@ -157,10 +158,11 @@ export interface BrowserProps {
 	/** Test seam: seed the HTML preview server handle (skips startServer / `O`). */
 	readonly initialPreviewServer?: ServerHandle | null
 	/** Test seam: replaces the on-demand load of the HTML preview server. */
-	readonly loadPreviewServer?: () => Promise<StartPreviewServer>
+	readonly loadPreviewServer?: () => Promise<typeof startServer>
 }
 
 const defaultReadFile = (path: string): Promise<string> => Effect.runPromise(readFileText(path))
+const defaultLoadPreviewServer = async () => (await import("./serve/server.ts")).startServer
 
 const defaultDiscoveryPolicy: DiscoveryPolicy = {
 	revision: "house-markdown",
@@ -282,7 +284,7 @@ export const Browser = ({
 	renameFile = renameMarkdownFile,
 	newFileMembershipTimeoutMs = NEW_FILE_MEMBERSHIP_TIMEOUT_MS,
 	initialPreviewServer = null,
-	loadPreviewServer: loadStartPreviewServer = loadPreviewServer,
+	loadPreviewServer = defaultLoadPreviewServer,
 }: BrowserProps) => {
 	const renderer = useRenderer()
 	const { width, height } = useTerminalDimensions()
@@ -1230,9 +1232,7 @@ export const Browser = ({
 				const starting = pendingPreviewPathRef.current !== null
 				pendingPreviewPathRef.current = file.absolutePath
 				if (starting) return
-				// Called inside the chain so a loader that throws is reported too.
-				void Promise.resolve()
-					.then(loadStartPreviewServer)
+				void loadPreviewServer()
 					.then((startServer) => {
 						const path = pendingPreviewPathRef.current
 						if (!mountedRef.current || path === null) return

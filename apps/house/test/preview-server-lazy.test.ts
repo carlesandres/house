@@ -14,26 +14,17 @@ const probe = path("./helpers/loaded-modules-probe.ts")
 /** Evaluating `index.tsx` evaluates everything a TUI launch imports
  *  statically, `Browser.tsx` included; `main()` only runs for the entry file. */
 const tuiEntry = path("../src/index.tsx")
-const previewLoader = path("./helpers/load-preview-server.ts")
+const previewServer = path("../src/serve/server.ts")
 
-/** Everything under `src/serve/` except the two modules the TUI needs at
- *  startup, plus the renderer and the packages only the preview uses. */
+/** Everything under `src/serve/` except `openBrowser.ts`, which the TUI needs
+ *  at startup, plus the renderer and the packages only the preview uses. */
 const PREVIEW_ONLY =
-	/\/src\/serve\/(?!openBrowser\.ts$|load\.ts$)|\/src\/markdown-html\/|\/node_modules\/(?:marked|sanitize-html|github-slugger|@shikijs)\//
+	/\/src\/serve\/(?!openBrowser\.ts$)|\/src\/markdown-html\/|\/node_modules\/(?:marked|sanitize-html|github-slugger|@shikijs)\//
 
-const loadedModules = async (...entries: string[]): Promise<string[]> => {
-	const child = Bun.spawn([process.execPath, probe, ...entries], {
-		stdin: "ignore",
-		stdout: "pipe",
-		stderr: "pipe",
-	})
-	const [stdout, stderr, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	])
-	if (code !== 0) throw new Error(`probe exited ${code}: ${stderr}`)
-	return stdout.split("\n").filter(Boolean)
+const loadedModules = (...entries: string[]): string[] => {
+	const { exitCode, stdout, stderr } = Bun.spawnSync([process.execPath, probe, ...entries])
+	if (exitCode !== 0) throw new Error(`probe exited ${exitCode}: ${stderr}`)
+	return stdout.toString().split("\n").filter(Boolean)
 }
 
 /** Each case starts a real process; bun's 5 s default is tight on a cold runner. */
@@ -42,20 +33,19 @@ const TEST_TIMEOUT_MS = 30_000
 describe("preview server loading", () => {
 	test(
 		"the TUI's startup imports don't load the preview server",
-		async () => {
-			const modules = await loadedModules(tuiEntry)
+		() => {
+			const modules = loadedModules(tuiEntry)
 			// The probe sees the TUI's own modules, so an empty match below is real.
 			expect(modules.some((module) => module.endsWith("/src/Browser.tsx"))).toBe(true)
-			expect(modules.some((module) => module.endsWith("/src/serve/load.ts"))).toBe(true)
 			expect(modules.filter((module) => PREVIEW_ONLY.test(module))).toEqual([])
 		},
 		TEST_TIMEOUT_MS,
 	)
 
 	test(
-		"opening a preview loads it",
-		async () => {
-			const modules = await loadedModules(tuiEntry, previewLoader)
+		"the probe sees the preview server once it is imported",
+		() => {
+			const modules = loadedModules(tuiEntry, previewServer)
 			const previewOnly = modules.filter((module) => PREVIEW_ONLY.test(module))
 			for (const expected of [
 				"/src/serve/server.ts",
