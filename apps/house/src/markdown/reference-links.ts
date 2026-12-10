@@ -27,13 +27,13 @@ export function inlineReferenceLinks(markdown: string): string {
 	}
 	if (Object.keys(tokens.links).length === 0) return markdown
 
+	const edits: Edit[] = []
+	collectEdits(tokens, markdown, 0, edits)
 	let out = ""
 	let cursor = 0
-	for (const block of tokens) {
-		const start = markdown.indexOf(block.raw, cursor)
-		if (start === -1 || block.raw.length === 0) continue
-		out += markdown.slice(cursor, start) + rewriteBlock(block)
-		cursor = start + block.raw.length
+	for (const edit of edits) {
+		out += markdown.slice(cursor, edit.at) + edit.text
+		cursor = edit.at + edit.length
 	}
 	return out + markdown.slice(cursor)
 }
@@ -44,46 +44,25 @@ interface Edit {
 	readonly text: string
 }
 
-function rewriteBlock(block: Token): string {
-	const raw = block.raw
-	const edits: Edit[] = []
-	collectEdits([block], raw, 0, edits)
-	if (edits.length === 0) return raw
-	let out = ""
-	let cursor = 0
-	for (const edit of edits) {
-		out += raw.slice(cursor, edit.at) + edit.text
-		cursor = edit.at + edit.length
-	}
-	return out + raw.slice(cursor)
-}
-
 /**
  * Walks `tokens` in source order, locating each token's `raw` from `cursor` and always moving
  * past it, so a reference link is never matched inside an earlier link, image or code span.
- * Returns the cursor after the last token it found. If a token's source cannot be found (marked
- * strips list indentation, for example), the rest of that token list is left alone.
+ * If a token's source cannot be found (marked strips list indentation, for example), the rest of
+ * that token list is left alone.
  */
-function collectEdits(
-	tokens: readonly Token[],
-	raw: string,
-	cursor: number,
-	edits: Edit[],
-): number {
+function collectEdits(tokens: readonly Token[], raw: string, cursor: number, edits: Edit[]): void {
 	for (const token of tokens) {
 		if (token.raw.length === 0) continue
 		const at = raw.indexOf(token.raw, cursor)
-		if (at === -1) return cursor
-		const end = at + token.raw.length
+		if (at === -1) return
 		if (token.type === "link") {
 			const replacement = inlineFormOf(token as Tokens.Link)
 			if (replacement !== null) edits.push({ at, length: token.raw.length, text: replacement })
 		} else if (token.type !== "image" && token.type !== "code" && token.type !== "codespan") {
 			collectEdits(childTokens(token), raw, at, edits)
 		}
-		cursor = end
+		cursor = at + token.raw.length
 	}
-	return cursor
 }
 
 function childTokens(token: Token): Token[] {
