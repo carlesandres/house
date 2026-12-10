@@ -98,8 +98,8 @@ try {
 	const startupRoot = await mkdtemp(resolve(tmpdir(), "house-startup-smoke-"))
 	try {
 		await writeFile(resolve(startupRoot, "startup-smoke.md"), "# Startup smoke\n")
-		// The binary writes nothing to the PTY until it has loaded the TUI, the native renderer
-		// and passed the markdown highlighter check (`runTui` in src/index.tsx). By default
+		// The binary writes nothing to the PTY until it has loaded the TUI code, passed the
+		// markdown highlighter check and created the renderer (`runTui` in src/index.tsx). By default
 		// launchTerminal first waits for any output with its own 5 s limit, which a slow runner
 		// can miss, so skip that and wait only for the reader to draw the file name.
 		// waitForText returns early with the exit code if the process exits first.
