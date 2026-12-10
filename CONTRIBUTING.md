@@ -198,7 +198,8 @@ The browser preview reads the user's files, and any page open in their browser c
   not enough;
 - serves the previewed document only at its own path, and other files only through
   `resolvePreviewAsset` in `static.ts`: inert media extensions, inside the root after `realpath`,
-  no dotfile component and no `node_modules`. Every refusal is a 404.
+  no dotfile component and no `node_modules`. Every refusal is a 404. The one redirect: the URL of
+  a document served earlier in the session goes to the current document.
 
 Do not add SVG, HTML, JS or CSS to that allowlist without a plan for script and style running in the
 preview's origin. `apps/house/test/serve-assets.test.ts` covers each refusal.

@@ -533,6 +533,7 @@ export const Browser = ({
 	const pushFooterNotice = (text: string, ttlMs = 2000): void =>
 		setFooterNoticeState({ text, ttlMs })
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
+	const previewRootRef = useRef<string | null>(null)
 	// #145 selection preservation across an `all` re-walk. When the user
 	// toggles, we snapshot the currently selected path; once the new file set
 	// streams in, we restore selection by path. If the path isn't present in
@@ -1218,6 +1219,7 @@ export const Browser = ({
 					// user pointed house at, but no further.
 					handle = startServer({ path: file.absolutePath, root })
 					serverRef.current = handle
+					previewRootRef.current = root
 					openInBrowser(handle.url)
 					pushFooterNotice(`serving at ${handle.url}`)
 				} catch (err) {
@@ -1225,8 +1227,11 @@ export const Browser = ({
 				}
 				return
 			}
-			if (handle.currentTarget() !== file.absolutePath) {
+			// A changed root matters even for the same file: it bounds which
+			// relative assets the server will hand out.
+			if (handle.currentTarget() !== file.absolutePath || previewRootRef.current !== root) {
 				handle.setTarget(file.absolutePath, root)
+				previewRootRef.current = root
 			}
 			// Always re-open: if the user closed the tab, retargeting alone
 			// would leave them with nothing visible. An open tab follows the

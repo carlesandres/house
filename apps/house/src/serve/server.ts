@@ -21,7 +21,7 @@
  */
 
 import { randomBytes } from "node:crypto"
-import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
 import { watch, type FSWatcher } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createMarkdownRenderer } from "../markdown-html/index.ts"
@@ -92,6 +92,8 @@ export const startServer = ({
 	let watcher: FSWatcher | null = null
 	let watcherTimer: ReturnType<typeof setTimeout> | null = null
 	const clients = new Set<ReloadController>()
+	/** Paths (relative to their root) of documents served before the current one. */
+	const earlierDocuments = new Set<string>()
 	const renderer = createMarkdownRenderer()
 
 	/** Root and `/`-separated path of the target within it. */
@@ -247,23 +249,19 @@ export const startServer = ({
 			const requestedPath = url.pathname.slice(filePrefix.length)
 			const current = documentLocation()
 			if (safeDecode(requestedPath) !== current.relativePath) {
-				const asset = await resolvePreviewAsset(current.root, requestedPath)
-				// A previous document's URL (old tab, history, bookmark) after a
+				// An earlier document's URL (old tab, history, bookmark) after a
 				// retarget: send it to the current document instead of a dead end.
-				// This reveals nothing `/<token>/` doesn't already.
+				// Only exact earlier paths, so a link to another markdown file
+				// still 404s rather than silently showing this one.
 				const decoded = safeDecode(requestedPath)
-				if (
-					!asset.ok &&
-					asset.reason === "extension" &&
-					decoded !== null &&
-					extname(decoded).toLowerCase() === extname(current.relativePath).toLowerCase()
-				) {
+				if (decoded !== null && earlierDocuments.has(decoded)) {
 					return new Response(null, {
 						status: 302,
 						headers: { ...securityHeaders, location: documentPath(), "cache-control": "no-store" },
 					})
 				}
-				// Every other refusal looks like a missing file, so a probe
+				const asset = await resolvePreviewAsset(current.root, requestedPath)
+				// Every refusal looks like a missing file, so a probe
 				// learns nothing about what exists.
 				if (!asset.ok) {
 					return new Response("not found", { status: 404, headers: securityHeaders })
@@ -330,7 +328,11 @@ export const startServer = ({
 		url,
 		currentTarget: () => target,
 		setTarget: (next, nextRoot) => {
+			const previous = documentLocation().relativePath
 			if (nextRoot !== undefined) root = resolve(nextRoot)
+			if (documentLocation().relativePath !== previous || next !== target) {
+				earlierDocuments.add(previous)
+			}
 			if (next === target) {
 				broadcastReload()
 				return

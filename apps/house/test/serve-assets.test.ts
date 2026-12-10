@@ -211,10 +211,15 @@ describe("preview server assets", () => {
 		})
 	}
 
-	test("sends a previous document's URL to the current document", async () => {
+	test("sends an earlier document's URL to the current document, and only that", async () => {
+		handle.setTarget(join(root, "docs", "guide.md"))
+		handle.setTarget(join(root, "README.md"))
 		const response = await fetch(`${handle.url}docs/guide.md`, { redirect: "manual" })
 		expect(response.status).toBe(302)
 		expect(response.headers.get("location")).toBe(`${prefix}README.md`)
+		// A link to a markdown file that was never the document stays a 404.
+		await writeFile(join(root, "OTHER.md"), "# Other\n")
+		expect((await fetch(`${handle.url}OTHER.md`, { redirect: "manual" })).status).toBe(404)
 	})
 
 	test("rejects a cross-origin Origin on the asset route", async () => {
