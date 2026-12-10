@@ -39,6 +39,7 @@ import { clampSelectedIndex, filterCommands } from "./commands/score.ts"
 import { CommandPalette, orderCommandsForPalette } from "./CommandPalette.tsx"
 import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
 import { parseFrontmatter } from "./markdown/frontmatter.ts"
+import { inlineReferenceLinks } from "./markdown/reference-links.ts"
 import { BRAND, BRAND_NAME } from "./brand.ts"
 import { Footer, type FooterProps } from "./Footer.tsx"
 import { createNotify, UPDATE_NOTICE_DISPLAY_MS, type Notice } from "./notice.ts"
@@ -1529,6 +1530,7 @@ export const Browser = ({
 	const currentFile = selected?.relativePath ?? null
 	const content = loaded?.path === renderedPath ? loaded.content : ""
 	const parsedContent = useMemo(() => parseFrontmatter(content), [content])
+	const readerMarkdown = useMemo(() => inlineReferenceLinks(parsedContent.body), [parsedContent])
 	const readerEmptyStateTitle = filterHasNoMatches
 		? `No files match: ${filterInput}`
 		: `${BRAND} ${BRAND_NAME}`
@@ -1764,7 +1766,7 @@ export const Browser = ({
 									)}
 									<markdown
 										key={renderedPath ?? "empty"}
-										content={parsedContent.body}
+										content={readerMarkdown}
 										syntaxStyle={syntaxStyle}
 										fg={colors.text}
 										bg={readerActive ? colors.background : colors.backgroundPanel}
