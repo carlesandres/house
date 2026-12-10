@@ -192,6 +192,15 @@ describe("editor Notices", () => {
 		expect(editorClosedNotice(fromEditor)).toBe("opened in vim")
 	})
 
+	test("Success Notice: a program given by path shows only its file name", () => {
+		const subl: ResolvedEditor = {
+			cmd: "/Applications/Sublime Text/subl",
+			args: ["--wait"],
+			source: "VISUAL",
+		}
+		expect(editorClosedNotice(subl)).toBe("opened in subl")
+	})
+
 	test("Error Notice: nothing set and nothing installed mentions both ways out", () => {
 		expect(unresolvedEditorNotice({ ok: false, reason: "none-found" })).toBe(
 			"no editor found · set $EDITOR or install vim or nano",

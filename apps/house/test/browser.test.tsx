@@ -2037,7 +2037,7 @@ describe("Browser — editor", () => {
 		await stepFrame(setup!.renderOnce)
 	}
 
-	test("E while a terminal transition is pending shows a notice and leaves the renderer alone", () =>
+	test("E while a terminal transition is pending shows an Error Notice and leaves the renderer alone", () =>
 		withEditor(async () => {
 			await renderWithFile()
 			let resumes = 0
@@ -2091,6 +2091,8 @@ describe("Browser — editor", () => {
 		readonly findExecutable: (name: string) => string | null
 		readonly launched: OpenInEditorOptions[]
 		readonly result?: EditorRunResult
+		/** Resolves before the editor "closes", so a test can look in between. */
+		readonly closed?: Promise<void>
 	}) => {
 		await act(async () => {
 			setup = await renderBrowser(
@@ -2098,9 +2100,11 @@ describe("Browser — editor", () => {
 					root={makeFiles(["a.md"])}
 					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
+					disableNoticeAutoClear
 					findExecutable={opts.findExecutable}
 					launchEditor={async (options) => {
 						opts.launched.push(options)
+						await opts.closed
 						return opts.result ?? { ok: true, exitCode: 0 }
 					}}
 				/>,
@@ -2125,6 +2129,25 @@ describe("Browser — editor", () => {
 			expect(launched).toHaveLength(1)
 			expect(launched[0]!.editor).toEqual({ cmd: "nano", args: [], source: "fallback" })
 			expect(launched[0]!.filePath).toEndWith("a.md")
+		}))
+
+	test("the fallback Success Notice appears only once the editor closes", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			const closed = deferred<void>()
+			await renderForEditor({
+				findExecutable: (name) => (name === "vim" ? "/usr/bin/vim" : null),
+				launched,
+				closed: closed.promise,
+			})
+			await waitForFrame(() => launched.length > 0)
+			expect(launched).toHaveLength(1)
+			expect(setup!.captureCharFrame()).not.toContain("opened in")
+			await act(async () => {
+				closed.resolve()
+			})
+			const frame = await waitForFrameContaining("opened in vim")
+			expect(frame).toContain("opened in vim · set $EDITOR to choose your editor")
 		}))
 
 	test("E with no editor variables and no fallback installed shows an Error Notice", () =>
@@ -2576,7 +2599,7 @@ describe("Browser — footer", () => {
 		expect(frame).not.toContain("] next")
 	})
 
-	test("notice replaces hints after a theme cycle", async () => {
+	test("an Info Notice replaces hints after a theme cycle", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -4708,7 +4731,7 @@ describe("Browser — command palette", () => {
 		expect(setup!.captureCharFrame()).toContain("copied README.md")
 	})
 
-	test("Copy file contents shows a specific clipboard failure notice", async () => {
+	test("Copy file contents shows a specific clipboard Error Notice", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4739,7 +4762,7 @@ describe("Browser — command palette", () => {
 		expect(frame).toContain("copy failed: no clipboard tool found")
 	})
 
-	test("Copy file contents shows a specific read failure notice", async () => {
+	test("Copy file contents shows a specific read Error Notice", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -5883,7 +5906,7 @@ describe("Browser — new file prompt", () => {
 			})
 			await waitUntil(
 				() => setup!.captureCharFrame().includes("created ghost.md, but it isn't in the file list"),
-				"timeout notice",
+				"timeout Error Notice",
 			)
 			expect(existsSync(join(root, "ghost.md"))).toBe(true)
 			expect(launched).toEqual([])
@@ -5973,9 +5996,55 @@ describe("Browser — new file prompt", () => {
 				gate.resolve()
 			})
 			await waitUntil(() => existsSync(join(root, "foo.md")), "foo.md")
-			await waitUntil(() => setup!.captureCharFrame().includes("created foo.md"), "created notice")
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("created foo.md"),
+				"created Success Notice",
+			)
 			expect(setup!.captureCharFrame()).not.toContain("isn't in the file list")
 			expect(launched).toEqual([])
+		})
+	})
+
+	test("Esc during a create that then fails reports an Error Notice", async () => {
+		await withEditor(async () => {
+			const root = makeFiles(["a.md"])
+			const gate = deferred<void>()
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={root}
+						readFile={async () => ""}
+						onQuit={() => {}}
+						disableNoticeAutoClear
+						createEmptyFile={async () => {
+							await gate.promise
+							return { ok: false, reason: "io", message: "EACCES: permission denied" }
+						}}
+					/>,
+					VIEWPORT,
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+			await openPrompt()
+			await act(async () => {
+				typeName("foo")
+				setup!.mockInput.pressEnter()
+			})
+			await stepFrame(setup!.renderOnce)
+			await act(async () => {
+				setup!.mockInput.pressEscape()
+			})
+			await waitUntil(
+				() => !setup!.captureCharFrame().includes("enter create  esc cancel"),
+				"prompt closed",
+			)
+			await act(async () => {
+				gate.resolve()
+			})
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("create failed: EACCES: permission denied"),
+				"create failed Error Notice",
+			)
 		})
 	})
 
@@ -6301,7 +6370,7 @@ describe("Browser — rename prompt", () => {
 		await waitUntil(
 			() =>
 				setup!.captureCharFrame().includes("renamed to ghost.md, but it isn't in the file list"),
-			"timeout notice",
+			"timeout Error Notice",
 		)
 		expect(existsSync(join(root, "ghost.md"))).toBe(true)
 		expect(existsSync(join(root, "visible.md"))).toBe(false)

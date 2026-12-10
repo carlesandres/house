@@ -41,7 +41,7 @@ import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
 import { parseFrontmatter } from "./markdown/frontmatter.ts"
 import { BRAND, BRAND_NAME } from "./brand.ts"
 import { Footer, type FooterProps } from "./Footer.tsx"
-import { createNotify, type Notice } from "./notice.ts"
+import { createNotify, UPDATE_NOTICE_DISPLAY_MS, type Notice } from "./notice.ts"
 import { Header } from "./Header.tsx"
 import { copyTextToClipboard } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
@@ -275,7 +275,7 @@ export const Browser = ({
 	readFile = defaultReadFile,
 	copyToClipboard = copyTextToClipboard,
 	updateNotice = null,
-	updateNoticeDisplayMs = 10000,
+	updateNoticeDisplayMs = UPDATE_NOTICE_DISPLAY_MS,
 	disableNoticeAutoClear = false,
 	onNavigatorIdle,
 	onToggleAll,
@@ -985,7 +985,12 @@ export const Browser = ({
 			const created = await createEmptyFile(dest)
 			if (!mountedRef.current) return
 			if (task !== promptTaskGenRef.current) {
+				// The prompt was closed while the create ran, so its status line is
+				// gone: report the outcome as a Notice either way.
 				if (created.ok) notify.success(`created ${resolved.basename}`)
+				else if (created.reason === "already-exists")
+					notify.error(`${resolved.basename} already exists`)
+				else notify.error(`create failed: ${created.message}`)
 				return
 			}
 			if (!created.ok) {
@@ -1054,9 +1059,13 @@ export const Browser = ({
 			})
 			if (!mountedRef.current) return
 			if (task !== promptTaskGenRef.current) {
-				if (renamed.ok && !renamed.noop) {
-					notify.success(`renamed to ${resolved.basename}`)
-				}
+				// The prompt was closed while the rename ran, so its status line is
+				// gone: report the outcome as a Notice either way.
+				if (renamed.ok) {
+					if (!renamed.noop) notify.success(`renamed to ${resolved.basename}`)
+				} else if (renamed.reason === "already-exists") {
+					notify.error(`${resolved.basename} already exists`)
+				} else notify.error(renamed.message)
 				return
 			}
 			if (!renamed.ok) {

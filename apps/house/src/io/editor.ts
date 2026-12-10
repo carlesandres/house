@@ -21,6 +21,8 @@
  * from (`$VISUAL`, `$EDITOR`, or the fallback list) instead.
  */
 
+import { basename } from "node:path"
+
 /** The environment variables House reads an editor from, in order. */
 export type EditorVariable = "VISUAL" | "EDITOR"
 
@@ -172,11 +174,13 @@ const describeEditor = (editor: ResolvedEditor): string =>
 		: `${editor.cmd} (from $${editor.source})`
 
 /** Success Notice text once the editor closes normally. A fallback editor's
- *  notice also says how to choose another. */
+ *  Notice also says how to choose another. Only the program's file name is
+ *  shown (`subl`, not `/Applications/Sublime Text/subl`) so it fits the
+ *  footer; Error Notices keep the full command. */
 export const editorClosedNotice = (editor: ResolvedEditor): string =>
 	editor.source === "fallback"
 		? `opened in ${editor.cmd} · set $EDITOR to choose your editor`
-		: `opened in ${editor.cmd}`
+		: `opened in ${basename(editor.cmd)}`
 
 /** Error Notice text for an editor session that failed. */
 export const editorFailedNotice = (

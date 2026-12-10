@@ -280,12 +280,13 @@ of the fallback-editor change. The decisions above stand; only the names and thr
   change. `pushFooterNotice(text, ttl)` is replaced by `notify.success` / `notify.error` /
   `notify.info` (`apps/house/src/notice.ts`). Read "footer notice" and `pushFooterNotice` above in
   that sense; the rule that prompt-scoped messages stay out of Notices is unchanged.
-- **One display time.** "The existing TTL" in *Feedback split* is the shared Notice display time.
-  The 5-second editor exception from the amendment above was removed before it shipped.
+- **One display time.** "The existing TTL" in *Feedback split* is the shared Notice display time,
+  editor messages included.
 - **Every action ends with a Notice.** After a create, `N` shows the Success Notice
   `created <basename>`; once the editor closes, the editor's Success Notice or Error Notice replaces
   it. The membership timeout (`created <basename>, but it isn't in the file list`) is an Error
-  Notice.
+  Notice. If the prompt is closed while the create runs, a failed create is reported as an Error
+  Notice, since the prompt's status line is gone.
 - **Editor Error Notices name the program and its source**, since House can't capture the
   editor's own error output: `$EDITOR "vimm" not found`, `vim (from $EDITOR) exited 1`,
   `vim (fallback) exited 1`. A `$VISUAL` or `$EDITOR` that is set but holds no command shows
