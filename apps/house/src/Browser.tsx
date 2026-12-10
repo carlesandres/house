@@ -1056,6 +1056,12 @@ export const Browser = ({
 				newBasename: resolved.basename,
 			})
 			if (!mountedRef.current) return
+			// The preview follows the file even when the prompt was dismissed
+			// while the rename was still running.
+			if (renamed.ok && !renamed.noop) {
+				retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
+				if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
+			}
 			if (task !== promptTaskGenRef.current) {
 				if (renamed.ok && !renamed.noop) {
 					pushFooterNotice(`renamed to ${resolved.basename}`)
@@ -1078,8 +1084,6 @@ export const Browser = ({
 				setFilterInput(resolved.basename)
 				navigator.flushSearch(resolved.basename)
 			}
-			retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
-			if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
 			pendingSelectionPathRef.current = dest
 			await waitForMembership({
 				dest,
@@ -1226,7 +1230,9 @@ export const Browser = ({
 				const starting = pendingPreviewPathRef.current !== null
 				pendingPreviewPathRef.current = file.absolutePath
 				if (starting) return
-				void loadStartPreviewServer()
+				// Called inside the chain so a loader that throws is reported too.
+				void Promise.resolve()
+					.then(loadStartPreviewServer)
 					.then((startServer) => {
 						const path = pendingPreviewPathRef.current
 						if (!mountedRef.current || path === null) return
