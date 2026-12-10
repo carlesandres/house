@@ -17,9 +17,12 @@ const tuiEntry = path("../src/index.tsx")
 const previewServer = path("../src/serve/server.ts")
 
 /** Everything under `src/serve/` except `openBrowser.ts`, which the TUI needs
- *  at startup, plus the renderer and the packages only the preview uses. */
+ *  at startup, plus the renderer and the packages only the preview uses.
+ *  marked is not listed: the reader parses reference-style links with its
+ *  lexer before drawing (`src/markdown/reference-links.ts`), so the TUI loads
+ *  it at startup too. */
 const PREVIEW_ONLY =
-	/\/src\/serve\/(?!openBrowser\.ts$)|\/src\/markdown-html\/|\/node_modules\/(?:marked|sanitize-html|github-slugger|@shikijs)\//
+	/\/src\/serve\/(?!openBrowser\.ts$)|\/src\/markdown-html\/|\/node_modules\/(?:sanitize-html|github-slugger|@shikijs)\//
 
 const loadedModules = (...entries: string[]): string[] => {
 	const { exitCode, stdout, stderr } = Bun.spawnSync([process.execPath, probe, ...entries])
@@ -51,7 +54,6 @@ describe("preview server loading", () => {
 				"/src/serve/server.ts",
 				"/src/serve/render.ts",
 				"/src/markdown-html/index.ts",
-				"/node_modules/marked/",
 				"/node_modules/sanitize-html/",
 				"/node_modules/@shikijs/core/",
 			]) {
