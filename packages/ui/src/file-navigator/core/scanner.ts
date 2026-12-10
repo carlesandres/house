@@ -87,7 +87,9 @@ const escapePrefix = (value: string): string =>
 export const rebaseIgnorePatterns = (content: string, base: string): string => {
 	if (!base) return content
 	const prefix = escapePrefix(base)
+	// git drops a leading BOM; left in, it would end up after the prefix and break the first rule.
 	return content
+		.replace(/^\uFEFF/, "")
 		.split(/\r?\n/)
 		.map((line) => {
 			if (!line.trim() || line.startsWith("#")) return line

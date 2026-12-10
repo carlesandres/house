@@ -26,7 +26,7 @@ const scanned = async (root: string): Promise<string[]> => {
 	return result.files.map((file) => file.relativePath)
 }
 
-/** Files git would list as untracked and not ignored, without the user's or system's config. */
+/** Files git would list as untracked and not ignored, without any user or system config. */
 const gitVisible = (root: string): string[] => {
 	const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }
 	const run = (...args: string[]): string => {
@@ -35,7 +35,8 @@ const gitVisible = (root: string): string[] => {
 		return result.stdout.toString()
 	}
 	run("init", "-q")
-	return run("ls-files", "--others", "--exclude-standard")
+	// Unset, core.excludesFile still defaults to $XDG_CONFIG_HOME/git/ignore.
+	return run("-c", "core.excludesFile=/dev/null", "ls-files", "--others", "--exclude-standard")
 		.split("\n")
 		.filter((path) => path && !path.endsWith(".gitignore"))
 		.sort()
@@ -147,11 +148,11 @@ const scenarios: readonly Scenario[] = [
 		visible: ["!d/y.md", "#d/y.md"],
 	},
 	{
-		name: "files below a re-included directory follow every level's rules",
+		name: "files below a re-included directory follow every level's rules, BOM included",
 		tree: {
 			".gitignore": "logs\n*.tmp\n",
 			"sub/.gitignore": "!logs\n",
-			"sub/logs/.gitignore": "*.md\n!k.md\n/inner/\n",
+			"sub/logs/.gitignore": "\uFEFF*.md\n!k.md\n/inner/\n",
 			"sub/logs/k.md": "",
 			"sub/logs/x.md": "",
 			"sub/logs/a.tmp": "",
@@ -229,6 +230,7 @@ describe("rebaseIgnorePatterns", () => {
 			"# note\n\nx/y/**/*.md\n!x/y/**/keep.md\nx/y/a.md\nx/y/b/c\nx/y/**/d/\n",
 		)
 		expect(rebaseIgnorePatterns("a\r\nb\r\n", "s")).toBe("s/**/a\ns/**/b\n")
+		expect(rebaseIgnorePatterns("\uFEFF!a\n", "s")).toBe("!s/**/a\n")
 		expect(rebaseIgnorePatterns("x\n", "a[1]/b*?")).toBe("a\\[1\\]/b\\*\\?/**/x\n")
 	})
 })
