@@ -606,18 +606,22 @@ export class FileNavigatorCore {
 	}
 	#syncSelection(): void {
 		const previousSelection = this.#selectedPath
-		if (
-			!this.#selectionChosen ||
-			!this.#selectedPath ||
-			!this.#projection.some((file) => file.absolutePath === this.#selectedPath)
-		)
+		const listed = (path: string | null): path is string =>
+			path !== null && this.#projection.some((file) => file.absolutePath === path)
+		if (!this.#selectionChosen)
+			this.#selectedPath = listed(this.#initialPath)
+				? this.#initialPath
+				: (this.#projection[0]?.absolutePath ?? null)
+		else if (!listed(this.#selectedPath))
 			this.#selectedPath = this.#projection[0]?.absolutePath ?? null
 		if (this.#selectionReady && this.#selectedPath !== previousSelection)
 			this.#options.onSelectionChange?.(this.selected)
 	}
 	#setSelected(path: string | null): void {
-		this.#selectionChosen = true
+		// Re-selecting the current file is not a choice: the filter re-selects the first row on
+		// every keystroke, and that must not pin a default selection while files stream in.
 		if (path === this.#selectedPath) return
+		this.#selectionChosen = true
 		this.#selectedPath = path
 		if (this.#selectionReady) this.#options.onSelectionChange?.(this.selected)
 	}

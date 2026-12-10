@@ -872,6 +872,55 @@ describe("File Navigator default selection", () => {
 		})
 	})
 
+	test("keeps following the first row when the filter re-selects it while files stream in", async () => {
+		await withRoot(async (root) => {
+			await writeLargeRoot(root)
+			let core: FileNavigatorCore | null = null
+			core = new FileNavigatorCore(
+				{
+					root,
+					policy: policy(),
+					order: "recently-modified",
+					consistencyIntervalMs: null,
+					metadata: largeRootMetadata,
+					// What Browser does on every filter keystroke.
+					onBatch: () => core!.selectIndex(0),
+				},
+				new FakeWatcher(),
+			)
+			await core.start()
+			expect(core.selectedIndex).toBe(0)
+			expect(core.selected?.relativePath).toBe("z/latest.md")
+			await core.close()
+		})
+	})
+
+	test("keeps the initial file selected from the moment it streams in", async () => {
+		await withRoot(async (root) => {
+			await writeLargeRoot(root)
+			const initial = join(root, "a", "note-100.md")
+			const afterListed: (string | null)[] = []
+			let core: FileNavigatorCore | null = null
+			core = new FileNavigatorCore({
+				root,
+				policy: policy(),
+				watch: false,
+				order: "recently-modified",
+				consistencyIntervalMs: null,
+				metadata: largeRootMetadata,
+				initialSelectedPath: initial,
+				onSnapshot: (files) => {
+					if (files.some((file) => file.absolutePath === initial))
+						afterListed.push(core!.selected?.relativePath ?? null)
+				},
+			})
+			await core.start()
+			expect(afterListed.length).toBeGreaterThan(1)
+			expect(new Set(afterListed)).toEqual(new Set(["a/note-100.md"]))
+			await core.close()
+		})
+	})
+
 	test("restores the initial file when a policy change replaces the first scan", async () => {
 		await withRoot(async (root) => {
 			await writeLargeRoot(root)
