@@ -35,7 +35,15 @@ beforeAll(async () => {
 	await writeFile(join(root, ".git", "leak.png"), png)
 	await writeFile(join(root, ".hidden.png"), png)
 	await writeFile(join(root, "node_modules", "pkg", "icon.png"), png)
-	for (const name of ["notes.svg", "page.html", "script.js", "style.css", "data.json"]) {
+	for (const name of [
+		"notes.svg",
+		"page.html",
+		"script.js",
+		"style.css",
+		"data.json",
+		"font.woff",
+		"font.woff2",
+	]) {
 		await writeFile(join(root, name), "<script>alert(1)</script>")
 	}
 	await writeFile(join(outside, "secret.png"), png)
@@ -70,6 +78,8 @@ describe("resolvePreviewAsset", () => {
 		["js", "script.js", "extension"],
 		["css", "style.css", "extension"],
 		["json", "data.json", "extension"],
+		["woff font", "font.woff", "extension"],
+		["woff2 font", "font.woff2", "extension"],
 		["markdown", "docs/guide.md", "extension"],
 		["no extension", "tape", "extension"],
 		["symlinked file escaping the root", "escape.png", "outside-root"],

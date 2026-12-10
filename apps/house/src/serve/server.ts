@@ -46,7 +46,7 @@ export interface ServerHandle {
 export interface StartOptions {
 	readonly path: string
 	/**
-	 * Directory relative assets (images, video, fonts) are served from: the
+	 * Directory relative assets (images and video) are served from: the
 	 * root house was launched with. Defaults to the file's directory. A
 	 * target outside it falls back to its own directory.
 	 */

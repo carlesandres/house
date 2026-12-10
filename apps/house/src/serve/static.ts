@@ -1,6 +1,6 @@
 /**
- * Resolves preview requests for files next to the previewed markdown (images,
- * video, fonts) against the root house was launched with.
+ * Resolves preview requests for files next to the previewed markdown (images
+ * and video) against the root house was launched with.
  *
  * Everything here exists to keep that handler from becoming a general file
  * server: only inert media types, nothing outside the root (after following
@@ -11,8 +11,9 @@ import { realpath, stat } from "node:fs/promises"
 import { extname, isAbsolute, relative, resolve, sep } from "node:path"
 
 /**
- * Inert media only. No SVG (can carry script), HTML, JS or CSS: those would
- * run in, or style, the preview's origin.
+ * Inert images and video only. No SVG (can carry script), HTML, JS or CSS:
+ * those would run in, or style, the preview's origin. No fonts either: no
+ * preview page can use them.
  */
 export const previewAssetContentTypes: ReadonlyMap<string, string> = new Map([
 	[".png", "image/png"],
@@ -23,8 +24,6 @@ export const previewAssetContentTypes: ReadonlyMap<string, string> = new Map([
 	[".avif", "image/avif"],
 	[".mp4", "video/mp4"],
 	[".webm", "video/webm"],
-	[".woff", "font/woff"],
-	[".woff2", "font/woff2"],
 ])
 
 export type PreviewAssetRefusal =
