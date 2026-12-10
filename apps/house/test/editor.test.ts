@@ -8,12 +8,15 @@
 
 import { describe, expect, test } from "bun:test"
 import {
+	editorClosedNotice,
+	editorFailedNotice,
 	FALLBACK_EDITORS,
-	fallbackEditorNotice,
-	NO_EDITOR_NOTICE,
+	openInEditor,
 	planEditorLaunch,
 	resolveEditor,
 	splitEditorString,
+	unresolvedEditorNotice,
+	type ResolvedEditor,
 } from "../src/io/editor.ts"
 
 describe("splitEditorString", () => {
@@ -83,25 +86,24 @@ describe("resolveEditor", () => {
 		(name: string): string | null =>
 			names.includes(name) ? `/usr/bin/${name}` : null
 	const nothingInstalled = installed()
+	const resolved = (editor: ResolvedEditor) => ({ ok: true, editor }) as const
 
 	test("$VISUAL wins over $EDITOR", () => {
 		const r = resolveEditor({ VISUAL: "code --wait", EDITOR: "vim" }, nothingInstalled)
-		expect(r).toEqual({ cmd: "code", args: ["--wait"], source: "env" })
+		expect(r).toEqual(resolved({ cmd: "code", args: ["--wait"], source: "VISUAL" }))
 	})
 
 	test("falls back to $EDITOR when $VISUAL is unset", () => {
-		expect(resolveEditor({ EDITOR: "vim" }, nothingInstalled)).toEqual({
-			cmd: "vim",
-			args: [],
-			source: "env",
-		})
+		expect(resolveEditor({ EDITOR: "vim" }, nothingInstalled)).toEqual(
+			resolved({ cmd: "vim", args: [], source: "EDITOR" }),
+		)
 	})
 
 	test("falls back to $EDITOR when $VISUAL is empty / whitespace-only", () => {
 		// Empty $VISUAL is common in dotfiles that conditionally export it;
 		// honoring it as 'set' would block the $EDITOR fallback. Trim and
 		// treat as unset.
-		const expected = { cmd: "micro", args: [], source: "env" } as const
+		const expected = resolved({ cmd: "micro", args: [], source: "EDITOR" })
 		expect(resolveEditor({ VISUAL: "", EDITOR: "micro" }, nothingInstalled)).toEqual(expected)
 		expect(resolveEditor({ VISUAL: "   ", EDITOR: "micro" }, nothingInstalled)).toEqual(expected)
 	})
@@ -112,24 +114,29 @@ describe("resolveEditor", () => {
 			lookups++
 			return installed("vim", "nano", "vi")(name)
 		}
-		expect(resolveEditor({ EDITOR: "micro" }, find)).toEqual({
-			cmd: "micro",
-			args: [],
-			source: "env",
-		})
+		expect(resolveEditor({ EDITOR: "micro" }, find)).toEqual(
+			resolved({ cmd: "micro", args: [], source: "EDITOR" }),
+		)
 		expect(lookups).toBe(0)
 	})
 
-	test("a set variable that parses to no command does not use a fallback", () => {
-		expect(resolveEditor({ VISUAL: '""' }, installed("vim"))).toBeNull()
+	test("a set variable that parses to no command reports that variable, without a fallback", () => {
+		expect(resolveEditor({ VISUAL: '""' }, installed("vim"))).toEqual({
+			ok: false,
+			reason: "no-command",
+			variable: "VISUAL",
+		})
+		expect(resolveEditor({ EDITOR: "''" }, installed("vim"))).toEqual({
+			ok: false,
+			reason: "no-command",
+			variable: "EDITOR",
+		})
 	})
 
 	test("trims surrounding whitespace before splitting", () => {
-		expect(resolveEditor({ EDITOR: "  vim --noplugin  " }, nothingInstalled)).toEqual({
-			cmd: "vim",
-			args: ["--noplugin"],
-			source: "env",
-		})
+		expect(resolveEditor({ EDITOR: "  vim --noplugin  " }, nothingInstalled)).toEqual(
+			resolved({ cmd: "vim", args: ["--noplugin"], source: "EDITOR" }),
+		)
 	})
 
 	test("the fallback list is vim, then nano, then vi", () => {
@@ -137,27 +144,21 @@ describe("resolveEditor", () => {
 	})
 
 	test("both unset → vim when vim is installed", () => {
-		expect(resolveEditor({}, installed("vim", "nano", "vi"))).toEqual({
-			cmd: "vim",
-			args: [],
-			source: "fallback",
-		})
+		expect(resolveEditor({}, installed("vim", "nano", "vi"))).toEqual(
+			resolved({ cmd: "vim", args: [], source: "fallback" }),
+		)
 	})
 
 	test("both empty → nano when vim is missing", () => {
-		expect(resolveEditor({ VISUAL: "", EDITOR: " " }, installed("nano", "vi"))).toEqual({
-			cmd: "nano",
-			args: [],
-			source: "fallback",
-		})
+		expect(resolveEditor({ VISUAL: "", EDITOR: " " }, installed("nano", "vi"))).toEqual(
+			resolved({ cmd: "nano", args: [], source: "fallback" }),
+		)
 	})
 
 	test("both unset → vi when only vi is installed", () => {
-		expect(resolveEditor({}, installed("vi"))).toEqual({
-			cmd: "vi",
-			args: [],
-			source: "fallback",
-		})
+		expect(resolveEditor({}, installed("vi"))).toEqual(
+			resolved({ cmd: "vi", args: [], source: "fallback" }),
+		)
 	})
 
 	test("looks up fallback names in order and stops at the first found", () => {
@@ -169,21 +170,71 @@ describe("resolveEditor", () => {
 		expect(looked).toEqual(["vim", "nano"])
 	})
 
-	test("nothing set and nothing installed → null", () => {
-		expect(resolveEditor({}, nothingInstalled)).toBeNull()
-		expect(resolveEditor({ VISUAL: "", EDITOR: "" }, nothingInstalled)).toBeNull()
+	test("nothing set and nothing installed → none-found", () => {
+		const none = { ok: false, reason: "none-found" } as const
+		expect(resolveEditor({}, nothingInstalled)).toEqual(none)
+		expect(resolveEditor({ VISUAL: "", EDITOR: "" }, nothingInstalled)).toEqual(none)
 	})
 })
 
-describe("editor notices", () => {
-	test("the fallback notice names the editor and how to choose another", () => {
-		expect(fallbackEditorNotice({ cmd: "nano", args: [], source: "fallback" })).toBe(
+describe("editor Notices", () => {
+	const fromEditor: ResolvedEditor = { cmd: "vim", args: [], source: "EDITOR" }
+	const fromVisual: ResolvedEditor = { cmd: "code", args: ["--wait"], source: "VISUAL" }
+	const fallback: ResolvedEditor = { cmd: "vim", args: [], source: "fallback" }
+
+	test("Success Notice: a fallback editor's names it and how to choose another", () => {
+		expect(editorClosedNotice({ cmd: "nano", args: [], source: "fallback" })).toBe(
 			"opened in nano · set $EDITOR to choose your editor",
 		)
 	})
 
-	test("the no-editor notice mentions both ways out", () => {
-		expect(NO_EDITOR_NOTICE).toBe("no editor found · set $EDITOR or install vim or nano")
+	test("Success Notice: an editor from a variable is just named", () => {
+		expect(editorClosedNotice(fromEditor)).toBe("opened in vim")
+	})
+
+	test("Error Notice: nothing set and nothing installed mentions both ways out", () => {
+		expect(unresolvedEditorNotice({ ok: false, reason: "none-found" })).toBe(
+			"no editor found · set $EDITOR or install vim or nano",
+		)
+	})
+
+	test("Error Notice: a set variable with no command names the variable", () => {
+		expect(unresolvedEditorNotice({ ok: false, reason: "no-command", variable: "EDITOR" })).toBe(
+			"$EDITOR has no command in it",
+		)
+		expect(unresolvedEditorNotice({ ok: false, reason: "no-command", variable: "VISUAL" })).toBe(
+			"$VISUAL has no command in it",
+		)
+	})
+
+	test("Error Notice: a missing program names it and its variable", () => {
+		const notFound = { ok: false, reason: "not-found", detail: "ENOENT" } as const
+		expect(editorFailedNotice({ cmd: "vimm", args: [], source: "EDITOR" }, notFound)).toBe(
+			'$EDITOR "vimm" not found',
+		)
+		expect(editorFailedNotice(fallback, notFound)).toBe("vim (fallback) not found")
+	})
+
+	test("Error Notice: a non-zero exit names the program and where it came from", () => {
+		const exited = { ok: false, reason: "non-zero", detail: "1" } as const
+		expect(editorFailedNotice(fromEditor, exited)).toBe("vim (from $EDITOR) exited 1")
+		expect(editorFailedNotice(fromVisual, exited)).toBe("code (from $VISUAL) exited 1")
+		expect(editorFailedNotice(fallback, exited)).toBe("vim (fallback) exited 1")
+	})
+
+	test("Error Notice: a program that can't start says so with the error code", () => {
+		expect(
+			editorFailedNotice(fromEditor, { ok: false, reason: "spawn-failed", detail: "EACCES" }),
+		).toBe("vim (from $EDITOR) could not start: EACCES")
+	})
+})
+
+describe("openInEditor", () => {
+	test("a program that doesn't exist is reported as not-found", async () => {
+		const result = await openInEditor({
+			editor: { cmd: "house-test-no-such-editor", args: [], source: "EDITOR" },
+		})
+		expect(result).toEqual({ ok: false, reason: "not-found", detail: "ENOENT" })
 	})
 })
 
@@ -191,7 +242,7 @@ describe("planEditorLaunch", () => {
 	test("edit current file appends the path and has no cwd", () => {
 		expect(
 			planEditorLaunch({
-				editor: { cmd: "nvim", args: [], source: "env" },
+				editor: { cmd: "nvim", args: [], source: "EDITOR" },
 				filePath: "/vault/a.md",
 			}),
 		).toEqual({ argv: ["nvim", "/vault/a.md"] })
@@ -200,7 +251,7 @@ describe("planEditorLaunch", () => {
 	test("omitting a file path leaves argv as the editor command only", () => {
 		expect(
 			planEditorLaunch({
-				editor: { cmd: "nvim", args: [], source: "env" },
+				editor: { cmd: "nvim", args: [], source: "EDITOR" },
 				cwd: "/vault",
 			}),
 		).toEqual({ argv: ["nvim"], cwd: "/vault" })
@@ -209,7 +260,7 @@ describe("planEditorLaunch", () => {
 	test("preserves editor args when a path is omitted", () => {
 		expect(
 			planEditorLaunch({
-				editor: { cmd: "code", args: ["--wait"], source: "env" },
+				editor: { cmd: "code", args: ["--wait"], source: "EDITOR" },
 				cwd: "/vault",
 			}),
 		).toEqual({ argv: ["code", "--wait"], cwd: "/vault" })

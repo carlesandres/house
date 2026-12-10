@@ -61,16 +61,22 @@ await Bun.write(path, prev + "\\n## ${targetMarker}\\n")
 }
 
 /** A `PATH` dir holding fake editors under the given names. Each one runs
- *  the fixture's fake-editor script on its file argument. */
-function makeFakeBin(vault: string, names: readonly string[]): string {
+ *  the fixture's fake-editor script on its file argument, or, with
+ *  `exitCode`, exits with that code without touching the file. */
+function makeFakeBin(
+	vault: string,
+	names: readonly string[],
+	opts: { readonly exitCode?: number } = {},
+): string {
 	const bin = join(vault, "bin")
 	mkdirSync(bin, { recursive: true })
 	for (const name of names) {
 		const shim = join(bin, name)
-		writeFileSync(
-			shim,
-			`#!/bin/sh\nexec "${process.execPath}" "${join(vault, "fake-editor.ts")}" "$@"\n`,
-		)
+		const body =
+			opts.exitCode === undefined
+				? `exec "${process.execPath}" "${join(vault, "fake-editor.ts")}" "$@"`
+				: `exit ${opts.exitCode}`
+		writeFileSync(shim, `#!/bin/sh\n${body}\n`)
 		chmodSync(shim, 0o755)
 	}
 	return bin
@@ -131,6 +137,19 @@ describe.skipIf(!RUN)("`E` suspends, edits, resumes, reloads (PTY)", () => {
 		const frame = await session.text({ trimEnd: true })
 		expect(frame).toContain(targetMarker)
 	})
+
+	test("a $EDITOR program that doesn't exist is named in an Error Notice", async () => {
+		const { vault } = makeFixture()
+		const session = await launchHouse(vault, { EDITOR: "house-pty-no-such-editor" })
+
+		await pressEditOnNote(session)
+
+		await session.waitForText(/\$EDITOR "house-pty-no-such-editor" not found/, {
+			timeout: 5_000,
+		})
+		const frame = await session.text({ trimEnd: true })
+		expect(frame).toContain("before edit")
+	})
 })
 
 describe.skipIf(!RUN)("`E` with $VISUAL and $EDITOR unset (PTY)", () => {
@@ -142,14 +161,15 @@ describe.skipIf(!RUN)("`E` with $VISUAL and $EDITOR unset (PTY)", () => {
 
 		await pressEditOnNote(session)
 
-		// The notice lasts 5 s, so wait for it first; the reload follows it.
+		// The Success Notice clears itself after 2 s, so wait for it first
+		// (waitForText polls every few ms); the reload follows it.
 		await session.waitForText(/opened in nano · set \$EDITOR to choose your editor/, {
 			timeout: 5_000,
 		})
 		await session.waitForText(new RegExp(targetMarker), { timeout: 5_000 })
 	})
 
-	test("shows a notice when no fallback editor is installed", async () => {
+	test("shows an Error Notice when no fallback editor is installed", async () => {
 		const { vault } = makeFixture()
 		const bin = makeFakeBin(vault, [])
 		const session = await launchHouse(vault, { EDITOR: "", PATH: bin })
@@ -161,5 +181,18 @@ describe.skipIf(!RUN)("`E` with $VISUAL and $EDITOR unset (PTY)", () => {
 		})
 		const frame = await session.text({ trimEnd: true })
 		expect(frame).toContain("before edit")
+	})
+
+	test("a fallback editor that exits non-zero is named as the fallback", async () => {
+		const { vault } = makeFixture()
+		const bin = makeFakeBin(vault, ["vim"], { exitCode: 1 })
+		const session = await launchHouse(vault, { EDITOR: "", PATH: bin })
+
+		await pressEditOnNote(session)
+
+		await session.waitForText(/vim \(fallback\) exited 1/, { timeout: 5_000 })
+		const frame = await session.text({ trimEnd: true })
+		expect(frame).toContain("before edit")
+		expect(frame).not.toContain("set $EDITOR to choose your editor")
 	})
 })

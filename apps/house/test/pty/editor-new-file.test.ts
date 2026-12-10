@@ -71,7 +71,8 @@ async function launchHouse(
 }
 
 /** Press `N`, create `created.md`, and wait for the fake editor's edit.
- *  `notice`, when given, is awaited before the edit: it lasts only 5 s. */
+ *  `notice`, when given, is awaited before the edit: a Notice clears itself
+ *  after 2 s, and waitForText polls every few ms. */
 async function createAndExpectEdited(
 	session: Session,
 	targetMarker: string,

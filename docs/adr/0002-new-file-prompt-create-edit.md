@@ -252,10 +252,10 @@ terminal editor installed. Git and Debian's `sensible-editor` fall back the same
 3. Otherwise no editor: `N` does not open its prompt and `E` does nothing, and the footer shows
    `no editor found · set $EDITOR or install vim or nano`.
 
-When a fallback editor is used, the footer names it after the editor exits, with how to choose
-another: `opened in vim · set $EDITOR to choose your editor`. These two editor hints stay on the
-footer for 5 seconds rather than the usual 2, since they are longer and tell the user what to do.
-The file path is still passed as its own argv element, never through a shell.
+When a fallback editor is used, a Success Notice names it after the editor exits, with how to
+choose another: `opened in vim · set $EDITOR to choose your editor`. Both editor messages use the
+shared Notice display time (see the note below). The file path is still passed as its own argv
+element, never through a shell.
 
 **Options left for later.** Asking Git (`git var GIT_EDITOR`, which honours `core.editor`), a House
 `editor` config key, and Debian's `editor` / `sensible-editor`. See #425 for the trade-offs.
@@ -269,3 +269,24 @@ The file path is still passed as its own argv element, never through a shell.
       shows `no editor found · set $EDITOR or install vim or nano`.
 - [ ] Covered by `apps/house/test/editor.test.ts` (injected `PATH` lookup) and the PTY tests
       `apps/house/test/pty/editor-flow.test.ts` and `editor-new-file.test.ts`.
+
+## Note (2026-12-10): Notices
+
+Tracked in [#425](https://github.com/carlesandres/house/issues/425) (HOU-329), after the first review
+of the fallback-editor change. The decisions above stand; only the names and three details change.
+
+- **Terms.** "Footer notice" is now a **Notice** with a kind (`CONTEXT.md`): a **Success Notice**
+  when an action finished, an **Error Notice** when it failed, an **Info Notice** for a state
+  change. `pushFooterNotice(text, ttl)` is replaced by `notify.success` / `notify.error` /
+  `notify.info` (`apps/house/src/notice.ts`). Read "footer notice" and `pushFooterNotice` above in
+  that sense; the rule that prompt-scoped messages stay out of Notices is unchanged.
+- **One display time.** "The existing TTL" in *Feedback split* is the shared Notice display time.
+  The 5-second editor exception from the amendment above was removed before it shipped.
+- **Every action ends with a Notice.** After a create, `N` shows the Success Notice
+  `created <basename>`; once the editor closes, the editor's Success Notice or Error Notice replaces
+  it. The membership timeout (`created <basename>, but it isn't in the file list`) is an Error
+  Notice.
+- **Editor Error Notices name the program and its source**, since House can't capture the
+  editor's own error output: `$EDITOR "vimm" not found`, `vim (from $EDITOR) exited 1`,
+  `vim (fallback) exited 1`. A `$VISUAL` or `$EDITOR` that is set but holds no command shows
+  `$EDITOR has no command in it` (or `$VISUAL …`) instead of `no editor found`.

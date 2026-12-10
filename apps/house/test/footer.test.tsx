@@ -1,8 +1,11 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { RGBA } from "@opentui/core"
 import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
 import { Footer } from "../src/Footer.tsx"
 import type { KeyBinding } from "../src/keymap/keymap.ts"
+import type { NoticeKind } from "../src/notice.ts"
+import { colors } from "../src/theme/colors.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -205,5 +208,36 @@ describe("Footer", () => {
 		// that reservation this full hint starts rendering and consumes cells the
 		// width math promised to the status area.
 		expect(frame).not.toContain("x abc")
+	})
+
+	const noticeColor = async (kind: NoticeKind, text: string): Promise<RGBA | undefined> => {
+		const bindings: readonly KeyBinding<{ readonly ok: boolean }>[] = []
+		await act(async () => {
+			setup = await testRender(
+				<Footer
+					bindings={bindings}
+					ctx={{ ok: true }}
+					width={VIEWPORT.width}
+					notice={{ kind, text }}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		for (const line of setup!.captureSpans().lines) {
+			const span = line.spans.find((s) => s.text.includes(text))
+			if (span) return span.fg
+		}
+		return undefined
+	}
+
+	test("an Error Notice uses the theme's error colour", async () => {
+		const fg = await noticeColor("error", "copy failed: no clipboard tool found")
+		expect(fg?.equals(RGBA.fromHex(colors.error))).toBe(true)
+	})
+
+	test.each(["success", "info"] as const)("a %s Notice uses the primary colour", async (kind) => {
+		const fg = await noticeColor(kind, "created notes.md")
+		expect(fg?.equals(RGBA.fromHex(colors.primary))).toBe(true)
 	})
 })

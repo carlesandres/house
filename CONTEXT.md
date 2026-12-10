@@ -76,6 +76,22 @@ _Avoid_: Footer hint, StatusIndicator (generic chip; a footer control may render
 The primary click interaction on a Footer control that toggles, cycles, or otherwise advances that Option's value.
 _Avoid_: Click handler, toggle (too narrow — Activate also covers cycle)
 
+**Notice**:
+A short message in the footer that clears itself after a default display time. Every Notice has a kind: Success Notice, Error Notice or Info Notice. One Notice shows at a time; a new one replaces it.
+_Avoid_: Toast, status message, flash, footer notice, footer message
+
+**Success Notice**:
+A Notice saying that an action finished, e.g. `created notes.md` or `opened in vim · set $EDITOR to choose your editor`.
+_Avoid_: Confirmation (reserved for the planned confirmation dialog), toast
+
+**Error Notice**:
+A Notice saying that an action failed: what failed and, where it isn't obvious, what the user can do, e.g. `$EDITOR "vimm" not found`.
+_Avoid_: Error toast, alert, warning (the footer's `!` warning indicator is a separate surface)
+
+**Info Notice**:
+A Notice reporting a state change rather than the end of an action, e.g. `theme: vesper` or the update-available nudge.
+_Avoid_: Toast, hint (footer hints are keymap hints)
+
 ## Relationships
 
 - A **File Navigator** presents its current file collection through one **Sidebar**.
@@ -97,6 +113,12 @@ _Avoid_: Click handler, toggle (too narrow — Activate also covers cycle)
 - **Rename** replaces one **File Identity** with another in the same parent directory; it is not a **Move**.
 - An **Action Target** is captured when **Rename** (and future confirmed file actions) open; submit operates on that target, not on whatever the live selection has become.
 - An **Option** may opt into one **Footer control**; **Activate** advances that Option's session value.
+- Every asynchronous user action (open in editor, **New file**, **Rename**, copy, serve) ends with a
+  **Success Notice** or an **Error Notice**. Changing an **Option** such as the theme shows an
+  **Info Notice**.
+- All **Notices** share one display time; only the update-available **Info Notice** stays longer.
+- Errors inside an open prompt stay in the prompt's status line, not in a **Notice**: a **Notice**
+  closes floating overlays.
 
 ## Example dialogue
 
@@ -108,6 +130,9 @@ _Avoid_: Click handler, toggle (too narrow — Activate also covers cycle)
 
 > **Dev:** "If the user moves the Sidebar while the Rename prompt is open, which file gets renamed?"
 > **Domain expert:** "The **Action Target** captured when the prompt opened — not the live selection."
+
+> **Dev:** "The copy finished. Do we show a confirmation?"
+> **Domain expert:** "We show a **Success Notice**. 'Confirmation' means the dialog that asks before a destructive action."
 
 > **Dev:** "Is the wrap `W` in the footer a keymap hint?"
 > **Domain expert:** "No. It is a **Footer control** for the wrap **Option**; clicking it **Activate**s a toggle. Keymap hints are a separate footer row for essential keys."
@@ -121,3 +146,6 @@ _Avoid_: Click handler, toggle (too narrow — Activate also covers cycle)
 - “New note” was used for creating a markdown file there; resolved: the action is **New file**.
 - “Rename” was used loosely for path changes; resolved: **Rename** is basename-only; changing parent path is **Move** (out of scope).
 - “Current selection” was conflated with the file an open prompt will act on; resolved: that frozen file is the **Action Target**.
+- “Footer notice”, “toast” and “status message” were used for the footer's self-clearing messages; resolved: each is a
+  **Notice** of one kind (**Success**, **Error** or **Info**). “Confirmation” stays reserved for the planned confirmation
+  dialog (`docs/file-deletion-plan.md`).

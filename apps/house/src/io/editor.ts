@@ -11,19 +11,34 @@
  * `vi` found on `PATH` → `null`. The fallback names are fixed here, never
  * built from input, and are all terminal editors (GUI editors don't work
  * with the suspend-and-resume hand-off, see #126). When a fallback is used
- * the caller names it in the footer along with how to choose another; when
- * nothing is found the caller shows a footer notice instead. `E` and `N`
- * both go through `resolveEditor`, so they always agree. See ADR 0002
- * (amended by HOU-329).
+ * the caller names it in a Success Notice along with how to choose another;
+ * when nothing is found, or a set variable holds no command, the caller
+ * shows an Error Notice instead. `E` and `N` both go through
+ * `resolveEditor`, so they always agree. See ADR 0002 (amended by HOU-329).
+ *
+ * House hands the terminal to the editor, so it can't capture the editor's
+ * own error output. Editor Error Notices name the program and where it came
+ * from (`$VISUAL`, `$EDITOR`, or the fallback list) instead.
  */
+
+/** The environment variables House reads an editor from, in order. */
+export type EditorVariable = "VISUAL" | "EDITOR"
 
 export interface ResolvedEditor {
 	readonly cmd: string
 	readonly args: readonly string[]
-	/** `env` when it came from `$VISUAL` / `$EDITOR`, `fallback` when House
-	 *  picked it from {@link FALLBACK_EDITORS}. */
-	readonly source: "env" | "fallback"
+	/** The variable the command came from, or `fallback` when House picked it
+	 *  from {@link FALLBACK_EDITORS}. */
+	readonly source: EditorVariable | "fallback"
 }
+
+/** Outcome of {@link resolveEditor}. */
+export type EditorResolution =
+	| { readonly ok: true; readonly editor: ResolvedEditor }
+	/** The variable is set but holds no command (e.g. `EDITOR='""'`). */
+	| { readonly ok: false; readonly reason: "no-command"; readonly variable: EditorVariable }
+	/** Neither variable is set and no fallback editor is installed. */
+	| { readonly ok: false; readonly reason: "none-found" }
 
 /**
  * Terminal editors tried, in order, when `$VISUAL` and `$EDITOR` are unset.
@@ -115,8 +130,7 @@ export const splitEditorString = (input: string): string[] => {
 /**
  * Pick the user's editor. `$VISUAL` or `$EDITOR` wins when either is set
  * to a non-empty, non-whitespace value. Otherwise the first of
- * {@link FALLBACK_EDITORS} that `findExecutable` finds is used. Returns
- * `null` when nothing is available.
+ * {@link FALLBACK_EDITORS} that `findExecutable` finds is used.
  *
  * `env` and `findExecutable` are parameterised so tests depend on neither
  * `process.env` nor what the machine has installed.
@@ -124,26 +138,62 @@ export const splitEditorString = (input: string): string[] => {
 export const resolveEditor = (
 	env: Readonly<Record<string, string | undefined>>,
 	findExecutable: FindExecutable = findOnPath,
-): ResolvedEditor | null => {
-	const raw = pickEnv(env["VISUAL"]) ?? pickEnv(env["EDITOR"])
-	if (raw != null) {
+): EditorResolution => {
+	for (const variable of ["VISUAL", "EDITOR"] as const) {
+		const raw = pickEnv(env[variable])
+		if (raw == null) continue
 		// A set variable is the user's choice, even when it doesn't parse to a
 		// command (e.g. `VISUAL='""'`); don't silently swap in a fallback.
 		const [cmd, ...args] = splitEditorString(raw)
-		return cmd ? { cmd, args, source: "env" } : null
+		return cmd
+			? { ok: true, editor: { cmd, args, source: variable } }
+			: { ok: false, reason: "no-command", variable }
 	}
 	for (const name of FALLBACK_EDITORS) {
-		if (findExecutable(name) != null) return { cmd: name, args: [], source: "fallback" }
+		if (findExecutable(name) != null) {
+			return { ok: true, editor: { cmd: name, args: [], source: "fallback" } }
+		}
 	}
-	return null
+	return { ok: false, reason: "none-found" }
 }
 
-/** Footer notice shown when no editor could be resolved. */
-export const NO_EDITOR_NOTICE = "no editor found · set $EDITOR or install vim or nano"
+/** Error Notice text for an editor that could not be resolved. */
+export const unresolvedEditorNotice = (
+	resolution: Extract<EditorResolution, { ok: false }>,
+): string =>
+	resolution.reason === "no-command"
+		? `$${resolution.variable} has no command in it`
+		: "no editor found · set $EDITOR or install vim or nano"
 
-/** Footer notice shown after House used a fallback editor. */
-export const fallbackEditorNotice = (editor: ResolvedEditor): string =>
-	`opened in ${editor.cmd} · set $EDITOR to choose your editor`
+/** The editor's program name and where it came from, e.g. `vim (from $EDITOR)`. */
+const describeEditor = (editor: ResolvedEditor): string =>
+	editor.source === "fallback"
+		? `${editor.cmd} (fallback)`
+		: `${editor.cmd} (from $${editor.source})`
+
+/** Success Notice text once the editor closes normally. A fallback editor's
+ *  notice also says how to choose another. */
+export const editorClosedNotice = (editor: ResolvedEditor): string =>
+	editor.source === "fallback"
+		? `opened in ${editor.cmd} · set $EDITOR to choose your editor`
+		: `opened in ${editor.cmd}`
+
+/** Error Notice text for an editor session that failed. */
+export const editorFailedNotice = (
+	editor: ResolvedEditor,
+	result: Extract<EditorRunResult, { ok: false }>,
+): string => {
+	switch (result.reason) {
+		case "not-found":
+			return editor.source === "fallback"
+				? `${describeEditor(editor)} not found`
+				: `$${editor.source} "${editor.cmd}" not found`
+		case "spawn-failed":
+			return `${describeEditor(editor)} could not start: ${result.detail}`
+		case "non-zero":
+			return `${describeEditor(editor)} exited ${result.detail}`
+	}
+}
 
 const pickEnv = (value: string | undefined): string | null => {
 	if (value == null) return null
@@ -157,8 +207,12 @@ export type EditorRunResult =
 	| { readonly ok: true; readonly exitCode: number }
 	| {
 			readonly ok: false
-			readonly reason: "spawn-failed" | "non-zero"
-			readonly detail?: string
+			/** `not-found`: no such program. `spawn-failed`: it exists but
+			 *  couldn't start (e.g. not executable). `non-zero`: it ran and
+			 *  exited with a failure code. */
+			readonly reason: "not-found" | "spawn-failed" | "non-zero"
+			/** The exit code, or the error code / message for a failed start. */
+			readonly detail: string
 	  }
 
 export interface OpenInEditorOptions {
@@ -205,6 +259,10 @@ export const openInEditor = async (options: OpenInEditorOptions): Promise<Editor
 		if (exitCode === 0) return { ok: true, exitCode }
 		return { ok: false, reason: "non-zero", detail: String(exitCode) }
 	} catch (err) {
-		return { ok: false, reason: "spawn-failed", detail: String(err) }
+		const code = (err as { code?: unknown } | null)?.code
+		if (code === "ENOENT") return { ok: false, reason: "not-found", detail: "ENOENT" }
+		const detail =
+			typeof code === "string" ? code : err instanceof Error ? err.message : String(err)
+		return { ok: false, reason: "spawn-failed", detail }
 	}
 }

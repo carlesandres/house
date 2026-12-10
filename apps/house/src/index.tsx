@@ -211,8 +211,8 @@ export const resolveInitialQuery = ({
 
 let updateExitHookRegistered = false
 
-/** `--serve` counterpart of the TUI's update notice. There is no footer to
- *  toast into and the terminal isn't in alternate-screen mode, so print the
+/** `--serve` counterpart of the TUI's update Info Notice. There is no footer
+ *  to show it in and the terminal isn't in alternate-screen mode, so print the
  *  quit-time block to stderr as soon as the probe resolves; it stays in
  *  scrollback and stdout stays reserved for the URL lines. Fire and forget:
  *  shutdown calls `process.exit` without waiting on the probe. The
@@ -371,7 +371,7 @@ interface TuiBootOptions {
 	readonly startupFocus: StartupFocus
 	readonly order: FileNavigatorOrder
 	/** Run the npm-registry probe and surface the "update available" notice.
-	 *  False suppresses both the toast and the quit-time print. */
+	 *  False suppresses both the Info Notice and the quit-time print. */
 	readonly updateCheck: boolean
 }
 
@@ -399,7 +399,7 @@ async function runTui({
 	if (updateCheck) {
 		// Fire the npm-registry probe in the background. Result lands in a
 		// module singleton; the React tree picks it up via `useUpdateNotice`
-		// for the footer toast, and the 'exit' hook below reads it
+		// for the footer Info Notice, and the 'exit' hook below reads it
 		// synchronously for the scrollback print. Failures are silent — this
 		// whole feature is opportunistic.
 		startUpdateProbe(pkg.name, pkg.version)

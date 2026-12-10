@@ -1,7 +1,7 @@
 /**
  * Footer — single-row chrome under the two-pane area.
  *
- * Renders either a notice line (when one is active) or a compact hint row
+ * Renders either a Notice (when one is active) or a compact hint row
  * derived from the small set of keymap bindings that opt into footer hints.
  * Most actions stay discoverable through the command palette; the footer is
  * reserved for essential chrome. Overflow is handled by truncating from the
@@ -29,6 +29,7 @@ import {
 	statusIndicatorWidth,
 	type StatusIndicatorProps,
 } from "./StatusIndicator.tsx"
+import type { Notice } from "./notice.ts"
 import { colors } from "./theme/colors.ts"
 
 /** Rows the Footer occupies. Importers use it for layout math so a future
@@ -39,10 +40,13 @@ export interface FooterProps<C> {
 	readonly bindings: readonly KeyBinding<C>[]
 	readonly ctx: C
 	readonly width: number
-	readonly notice?: string | null
+	/** The active Notice. An Error Notice renders in the `error` colour, the
+	 *  other kinds in `primary`. */
+	readonly notice?: Pick<Notice, "kind" | "text"> | null
 	/** Persistent status line (e.g. "indexing… 42"). Distinct from `notice`:
-	 *  no TTL, cleared by the caller when the underlying activity finishes.
-	 *  Loses to `notice` when both are set so transient toasts still surface. */
+	 *  it never clears itself; the caller clears it when the underlying
+	 *  activity finishes. Loses to `notice` when both are set so Notices still
+	 *  surface. */
 	readonly discoveryStatus?: string | null
 	/** The status reports a failure: discovery has stopped, so it shows no spinner. */
 	readonly discoveryFailed?: boolean
@@ -194,11 +198,13 @@ export const Footer = <C,>({
 				Math.max(0, statusBudget - statusPrefixBudget - statusContent.length),
 			)
 		: ""
-	const noticeContent = notice
-		? notice.length > contentBudget
-			? notice.slice(0, contentBudget)
-			: notice
-		: null
+	const noticeText = notice?.text ?? ""
+	const noticeContent =
+		noticeText.length > 0
+			? noticeText.length > contentBudget
+				? noticeText.slice(0, contentBudget)
+				: noticeText
+			: null
 	const renderIndicators = () =>
 		renderedIndicators.flatMap(({ id, ...props }, index) => {
 			const chip = <StatusIndicator key={id} {...props} />
@@ -246,14 +252,18 @@ export const Footer = <C,>({
 			]
 		})
 
-	// Priority: notice > (status + hints). Discovery status uses the secondary
+	// Priority: Notice > (status + hints). Discovery status uses the secondary
 	// token (active metadata), or the error token once discovery has failed.
 	if (noticeContent !== null) {
 		return (
 			<box style={rowStyle}>
 				{renderIndicators()}
 				{renderIndicatorContentGap()}
-				<text content={noticeContent} wrapMode="none" style={{ fg: colors.primary }} />
+				<text
+					content={noticeContent}
+					wrapMode="none"
+					style={{ fg: notice?.kind === "error" ? colors.error : colors.primary }}
+				/>
 			</box>
 		)
 	}
