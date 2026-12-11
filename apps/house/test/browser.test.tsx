@@ -1920,9 +1920,6 @@ describe("Browser — reader [ / ] navigates files", () => {
 	})
 })
 
-/** Runs `body` with no launcher on PATH, so openInBrowser's spawn fails quietly
- *  instead of opening a browser. `body` must resolve only once the preview
- *  command has visibly run; PATH is restored then, so a late dispatch can't spawn. */
 const withoutBrowserLauncher = async <T,>(body: () => Promise<T>): Promise<T> => {
 	const savedPath = process.env.PATH
 	process.env.PATH = mkdtempSync(join(tmpdir(), "house-no-launcher-"))
@@ -1934,7 +1931,6 @@ const withoutBrowserLauncher = async <T,>(body: () => Promise<T>): Promise<T> =>
 	}
 }
 
-/** Presses shift+o with no launcher on PATH and waits for `settled`. */
 const pressServeWithoutLauncher = <T,>(settled: () => Promise<T>): Promise<T> =>
 	withoutBrowserLauncher(async () => {
 		await act(async () => {
@@ -1943,8 +1939,6 @@ const pressServeWithoutLauncher = <T,>(settled: () => Promise<T>): Promise<T> =>
 		return settled()
 	})
 
-/** A preview server loader that counts loads and records each start. Pass
- *  `gate` to hold the load until it resolves. */
 const fakePreviewLoader = (url: string, gate?: Promise<void>) => {
 	const preview = { loads: 0, started: [] as string[], serving: null as string | null }
 	const load = async () => {
@@ -2014,7 +2008,6 @@ describe("Browser — open in browser (shift+o)", () => {
 			)
 		})
 		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
-		// Nothing asks for the server until a preview is opened.
 		expect(preview.loads).toBe(0)
 		const frame = await pressServeWithoutLauncher(() =>
 			waitForFrameContaining("serving at http://localhost:1"),
@@ -2047,8 +2040,6 @@ describe("Browser — open in browser (shift+o)", () => {
 			setup!.mockInput.pressKey("j")
 		})
 		await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
-		// The second press shows nothing while the server loads, so wait for its
-		// outcome: one server, serving b.md.
 		await pressServeWithoutLauncher(async () => {
 			gate.resolve()
 			await waitForCondition(() => preview.serving === join(root, "b.md"), "b.md being served")
@@ -2079,7 +2070,6 @@ describe("Browser — open in browser (shift+o)", () => {
 		await destroyTestRenderer(setup)
 		setup = null
 		gate.resolve()
-		// The start would run in the microtasks right after the load settles.
 		await yieldMacrotask()
 		expect(preview.started).toEqual([])
 	})
@@ -6420,8 +6410,6 @@ describe("Browser — rename prompt", () => {
 			typeName("renamed")
 			setup!.mockInput.pressEnter()
 		})
-		// The pending preview moves to the new name once Browser has handled the
-		// rename's result, which is also when it selects the renamed file.
 		const renamedFrame = await waitForFrame((frame) => readerTitleContains(frame, "renamed.md"))
 		expect(readerTitleContains(renamedFrame, "renamed.md")).toBe(true)
 		await withoutBrowserLauncher(async () => {
@@ -6479,7 +6467,6 @@ describe("Browser — rename prompt", () => {
 		await act(async () => {
 			rename.resolve()
 		})
-		// Browser reports the rename only after it has handled its result.
 		const frame = await waitForFrameContaining("renamed to renamed.md")
 		expect(frame).toContain("renamed to renamed.md")
 		await withoutBrowserLauncher(async () => {

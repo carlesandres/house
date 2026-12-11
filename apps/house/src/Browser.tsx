@@ -75,7 +75,6 @@ import { Sidebar } from "./Sidebar.tsx"
 import { StatusPopoverPanel } from "./StatusPopover.tsx"
 import { buildReaderEmptyStateTips, pickTipByRotation } from "./tips.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
-// Types only: the server loads on the first `O` (`test/preview-server-lazy.test.ts`).
 import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
@@ -157,7 +156,6 @@ export interface BrowserProps {
 	readonly newFileMembershipTimeoutMs?: number
 	/** Test seam: seed the HTML preview server handle (skips startServer / `O`). */
 	readonly initialPreviewServer?: ServerHandle | null
-	/** Test seam: replaces the on-demand load of the HTML preview server. */
 	readonly loadPreviewServer?: () => Promise<typeof startServer>
 }
 
@@ -539,8 +537,6 @@ export const Browser = ({
 	const pushFooterNotice = (text: string, ttlMs = 2000): void =>
 		setFooterNoticeState({ text, ttlMs })
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
-	// Path the preview server will start on while it is still loading; null
-	// when no start is in flight. The server module loads on the first `O`.
 	const pendingPreviewPathRef = useRef<string | null>(null)
 	// #145 selection preservation across an `all` re-walk. When the user
 	// toggles, we snapshot the currently selected path; once the new file set
@@ -1058,8 +1054,6 @@ export const Browser = ({
 				newBasename: resolved.basename,
 			})
 			if (!mountedRef.current) return
-			// The preview follows the file even when the prompt was dismissed
-			// while the rename was still running.
 			if (renamed.ok && !renamed.noop) {
 				retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
 				if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
@@ -1227,11 +1221,9 @@ export const Browser = ({
 			if (!file) return
 			const handle = serverRef.current
 			if (!handle) {
-				// The server module is still loading from an earlier press:
-				// serve the latest selection once it arrives.
-				const starting = pendingPreviewPathRef.current !== null
+				const serverAlreadyLoading = pendingPreviewPathRef.current !== null
 				pendingPreviewPathRef.current = file.absolutePath
-				if (starting) return
+				if (serverAlreadyLoading) return
 				void loadPreviewServer()
 					.then((startServer) => {
 						const path = pendingPreviewPathRef.current

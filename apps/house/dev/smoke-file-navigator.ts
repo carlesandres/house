@@ -98,14 +98,13 @@ try {
 	const startupDirectory = await mkdtemp(resolve(tmpdir(), "house-startup-smoke-"))
 	try {
 		const startupRoot = resolve(startupDirectory, "root")
-		// A no-op browser launcher, so opening the preview below doesn't start a real browser.
 		const launcherDirectory = resolve(startupDirectory, "bin")
 		await mkdir(startupRoot)
 		await mkdir(launcherDirectory)
 		await writeFile(resolve(startupRoot, "startup-smoke.md"), "# Startup smoke\n")
-		const launcher = resolve(launcherDirectory, process.platform === "darwin" ? "open" : "xdg-open")
-		await writeFile(launcher, "#!/bin/sh\nexit 0\n")
-		await chmod(launcher, 0o755)
+		const noopBrowserLauncher = resolve(launcherDirectory, process.platform === "darwin" ? "open" : "xdg-open")
+		await writeFile(noopBrowserLauncher, "#!/bin/sh\nexit 0\n")
+		await chmod(noopBrowserLauncher, 0o755)
 		// The binary writes nothing to the PTY until it has loaded the TUI code, passed the
 		// markdown highlighter check and created the renderer (`runTui` in src/index.tsx). By default
 		// launchTerminal first waits for any output with its own 5 s limit, which a slow runner
@@ -125,9 +124,6 @@ try {
 			// Last-resort limit for a binary that hangs without drawing or exiting.
 			await session.waitForText(/Startup smoke/, { timeout: 15_000 })
 
-			// `O` loads the preview server through a dynamic import. Only this run
-			// takes that path inside the compiled binary; the internal smoke never
-			// opens a preview.
 			step = "TUI did not serve the preview"
 			await session.press(["shift", "o"])
 			const screen = await session.waitForText(/serving at http:\/\/localhost:\d+|serve failed/, {
@@ -135,8 +131,8 @@ try {
 			})
 			const url = screen.match(/http:\/\/localhost:\d+/)?.[0]
 			if (url === undefined) throw new Error("the footer reported a failure")
-			// The server binds 127.0.0.1 only, and `localhost` may resolve to ::1 first.
-			const response = await fetch(url.replace("localhost", "127.0.0.1"), {
+			const urlForIpv4OnlyServer = url.replace("localhost", "127.0.0.1")
+			const response = await fetch(urlForIpv4OnlyServer, {
 				signal: AbortSignal.timeout(15_000),
 			})
 			const html = await response.text()
