@@ -298,6 +298,18 @@ describe("File Navigator projections", () => {
 			"plans/006-file-navigator-core.md",
 		])
 	})
+
+	test("ranks a whole-word match above a match inside a longer word", () => {
+		const files = [
+			"docs/designs.md",
+			"design/overview.md",
+			"plans/006-core.md",
+			"docs/footer-plan.md",
+		].map((path) => record(path, 1))
+		const search = (query: string) => projectFiles(files, query).map((file) => file.relativePath)
+		expect(search("design")).toEqual(["design/overview.md", "docs/designs.md"])
+		expect(search("plan")).toEqual(["docs/footer-plan.md", "plans/006-core.md"])
+	})
 })
 
 class FakeWatcher implements InternalWatcher {
