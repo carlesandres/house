@@ -116,7 +116,6 @@ const documentOptions: sanitizeHtml.IOptions = {
 		"thead",
 		"tr",
 		"ul",
-		// Media for relative recordings (a README demo); inert, no events.
 		"video",
 		"source",
 	],

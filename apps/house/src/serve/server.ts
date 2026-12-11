@@ -6,18 +6,10 @@
  * new file retargets the existing server (live-reload fires) instead of
  * spawning a second one.
  *
- * URLs: every route that touches the user's files sits under a random
- * per-session token, so a page in another tab that guesses the port still
- * can't read anything. The document lives at `/<token>/<path from root>`
- * (`/<token>/` redirects there), so a relative image such as
- * `../assets/logo.png` resolves to `/<token>/assets/logo.png` and is served
- * by `resolvePreviewAsset`, which confines it to the root.
- *
  * Live reload: an SSE endpoint at `/__house/<token>/reload` holds
  * connections open and pushes a `reload` event whenever the watched file
- * changes. Each event, and the first one on connect, carries the current
- * document's URL path so a tab follows `setTarget`. A new watcher is created
- * per `setTarget` call; the previous one is closed.
+ * changes. A new watcher is created per `setTarget` call; the previous one is
+ * closed.
  */
 
 import { randomBytes } from "node:crypto"
@@ -32,11 +24,7 @@ import { isInside, resolvePreviewAsset } from "./static.ts"
 export interface ServerHandle {
 	/** URL to open, e.g. http://localhost:51234/<token>/ */
 	readonly url: string
-	/**
-	 * Swap which file is served. Pushes a reload to connected clients.
-	 * `root` replaces the directory relative assets are confined to; omit it
-	 * to keep the current one.
-	 */
+	/** Swap which file is served. Pushes a reload to connected clients. */
 	setTarget(path: string, root?: string): void
 	/** Path currently being served. */
 	currentTarget(): string
@@ -45,11 +33,6 @@ export interface ServerHandle {
 
 export interface StartOptions {
 	readonly path: string
-	/**
-	 * Directory relative assets (images and video) are served from: the
-	 * root house was launched with. Defaults to the file's directory. A
-	 * target outside it falls back to its own directory.
-	 */
 	readonly root?: string
 	/** 0 = OS-assigned. */
 	readonly port?: number
@@ -94,7 +77,6 @@ export const startServer = ({
 	const clients = new Set<ReloadController>()
 	const renderer = createMarkdownRenderer()
 
-	/** Root and `/`-separated path of the target within it. */
 	const documentLocation = (): { root: string; relativePath: string } => {
 		const absolute = resolve(target)
 		if (isInside(root, absolute)) {
@@ -193,8 +175,6 @@ export const startServer = ({
 						clients.add(controller)
 						// Initial comment keeps some proxies from buffering.
 						controller.enqueue(encoder.encode(": connected\n\n"))
-						// Lets a tab that missed events (hidden, reconnecting)
-						// catch up with `setTarget`.
 						controller.enqueue(sseEvent("target", documentPath()))
 					},
 					cancel() {
@@ -247,12 +227,9 @@ export const startServer = ({
 			const current = documentLocation()
 			if (safeDecode(requestedPath) !== current.relativePath) {
 				const asset = await resolvePreviewAsset(current.root, requestedPath)
-				// Every refusal looks like a missing file, so a probe
-				// learns nothing about what exists.
 				if (asset === null) {
 					return new Response("not found", { status: 404, headers: securityHeaders })
 				}
-				// `Bun.file` streams and answers HEAD and Range requests itself.
 				return new Response(Bun.file(asset.path), {
 					headers: {
 						...securityHeaders,

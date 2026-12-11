@@ -114,12 +114,7 @@ describe("resolvePreviewAsset", () => {
 	})
 })
 
-/**
- * Sends a request line as-is, so `..` and `%2e%2e` reach the server
- * unnormalized. Resolves on the status line and closes the socket itself
- * rather than waiting for the server to close the connection.
- */
-const rawStatus = (port: string, path: string, host = `127.0.0.1:${port}`): Promise<number> =>
+const unnormalizedRequestStatus = (port: string, path: string, host = `127.0.0.1:${port}`): Promise<number> =>
 	new Promise((resolve, reject) => {
 		const socket = connect(Number(port), "127.0.0.1")
 		let response = ""
@@ -202,19 +197,16 @@ describe("preview server assets", () => {
 		}
 	})
 
-	// The resolver tests above cover each refusal; these prove the paths the
-	// URL parser would normalize reach the server as sent. Paths are thunks
-	// because `outside` is only known once beforeAll runs.
-	const refused: [string, () => string][] = [
+	const pathsTheUrlParserWouldNormalize: [string, () => string][] = [
 		["a parent segment", () => "../outside/secret.png"],
 		["an encoded parent segment", () => "%2e%2e/outside/secret.png"],
 		["an encoded parent with encoded slash", () => "%2e%2e%2foutside%2fsecret.png"],
 		["an absolute path", () => encodeURIComponent(join(outside, "secret.png"))],
 		["a doubled-slash absolute path", () => `/${join(outside, "secret.png").slice(1)}`],
 	]
-	for (const [name, path] of refused) {
+	for (const [name, path] of pathsTheUrlParserWouldNormalize) {
 		test(`404s ${name}`, async () => {
-			expect(await rawStatus(port, `${prefix}${path()}`)).toBe(404)
+			expect(await unnormalizedRequestStatus(port, `${prefix}${path()}`)).toBe(404)
 		})
 	}
 
@@ -226,10 +218,10 @@ describe("preview server assets", () => {
 	})
 
 	test("404s files outside the token prefix", async () => {
-		expect(await rawStatus(port, "/tape/house.gif")).toBe(404)
-		expect(await rawStatus(port, `/${"0".repeat(32)}/tape/house.gif`)).toBe(404)
-		expect(await rawStatus(port, "/")).toBe(404)
-		expect(await rawStatus(port, `/__house/${"0".repeat(32)}/reload`)).toBe(404)
+		expect(await unnormalizedRequestStatus(port, "/tape/house.gif")).toBe(404)
+		expect(await unnormalizedRequestStatus(port, `/${"0".repeat(32)}/tape/house.gif`)).toBe(404)
+		expect(await unnormalizedRequestStatus(port, "/")).toBe(404)
+		expect(await unnormalizedRequestStatus(port, `/__house/${"0".repeat(32)}/reload`)).toBe(404)
 	})
 
 	test("rejects a Host other than this server's loopback names on every route", async () => {
@@ -241,11 +233,11 @@ describe("preview server assets", () => {
 				`127.0.0.1:${Number(port) + 1}`,
 				"localhost",
 			]) {
-				expect(await rawStatus(port, route, host)).toBe(403)
+				expect(await unnormalizedRequestStatus(port, route, host)).toBe(403)
 			}
 		}
-		expect(await rawStatus(port, `${prefix}tape/house.gif`, `localhost:${port}`)).toBe(200)
-		expect(await rawStatus(port, `${prefix}tape/house.gif`, `127.0.0.1:${port}`)).toBe(200)
+		expect(await unnormalizedRequestStatus(port, `${prefix}tape/house.gif`, `localhost:${port}`)).toBe(200)
+		expect(await unnormalizedRequestStatus(port, `${prefix}tape/house.gif`, `127.0.0.1:${port}`)).toBe(200)
 	})
 
 	test("live reload announces the document path and follows setTarget", async () => {
@@ -275,13 +267,11 @@ describe("preview server assets", () => {
 })
 
 describe("preview server root", () => {
-	test("defaults to the document's directory", async () => {
+	test("defaults to the document's directory, so ../ assets are out of reach", async () => {
 		const handle = startServer({ path: join(root, "docs", "guide.md") })
 		try {
 			const page = await fetch(handle.url)
 			expect(page.url).toBe(`${handle.url}guide.md`)
-			// `../assets/logo.png` climbs out of the default root, so the
-			// browser clamps it outside the token prefix.
 			expect((await fetch(new URL("../assets/logo.png", page.url))).status).toBe(404)
 		} finally {
 			await handle.stop()

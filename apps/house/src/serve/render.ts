@@ -64,7 +64,6 @@ export interface RenderHtmlOptions {
 	readonly clientAssetPath?: string
 	readonly mermaidAssetPath?: string
 	readonly origin?: string
-	/** Live-reload SSE path; the client stays static without it. */
 	readonly reloadPath?: string
 	readonly renderer?: ReturnType<typeof createMarkdownRenderer>
 }

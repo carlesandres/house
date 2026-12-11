@@ -62,8 +62,6 @@ const markdownPath = join(directory, "preview.md")
 const plainPath = join(directory, "plain.md")
 await writeFile(markdownPath, fixture)
 await writeFile(plainPath, "# Plain preview\n")
-// Relative images: one beside the document, one reached with `../` from a
-// subfolder. Both resolve against the root the server was started with.
 const imagePath = join(directory, "image.md")
 const nestedPath = join(directory, "docs", "nested.md")
 await mkdir(join(directory, "tape"))
@@ -206,7 +204,6 @@ try {
 			await image.decode().catch(() => undefined)
 			return image.complete && image.naturalWidth > 0
 		})
-	// The open tab follows setTarget over live reload, without a reload.
 	server.setTarget(imagePath)
 	await page.waitForURL((url) => url.pathname.endsWith("/image.md"))
 	assert(await imageLoaded("demo"), "relative GIF did not load in the preview")

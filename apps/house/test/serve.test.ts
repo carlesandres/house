@@ -285,8 +285,6 @@ describe("startServer", () => {
 		const reader = res.body!.getReader()
 		const decoder = new TextDecoder()
 
-		// Drain the initial `: connected` comment and `target` event so the
-		// next read blocks until the reload event (or the connection closes).
 		let opening = ""
 		while (!opening.includes("event: target")) {
 			const chunk = await reader.read()
