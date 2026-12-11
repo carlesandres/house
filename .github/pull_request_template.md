@@ -22,6 +22,7 @@ Thanks for the contribution. A few quick checks before you submit:
 - [ ] If TUI behavior changed: ran the binary against a real directory and looked at it
 - [ ] If keymap changed: every new binding has at least one test
 - [ ] If users or maintainers will notice: added a `.changeset/*.md` note (`bun run changeset`)
+- [ ] The PR description makes sense to someone without context: plain words, the why before the how, and technical terms or code names explained the first time they appear
 
 ## Notes for the reviewer
 

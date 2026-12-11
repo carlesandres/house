@@ -90,7 +90,7 @@ When the Sidebar has a selected file, `autoHideSidebar` is enabled, and the user
 5. Let the existing debounced Reader load and stale-read protection render the selected file.
 
 The transition is immediate and does not wait for file loading. A slow load or read error does not
-reveal the Sidebar or add a new notice. Invoking Open file again on the same selection repeats the
+reveal the Sidebar or add a new Notice. Invoking Open file again on the same selection repeats the
 same idempotent state transition.
 
 With `autoHideSidebar=false`, confirmed Open file retains the current behavior: preserve `shown` and
@@ -360,7 +360,7 @@ smallest production change that turns it green, and refactors only while focused
 - Hiding on raw selection changes, Reader `[`/`]`, discovery events, or identity restoration.
 - Runtime mutation, footer exposure, or in-app persistence of `autoHideSidebar`.
 - Additional auto-hide modes or a speculative enum without a second supported behavior.
-- New keys, command-palette entries, footer controls, notices, animations, or theme tokens.
+- New keys, command-palette entries, footer controls, Notices, animations, or theme tokens.
 - Mouse selection or activation for File Navigator rows.
 - Changes to File Navigator projection, selection identity, scanning, watching, or Reader debounce.
 - Scoped keymap composition or any other deferred pattern from `DESIGN.md` §12.

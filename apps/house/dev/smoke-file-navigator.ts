@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, resolve } from "node:path"
 import { launchTerminal } from "tuistory"
@@ -95,29 +95,70 @@ try {
 	}
 
 	// The internal smoke below skips the TUI boot path, so start the real reader too.
-	const startupRoot = await mkdtemp(resolve(tmpdir(), "house-startup-smoke-"))
+	const startupDirectory = await mkdtemp(resolve(tmpdir(), "house-startup-smoke-"))
 	try {
+		const startupRoot = resolve(startupDirectory, "root")
+		const launcherDirectory = resolve(startupDirectory, "bin")
+		await mkdir(startupRoot)
+		await mkdir(launcherDirectory)
 		await writeFile(resolve(startupRoot, "startup-smoke.md"), "# Startup smoke\n")
+		const noopBrowserLauncher = resolve(launcherDirectory, process.platform === "darwin" ? "open" : "xdg-open")
+		await writeFile(noopBrowserLauncher, "#!/bin/sh\nexit 0\n")
+		await chmod(noopBrowserLauncher, 0o755)
+		// The binary writes nothing to the PTY until it has loaded the TUI code, passed the
+		// markdown highlighter check and created the renderer (`runTui` in src/index.tsx). By default
+		// launchTerminal first waits for any output with its own 5 s limit, which a slow runner
+		// can miss, so skip that and wait only for the reader to draw the file name.
+		// waitForText returns early with the exit code if the process exits first.
 		const session = await launchTerminal({
 			command: binary,
 			args: ["--no-update-check", "--root", startupRoot],
 			cwd: startupRoot,
-			cols: 80,
+			cols: 120,
 			rows: 24,
-			env: artifactEnv,
+			env: { ...artifactEnv, PATH: [launcherDirectory, sanitizedPath].join(delimiter) },
+			waitForData: false,
 		})
+		let step = 'TUI did not draw "Startup smoke"'
 		try {
+			// Last-resort limit for a binary that hangs without drawing or exiting.
 			await session.waitForText(/Startup smoke/, { timeout: 15_000 })
+
+			step = "TUI did not serve the preview"
+			await session.press(["shift", "o"])
+			const screen = await session.waitForText(
+				/serving at http:\/\/localhost:\d+\/[0-9a-f]+\/|serve failed/,
+				{ timeout: 15_000 },
+			)
+			const url = screen.match(/http:\/\/localhost:\d+\/[0-9a-f]+\//)?.[0]
+			if (url === undefined) throw new Error("the footer reported a failure")
+			const urlForIpv4OnlyServer = url.replace("localhost", "127.0.0.1")
+			const response = await fetch(urlForIpv4OnlyServer, {
+				signal: AbortSignal.timeout(15_000),
+			})
+			const html = await response.text()
+			if (response.status !== 200 || !html.includes("Startup smoke")) {
+				throw new Error(`${url} returned ${response.status} without the file's heading`)
+			}
+			console.log(`file-navigator smoke: ${mode} TUI served the preview`)
 		} catch (error) {
 			const screen = await session.text({ immediate: true, trimEnd: true }).catch(() => "")
-			throw new Error(`file-navigator smoke: ${mode} TUI did not start\n${screen}`, {
-				cause: error,
-			})
+			const exit = session.exitInfo
+			const state = exit
+				? `exited with code ${exit.exitCode}${exit.signal ? ` (signal ${exit.signal})` : ""}`
+				: "still running"
+			// The PTY carries stdout and stderr together, so this includes any error the binary printed.
+			const output = session.readAll().trim().slice(-4000)
+			throw new Error(
+				`file-navigator smoke: ${mode} ${step} (process ${state})\n` +
+					`screen:\n${screen}\noutput (stdout and stderr):\n${output || "<none>"}`,
+				{ cause: error },
+			)
 		} finally {
 			session.close()
 		}
 	} finally {
-		await rm(startupRoot, { recursive: true, force: true })
+		await rm(startupDirectory, { recursive: true, force: true })
 	}
 
 	const smoke = Bun.spawnSync({

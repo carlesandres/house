@@ -4,7 +4,7 @@
  */
 
 import GithubSlugger, { slug as githubSlug } from "github-slugger"
-import { Lexer, Parser, Renderer, TextRenderer, walkTokens, type Token, type Tokens } from "marked"
+import { Lexer, Parser, Renderer, walkTokens, type Token, type Tokens } from "marked"
 import sanitizeHtml from "sanitize-html"
 import { createMarkdownHighlighter, highlightAdmission, normalizeLanguage } from "./highlight.ts"
 
@@ -116,6 +116,8 @@ const documentOptions: sanitizeHtml.IOptions = {
 		"thead",
 		"tr",
 		"ul",
+		"video",
+		"source",
 	],
 	allowedAttributes: {
 		a: ["href", "title"],
@@ -125,9 +127,18 @@ const documentOptions: sanitizeHtml.IOptions = {
 		ol: ["start"],
 		td: ["align", "colspan", "rowspan"],
 		th: ["align", "colspan", "rowspan"],
+		video: ["src", "poster", "controls", "muted", "loop", "playsinline", "width", "height"],
+		source: ["src", "type"],
 	},
 	allowedSchemes: ["http", "https", "mailto"],
-	allowedSchemesByTag: { img: ["http", "https"] },
+	allowedSchemesByTag: {
+		img: ["http", "https"],
+		// Relative URLs only: the preview's CSP allows media from itself alone.
+		video: [],
+		source: [],
+	},
+	allowedSchemesAppliedToAttributes: ["href", "src", "cite", "poster"],
+	selfClosing: [...sanitizeHtml.defaults.selfClosing, "source"],
 	allowProtocolRelative: false,
 	transformTags: {
 		input: (_tagName, attribs) => ({
@@ -142,8 +153,10 @@ const documentOptions: sanitizeHtml.IOptions = {
 	nonTextTags: ["script", "style", "textarea", "option", "noscript", "svg", "math"],
 }
 
-const visibleHeadingText = (tokens: Token[]): string =>
-	decodeText(new Parser().parseInline(tokens, new TextRenderer())).replace(/\s+/g, " ").trim()
+const visibleHeadingText = (tokens: Token[]): string => {
+	const parser = new Parser()
+	return decodeText(parser.parseInline(tokens, parser.textRenderer)).replace(/\s+/g, " ").trim()
+}
 
 const slotId = (): string => `HOUSE_RENDER_SLOT_${crypto.randomUUID().replaceAll("-", "")}`
 

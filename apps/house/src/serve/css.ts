@@ -51,6 +51,50 @@ main {
 .preview-contents nav { margin-top: .75rem; }
 .preview-contents ol { margin: .25rem 0; }
 .preview-contents li { overflow-wrap: anywhere; }
+.markdown-html { overflow-wrap: break-word; }
+.preview-sidebar { display: none; }
+.preview-sidebar-title {
+	margin: 0 0 .5rem;
+	font-size: .75rem;
+	font-weight: 600;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+.preview-sidebar ol { list-style: none; margin: 0; padding: 0; }
+.preview-sidebar ol ol { padding-left: .9rem; }
+.preview-sidebar li { margin: 0; overflow-wrap: anywhere; }
+.preview-sidebar a {
+	display: block;
+	padding: .2rem 0 .2rem .75rem;
+	border-left: 2px solid var(--border);
+	color: var(--muted);
+	line-height: 1.4;
+}
+.preview-sidebar a:hover { color: var(--accent); border-left-color: var(--accent); text-decoration: none; }
+@media (min-width: 1100px) {
+	main.has-contents {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) clamp(15rem, 100vw - 860px - 3rem, 24rem);
+		grid-template-areas: "article sidebar";
+		column-gap: 3rem;
+		max-width: calc(860px + 3rem + 24rem);
+	}
+	main.has-contents > .markdown-html { grid-area: article; }
+	main.has-contents > .preview-contents { display: none; }
+	.preview-sidebar {
+		display: block;
+		grid-area: sidebar;
+		align-self: start;
+		position: sticky;
+		top: 1.5rem;
+		max-height: calc(100vh - 3rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		font-size: .875rem;
+	}
+}
+
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 h1, h2, h3, h4, h5, h6 {
 	margin-top: 1.75em;
@@ -108,7 +152,7 @@ table {
 th, td { padding: .4em .8em; border: 1px solid var(--border); }
 th { background: var(--code-bg); font-weight: 600; }
 hr { height: 1px; border: 0; background: var(--border); margin: 1.5em 0; }
-img { max-width: 100%; }
+img, video { max-width: 100%; }
 kbd {
 	display: inline-block;
 	padding: 3px 5px;
@@ -121,5 +165,13 @@ kbd {
 	border: 1px solid var(--border);
 	border-radius: 6px;
 	box-shadow: inset 0 -1px 0 var(--border);
+}
+@media (max-width: 600px) {
+	body { font-size: 15px; }
+	main { padding: 1.25rem 1rem 4rem; }
+	h1 { font-size: 1.75em; }
+	h2 { font-size: 1.375em; }
+	ul, ol { padding-left: 1.5em; }
+	pre { padding: .75em; }
 }
 `.trim()

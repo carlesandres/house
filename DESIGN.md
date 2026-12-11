@@ -67,7 +67,7 @@ There is no performance gate, no coverage gate, and no public release in v1.
 
 ### 5.3 Deferred / future
 
-The deferred list is the set of open feature issues, tracked in the maintainer's Linear House team (which owns priority and status) and mirrored to public GitHub issues where one exists. Imported issues keep their numbers (HOU-n = #n). Confirmed competitive gaps against mdcat / frogmouth / mdr (issue #16) are labelled `competitive-gap` in Linear: #26, #29, #30, #31, #32, #33. Two items still need a design pass before concrete issues: custom per-file actions (HOU-257, #281) and broader mouse polish (HOU-258, #283; the sidebar filter row is #67).
+The deferred list is the set of open feature issues, tracked in the maintainer's Linear House team (which owns priority and status) and mirrored to public GitHub issues where one exists. Imported issues keep their numbers (HOU-n = #n). Confirmed competitive gaps against mdcat / frogmouth / mdr (issue #16) are labelled `competitive-gap` in Linear: #26, #29, #30, #31, #33. Markdown links (#32) render as OSC 8 hyperlinks on terminals that OpenTUI detects as supporting them, and as the link text followed by the URL elsewhere; `apps/house/test/pty/markdown-links.test.ts` checks the raw bytes. Two items still need a design pass before concrete issues: custom per-file actions (HOU-257, #281) and broader mouse polish (HOU-258, #283; the sidebar filter row is #67).
 
 Key reservations for deferred features (search, navigation history, bookmarks, etc.) live in §7.3 — consult that section before binding new keys.
 
@@ -139,7 +139,7 @@ and only focuses the Reader. Selection movement and automatic selection never ch
 
 **Filter discoverability** — the active query stays visible in the sidebar filter row. Filter actions that are not in the footer (`/`, `ctrl+\`) remain available through the command palette rather than adding contextual footer hints.
 
-**Footer vs. reader tips** — these surfaces do different jobs. The footer is operational chrome: catalog-driven **footer controls** for opted-in options (wrap `W`, theme and browse-order abbrevs such as `op` / `re`) plus a compact set of essential keymap hints (`q`, `tab`, `s`, `ctrl+p`). Options declare footer opt-in on the `@house/options` catalog (`footer: { icon, activate?, labels? }`); choice options require a short `labels` entry per choice, and the live session value selects the glyph. House derives indicators from the session. Clicking a footer control Activates it (boolean toggle, or one-direction cycle through `choices`, with a short notice for multi-value options). Theme still also cycles via `t` / `shift+t`. Browse order may change mid-session via the footer; that flip is session-only and does not rewrite the config file. Everything else is discoverable through the command palette. The reader empty state is product guidance: one short natural-language sentence about a capability or workflow, usually naming the relevant key (`/`, `ctrl+\`, `tab`, `ctrl+p`) but not trying to mirror the footer one-for-one. Tips are ordered by relevance and rotate one-at-a-time each time the reader empty state appears; clarity of feature guidance wins over strict derivation.
+**Footer vs. reader tips** — these surfaces do different jobs. The footer is operational chrome: catalog-driven **footer controls** for opted-in options (wrap `W`, theme and browse-order abbrevs such as `op` / `re`) plus a compact set of essential keymap hints (`q`, `tab`, `s`, `ctrl+p`). Options declare footer opt-in on the `@house/options` catalog (`footer: { icon, activate?, labels? }`); choice options require a short `labels` entry per choice, and the live session value selects the glyph. House derives indicators from the session. Clicking a footer control Activates it (boolean toggle, or one-direction cycle through `choices`, with a short Info Notice for multi-value options). Theme still also cycles via `t` / `shift+t`. Browse order may change mid-session via the footer; that flip is session-only and does not rewrite the config file. Everything else is discoverable through the command palette. The reader empty state is product guidance: one short natural-language sentence about a capability or workflow, usually naming the relevant key (`/`, `ctrl+\`, `tab`, `ctrl+p`) but not trying to mirror the footer one-for-one. Tips are ordered by relevance and rotate one-at-a-time each time the reader empty state appears; clarity of feature guidance wins over strict derivation.
 
 ```
 wide, shown=true, inline           narrow, focus=sidebar
@@ -168,11 +168,11 @@ Conventions follow `ghui` (escape-to-back, return-to-confirm, vim letters as arr
 | `tab`                                                     | Toggle focus between sidebar and reader                |
 | `s`                                                       | Toggle sidebar visibility                              |
 | `w`                                                       | Toggle reader wrap                                     |
-| `N`                                                       | Prompt for a name, create an empty `.md` at the discovery root, select it, open in `$EDITOR` |
+| `N`                                                       | Prompt for a name, create an empty `.md` at the discovery root, select it, open in the editor `E` uses |
 | `R`                                                       | Prompt to rename the selected file's basename (same parent; no Move) |
 | `/`                                                       | Open filter input (basename-first fuzzy match on path) |
 | `O`                                                       | Open the selected file as HTML in the browser preview  |
-| `E`                                                       | Open the selected file in `$EDITOR` (`$VISUAL` wins); reload after |
+| `E`                                                       | Open the selected file in `$VISUAL`, else `$EDITOR`, else the first of `vim` → `nano` → `vi` on `PATH` (a Success Notice names a fallback); reload after |
 | `t` / `T`                                                 | Next / previous theme                                  |
 | `L`                                                       | Toggle dark / light tone                               |
 | `A`                                                       | Toggle hidden + gitignored entries for the session     |
@@ -285,7 +285,9 @@ Layer priority is intentionally simple:
 
 Because only one floating overlay is rendered at a time, the layer list is a policy guide rather than a stack allocator. If a future feature truly needs nested floating surfaces, add that feature deliberately with tests for render order, keyboard ownership, and dismissal. Do not let unrelated components each manage their own independent `open` boolean.
 
-Footer notices also close floating overlays. The footer remains presentational; the Browser observes that a notice is active and dismisses transient overlays from the parent, where both pieces of state are visible.
+Notices also close floating overlays. The footer remains presentational; the Browser observes that a Notice is active and dismisses transient overlays from the parent, where both pieces of state are visible.
+
+**Notices.** A Notice is a short footer message that clears itself after one shared display time (`NOTICE_DISPLAY_MS` in `apps/house/src/notice.ts`). Every call states its kind through `notify.success`, `notify.error` or `notify.info` (see `CONTEXT.md`). Every asynchronous user action (open in editor, New file, Rename, copy, serve) ends with a Success Notice or an Error Notice; Option changes such as the theme show an Info Notice. Error Notices render in the `error` token, the other kinds in `primary`. The update-available Info Notice is the one exception to the shared display time: it stays up for 10 seconds, as decided when it shipped (#100). Errors inside an open prompt stay in the prompt's status line, because a Notice closes floating overlays.
 
 Reusable status popovers follow the same split: `StatusPopover` owns only the compact trigger and optional inline panel, while `StatusPopoverPanel` is the root-rendered panel used by Browser-owned overlays. Keyboard access is parent-controlled through `open` / `onOpenChange`; direct keyboard focus/activation for the compact trigger is tracked separately.
 

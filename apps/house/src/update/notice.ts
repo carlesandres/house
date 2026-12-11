@@ -13,8 +13,8 @@
 
 import type { UpdateInfo } from "./check.ts"
 
-/** One-liner for the footer toast — must fit a tight viewport. */
-export const formatFooterNotice = (info: UpdateInfo): string =>
+/** Text of the update Info Notice in the footer — must fit a tight viewport. */
+export const formatInfoNotice = (info: UpdateInfo): string =>
 	`update available: ${info.latestVersion} (current ${info.currentVersion})`
 
 /** Multi-line block printed to stderr after the renderer tears down. The

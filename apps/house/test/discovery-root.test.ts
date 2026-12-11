@@ -4,12 +4,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
-	formatFatalDiscoveryStatus,
 	formatPartialDiscoveryStatus,
 	resolveInitialQuery,
 	resolveDiscoveryRoot,
 	validateDiscoveryRoot,
 } from "../src/index.tsx"
+import { formatFatalDiscoveryStatus } from "../src/discovery/status.ts"
 
 let dir: string
 
@@ -163,11 +163,26 @@ describe("formatPartialDiscoveryStatus", () => {
 })
 
 describe("formatFatalDiscoveryStatus", () => {
-	test("returns a short user-facing status without raw diagnostics", () => {
-		const status = formatFatalDiscoveryStatus()
-		expect(status).toBe("scan failed: unable to read discovery root")
-		expect(status).not.toContain("\n")
-		expect(status).not.toContain("Cause")
-		expect(status).not.toContain("DiscoveryError")
+	test("names the phase that failed and its error", () => {
+		expect(
+			formatFatalDiscoveryStatus({
+				phase: "watch",
+				error: new Error("Error starting FSEvents stream"),
+			}),
+		).toBe("watch failed: Error starting FSEvents stream")
+		expect(formatFatalDiscoveryStatus({ phase: "scan", error: new Error("EACCES: denied") })).toBe(
+			"scan failed: EACCES: denied",
+		)
+		expect(formatFatalDiscoveryStatus({ phase: "projection", error: new Error("bad query") })).toBe(
+			"file list failed: bad query",
+		)
+	})
+
+	test("keeps a multi-line error on one line", () => {
+		const status = formatFatalDiscoveryStatus({
+			phase: "scan",
+			error: new Error("first line\n  second line\n"),
+		})
+		expect(status).toBe("scan failed: first line second line")
 	})
 })

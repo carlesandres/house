@@ -51,15 +51,20 @@ const renderContentsList = (nodes: readonly ContentsNode[]): string =>
 		})
 		.join("")}</ol>`
 
+const hasContents = (headings: readonly MarkdownHeading[]): boolean => headings.length >= 2
+
 const renderContents = (headings: readonly MarkdownHeading[]): string => {
-	if (headings.length < 2) return ""
-	return `<details class="preview-contents"><summary>Contents</summary><nav aria-label="Document contents">${renderContentsList(contentsTree(headings))}</nav></details>`
+	if (!hasContents(headings)) return ""
+	const list = renderContentsList(contentsTree(headings))
+	return `<aside class="preview-sidebar"><nav aria-label="Document contents"><p class="preview-sidebar-title">Contents</p>${list}</nav></aside>
+<details class="preview-contents"><summary>Contents</summary><nav aria-label="Document contents">${list}</nav></details>`
 }
 
 export interface RenderHtmlOptions {
 	readonly clientAssetPath?: string
 	readonly mermaidAssetPath?: string
 	readonly origin?: string
+	readonly reloadPath?: string
 	readonly renderer?: ReturnType<typeof createMarkdownRenderer>
 }
 
@@ -77,6 +82,10 @@ export const renderHtml = async (
 		options.origin === undefined
 			? ""
 			: `<meta name="house-preview-origin" content="${escapeHtml(options.origin)}">`
+	const reloadMeta =
+		options.reloadPath === undefined
+			? ""
+			: `<meta name="house-reload-path" content="${escapeHtml(options.reloadPath)}">`
 	const mermaidMeta =
 		result.hasMermaid && options.mermaidAssetPath !== undefined
 			? `<meta name="house-mermaid-asset" content="${escapeHtml(options.mermaidAssetPath)}">`
@@ -88,12 +97,13 @@ export const renderHtml = async (
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${originMeta}
+${reloadMeta}
 ${mermaidMeta}
 <title>${escapeHtml(title)}</title>
 <style>${css}\n${markdownHtmlCss}</style>
 </head>
 <body>
-<main>
+<main${hasContents(result.headings) ? ' class="has-contents"' : ""}>
 ${renderContents(result.headings)}
 <article class="markdown-html">${result.html}</article>
 </main>

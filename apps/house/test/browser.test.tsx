@@ -15,6 +15,7 @@ import {
 	setReaderEmptyStateTipRotationForTests,
 } from "../src/Browser.tsx"
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
+import type { EditorRunResult, OpenInEditorOptions } from "../src/io/editor.ts"
 import { DiscoverShell } from "../src/index.tsx"
 import { colors, setActiveTheme } from "../src/theme/colors.ts"
 import { themeAtom } from "../src/theme/atom.ts"
@@ -50,6 +51,10 @@ class FakeBrowserWatcher {
 
 	emit(events: readonly FakeWatcherEvent[]): void {
 		for (const callback of this.callbacks) callback(null, events)
+	}
+
+	fail(error: Error): void {
+		for (const callback of this.callbacks) callback(error, [])
 	}
 }
 
@@ -203,7 +208,7 @@ const renderBrowserFast = (element: React.ReactNode) => {
 
 	return renderBrowser(
 		React.cloneElement(element, {
-			disableFooterNoticeAutoClear: true,
+			disableNoticeAutoClear: true,
 			disableReaderEmptyStateRotation: true,
 		}),
 		VIEWPORT,
@@ -575,6 +580,46 @@ describe("Browser — selection", () => {
 		expect(rootIndex).toBeGreaterThanOrEqual(0)
 		expect(docsIndex).toBeGreaterThan(rootIndex)
 		expect(readerTitleContains(frame, "docs/readme.md")).toBe(true)
+	})
+
+	test("selects and shows the first row of a large root once every batch is in", async () => {
+		// 150 older notes in `a/` stream in several scanner batches before the newest file,
+		// `z/latest.md`, which "recently modified" puts on the first row.
+		const notes = Array.from(
+			{ length: 150 },
+			(_, index) => `a/note-${String(index).padStart(3, "0")}.md`,
+		)
+		const root = makeFiles([...notes, "z/latest.md"])
+		await Promise.all(
+			notes.map((note, index) => utimes(join(root, note), 1_000 + index, 1_000 + index)),
+		)
+		await utimes(join(root, "z", "latest.md"), 1_000_000, 1_000_000)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					order="recently-modified"
+					readFile={makeReader({ "z/latest.md": "latest" })}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		const frame = await waitForFrame(
+			(candidate) =>
+				readerTitleContains(candidate, "z/latest.md") && candidate.includes("note-149.md"),
+		)
+		expect(readerTitleContains(frame, "z/latest.md")).toBe(true)
+		const lines = sidebarText(frame).split("\n")
+		// The list is scrolled to the top: the selected first row sits right under the filter.
+		const filterRow = lines.findIndex((line) => line.includes("type / to filter"))
+		const firstRow = filterRow + 1
+		const nextRow = firstRow + 1
+		expect(filterRow).toBeGreaterThan(0)
+		expect(lines[firstRow]).toContain("latest.md")
+		expect(lines[nextRow]).toContain("note-149.md")
+		const spans = setup!.captureSpans()
+		expect(bgAt(spans, firstRow, 1)?.equals(bgAt(spans, nextRow, 1)!)).toBe(false)
 	})
 
 	test("header shows the selected file and discovery root", async () => {
@@ -1509,11 +1554,65 @@ describe("Browser — #22 layout v2", () => {
 				VIEWPORT,
 			)
 		})
-		for (let i = 0; i < 5; i++) await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("scan failed: unable to read discovery root")
+		const frame = await waitForFrameContaining("scan failed:")
+		expect(frame).toContain("scan failed: ENOENT")
 		expect(frame).not.toContain("Cause")
 		expect(frame).not.toContain("DiscoveryError")
+	})
+
+	test("stops showing discovery as active when the file watcher fails to start", async () => {
+		;(globalThis as Record<string, unknown>)[WATCHER_FACTORY_KEY] = () => ({
+			subscribe: () => Promise.reject(new Error("Error starting FSEvents stream")),
+		})
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["alpha.md"])}
+					readFile={makeReader({ "alpha.md": "a" })}
+					watch
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		const frame = await waitForFrameContaining("watch failed: Error starting FSEvents stream")
+		expect(frame).toContain("watch failed: Error starting FSEvents stream")
+		expect(frame).not.toContain("Scanning")
+		expect(frame).not.toContain("unable to read discovery root")
+		// No spinner frame anywhere: the footer spinner is gone once discovery has failed.
+		expect(frame).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/)
+	})
+
+	test("shows a watcher error mid-session as a warning, not a failure", async () => {
+		const watcher = installFakeWatcher()
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["alpha.md"])}
+					readFile={makeReader({ "alpha.md": "a" })}
+					watch
+					discoverySpinnerIntervalMs={1}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => frame.includes("alpha.md") && !/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(frame))
+		await act(async () => {
+			watcher.fail(new Error("FSEvents stream dropped"))
+		})
+		const frame = await waitForFrame(
+			(candidate) => candidate.includes("!") && candidate.includes("alpha.md"),
+		)
+		// The files are still listed, so this is not a failure: no red "watch failed" text.
+		expect(frame).not.toContain("watch failed")
+		expect(frame).not.toContain("Scanning")
+
+		await act(async () => {
+			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
+		})
+		await stepFrame(setup!.renderOnce)
+		expect(setup!.captureCharFrame()).toMatch(/live updates stopped: FSEvents stream dr[\s\S]*opped/)
 	})
 
 	test("renders partial discovery warnings behind the compact footer trigger", async () => {
@@ -1579,7 +1678,7 @@ describe("Browser — #22 layout v2", () => {
 		expect(frame).not.toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 	})
 
-	test("footer notices close an open discovery warning popover", async () => {
+	test("Notices close an open discovery warning popover", async () => {
 		const warning = "scan incomplete: skipped 1 directory: locked"
 		await act(async () => {
 			setup = await renderBrowser(
@@ -1822,6 +1921,51 @@ describe("Browser — reader [ / ] navigates files", () => {
 	})
 })
 
+const withoutBrowserLauncher = async <T,>(body: () => Promise<T>): Promise<T> => {
+	const savedPath = process.env.PATH
+	process.env.PATH = mkdtempSync(join(tmpdir(), "house-no-launcher-"))
+	fixtureRoots.push(process.env.PATH)
+	try {
+		return await body()
+	} finally {
+		process.env.PATH = savedPath
+	}
+}
+
+const pressServeWithoutLauncher = <T,>(settled: () => Promise<T>): Promise<T> =>
+	withoutBrowserLauncher(async () => {
+		await act(async () => {
+			setup!.mockInput.pressKey("o", { shift: true })
+		})
+		return settled()
+	})
+
+const fakePreviewLoader = (url: string, gate?: Promise<void>) => {
+	const preview = {
+		loads: 0,
+		started: [] as string[],
+		startedRoots: [] as (string | undefined)[],
+		serving: null as string | null,
+	}
+	const load = async () => {
+		preview.loads += 1
+		await gate
+		return ({ path, root }: { path: string; root?: string }) => {
+			preview.started.push(path)
+			preview.startedRoots.push(root)
+			preview.serving = path
+			return {
+				url,
+				setTarget: (next: string) => {
+					preview.serving = next
+				},
+				currentTarget: () => preview.serving!,
+				stop: async () => {},
+			}
+		}
+	}
+	return { preview, load }
+}
 describe("Browser — open in browser (shift+o)", () => {
 	test("shift+o retargets the running preview to the selected file", async () => {
 		const root = makeFiles(["a.md", "b.md"])
@@ -1849,22 +1993,120 @@ describe("Browser — open in browser (shift+o)", () => {
 			)
 		})
 		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
-		// No launcher on PATH, so openInBrowser's spawn fails quietly instead of opening a browser.
-		const savedPath = process.env.PATH
-		process.env.PATH = mkdtempSync(join(tmpdir(), "house-no-launcher-"))
-		fixtureRoots.push(process.env.PATH)
-		let frame: string
-		try {
-			await act(async () => {
-				setup!.mockInput.pressKey("o", { shift: true })
-			})
-			// Restore PATH only once the command has visibly run, so a late dispatch can't spawn.
-			frame = await waitForFrameContaining("serving a.md at http://localhost:0")
-		} finally {
-			process.env.PATH = savedPath
-		}
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving a.md at http://localhost:0"),
+		)
 		expect(setTargets).toEqual([join(root, "a.md")])
 		expect(frame).toContain("serving a.md at http://localhost:0")
+	})
+
+	test("the first shift+o loads the preview server and starts it on the selected file", async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		const { preview, load } = fakePreviewLoader("http://localhost:1")
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A", "b.md": "# B" })}
+					loadPreviewServer={load}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		expect(preview.loads).toBe(0)
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving at http://localhost:1"),
+		)
+		expect(frame).toContain("serving at http://localhost:1")
+		expect(preview.loads).toBe(1)
+		expect(preview.started).toEqual([join(root, "a.md")])
+		expect(preview.startedRoots).toEqual([root])
+	})
+
+	test("a second shift+o while the server loads serves the newer selection once", async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:2", gate.promise)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A", "b.md": "# B" })}
+					loadPreviewServer={load}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await act(async () => {
+			setup!.mockInput.pressKey("j")
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
+		await pressServeWithoutLauncher(async () => {
+			gate.resolve()
+			await waitForCondition(() => preview.serving === join(root, "b.md"), "b.md being served")
+		})
+		expect(preview.loads).toBe(1)
+		expect(preview.started).toEqual([join(root, "b.md")])
+		expect(preview.startedRoots).toEqual([root])
+	})
+
+	test("a preview server that finishes loading after unmount is not started", async () => {
+		const root = makeFiles(["a.md"])
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:3", gate.promise)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A" })}
+					loadPreviewServer={load}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await destroyTestRenderer(setup)
+		setup = null
+		gate.resolve()
+		await yieldMacrotask()
+		expect(preview.started).toEqual([])
+	})
+
+	test("a preview server that fails to load is reported and the next shift+o tries again", async () => {
+		const root = makeFiles(["a.md"])
+		const { load } = fakePreviewLoader("http://localhost:5")
+		let attempts = 0
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A" })}
+					loadPreviewServer={() =>
+						++attempts === 1 ? Promise.reject(new Error("no preview module")) : load()
+					}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		const failed = await pressServeWithoutLauncher(() => waitForFrameContaining("serve failed"))
+		expect(failed).toContain("serve failed: Error: no preview module")
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving at http://localhost:5"),
+		)
+		expect(frame).toContain("serving at http://localhost:5")
 	})
 })
 
@@ -1938,7 +2180,7 @@ describe("Browser — editor", () => {
 		await stepFrame(setup!.renderOnce)
 	}
 
-	test("E while a terminal transition is pending shows a notice and leaves the renderer alone", () =>
+	test("E while a terminal transition is pending shows an Error Notice and leaves the renderer alone", () =>
 		withEditor(async () => {
 			await renderWithFile()
 			let resumes = 0
@@ -1970,6 +2212,160 @@ describe("Browser — editor", () => {
 			await stepFrame(setup!.renderOnce)
 			expect(setup!.captureCharFrame()).toContain("could not open the editor")
 			expect(resumes).toBe(1)
+		}))
+
+	const withoutEditorVars = async (fn: () => Promise<void>) => {
+		const prevEditor = process.env.EDITOR
+		const prevVisual = process.env.VISUAL
+		delete process.env.EDITOR
+		delete process.env.VISUAL
+		try {
+			await fn()
+		} finally {
+			if (prevEditor === undefined) delete process.env.EDITOR
+			else process.env.EDITOR = prevEditor
+			if (prevVisual === undefined) delete process.env.VISUAL
+			else process.env.VISUAL = prevVisual
+		}
+	}
+
+	const renderForEditor = async (opts: {
+		readonly findExecutable: (name: string) => string | null
+		readonly launched: OpenInEditorOptions[]
+		readonly result?: EditorRunResult
+		readonly editorStaysOpenUntil?: Promise<void>
+	}) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["a.md"])}
+					readFile={makeReader({ "a.md": "x" })}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					findExecutable={opts.findExecutable}
+					launchEditor={async (options) => {
+						opts.launched.push(options)
+						await opts.editorStaysOpenUntil
+						return opts.result ?? { ok: true, exitCode: 0 }
+					}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await act(async () => {
+			setup!.mockInput.pressKey("e", { shift: true })
+		})
+	}
+
+	test("E with no editor variables opens the first installed fallback and names it", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: (name) => (name === "nano" || name === "vi" ? `/usr/bin/${name}` : null),
+				launched,
+			})
+			const frame = await waitForFrameContaining("opened in nano")
+			expect(frame).toContain("opened in nano · set $EDITOR to choose your editor")
+			expect(launched).toHaveLength(1)
+			expect(launched[0]!.editor).toEqual({ cmd: "nano", args: [], source: "fallback" })
+			expect(launched[0]!.filePath).toEndWith("a.md")
+		}))
+
+	test("the fallback Success Notice appears only once the editor closes", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			const closeEditor = deferred<void>()
+			await renderForEditor({
+				findExecutable: (name) => (name === "vim" ? "/usr/bin/vim" : null),
+				launched,
+				editorStaysOpenUntil: closeEditor.promise,
+			})
+			await waitForFrame(() => launched.length > 0)
+			expect(launched).toHaveLength(1)
+			expect(setup!.captureCharFrame()).not.toContain("opened in")
+			await act(async () => {
+				closeEditor.resolve()
+			})
+			const frame = await waitForFrameContaining("opened in vim")
+			expect(frame).toContain("opened in vim · set $EDITOR to choose your editor")
+		}))
+
+	test("E with no editor variables and no fallback installed shows an Error Notice", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({ findExecutable: () => null, launched })
+			const frame = await waitForFrameContaining("no editor found")
+			expect(frame).toContain("no editor found · set $EDITOR or install vim or nano")
+			expect(launched).toHaveLength(0)
+		}))
+
+	test("E with $EDITOR set uses it and its Success Notice has no fallback hint", () =>
+		withoutEditorVars(async () => {
+			process.env.EDITOR = "true"
+			const launched: OpenInEditorOptions[] = []
+			const looked: string[] = []
+			await renderForEditor({
+				findExecutable: (name) => {
+					looked.push(name)
+					return `/usr/bin/${name}`
+				},
+				launched,
+			})
+			const frame = await waitForFrameContaining("opened in true")
+			expect(frame).toContain("opened in true")
+			expect(launched).toHaveLength(1)
+			expect(launched[0]!.editor).toEqual({ cmd: "true", args: [], source: "EDITOR" })
+			expect(looked).toEqual([])
+			expect(frame).not.toContain("set $EDITOR to choose your editor")
+		}))
+
+	test("E with $EDITOR set to no command names the variable instead of 'no editor found'", () =>
+		withoutEditorVars(async () => {
+			process.env.EDITOR = '""'
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({ findExecutable: (name) => `/usr/bin/${name}`, launched })
+			const frame = await waitForFrameContaining("$EDITOR has no command in it")
+			expect(frame).toContain("$EDITOR has no command in it")
+			expect(frame).not.toContain("no editor found")
+			expect(launched).toHaveLength(0)
+		}))
+
+	test("E with a $EDITOR program that doesn't exist names it and the variable", () =>
+		withoutEditorVars(async () => {
+			process.env.EDITOR = "vimm"
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: () => null,
+				launched,
+				result: { ok: false, reason: "not-found", detail: "ENOENT" },
+			})
+			expect(await waitForFrameContaining('$EDITOR "vimm" not found')).toContain('$EDITOR "vimm" not found')
+		}))
+
+	test("E whose $VISUAL editor exits non-zero names the program and the variable", () =>
+		withoutEditorVars(async () => {
+			process.env.VISUAL = "vim"
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: () => null,
+				launched,
+				result: { ok: false, reason: "non-zero", detail: "1" },
+			})
+			expect(await waitForFrameContaining("vim (from $VISUAL) exited 1")).toContain("vim (from $VISUAL) exited 1")
+		}))
+
+	test("E whose fallback editor exits non-zero says it was the fallback", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: (name) => (name === "vim" ? "/usr/bin/vim" : null),
+				launched,
+				result: { ok: false, reason: "non-zero", detail: "1" },
+			})
+			const frame = await waitForFrameContaining("vim (fallback) exited 1")
+			expect(frame).toContain("vim (fallback) exited 1")
+			expect(frame).not.toContain("set $EDITOR to choose your editor")
 		}))
 })
 
@@ -2059,7 +2455,7 @@ describe("Browser — footer", () => {
 		expect(frame).not.toMatch(/\bN\b/)
 	})
 
-	test("N without $EDITOR shows a footer notice even with no selected file", async () => {
+	test("N with no editor at all shows an Error Notice even with no selected file", async () => {
 		const prevEditor = process.env.EDITOR
 		const prevVisual = process.env.VISUAL
 		delete process.env.EDITOR
@@ -2067,7 +2463,12 @@ describe("Browser — footer", () => {
 		try {
 			await act(async () => {
 				setup = await renderBrowser(
-					<Browser root={makeFiles([])} readFile={makeReader({})} onQuit={() => {}} />,
+					<Browser
+						root={makeFiles([])}
+						readFile={makeReader({})}
+						onQuit={() => {}}
+						findExecutable={() => null}
+					/>,
 					VIEWPORT,
 				)
 			})
@@ -2078,7 +2479,44 @@ describe("Browser — footer", () => {
 			})
 			await stepFrame(setup!.renderOnce)
 
-			expect(setup!.captureCharFrame()).toContain("set $EDITOR or $VISUAL to use N")
+			const frame = setup!.captureCharFrame()
+			expect(frame).toContain("no editor found · set $EDITOR or install vim or nano")
+			expect(frame).not.toContain("New file")
+		} finally {
+			if (prevEditor === undefined) delete process.env.EDITOR
+			else process.env.EDITOR = prevEditor
+			if (prevVisual === undefined) delete process.env.VISUAL
+			else process.env.VISUAL = prevVisual
+		}
+	})
+
+	test("N opens its prompt when only a fallback editor is installed", async () => {
+		const prevEditor = process.env.EDITOR
+		const prevVisual = process.env.VISUAL
+		delete process.env.EDITOR
+		delete process.env.VISUAL
+		try {
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={makeFiles([])}
+						readFile={makeReader({})}
+						onQuit={() => {}}
+						findExecutable={(name) => (name === "vi" ? "/usr/bin/vi" : null)}
+					/>,
+					VIEWPORT,
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+
+			await act(async () => {
+				setup!.mockInput.pressKey("n", { shift: true })
+			})
+			await stepFrame(setup!.renderOnce)
+
+			const frame = setup!.captureCharFrame()
+			expect(frame).toContain("New file")
+			expect(frame).not.toContain("no editor found")
 		} finally {
 			if (prevEditor === undefined) delete process.env.EDITOR
 			else process.env.EDITOR = prevEditor
@@ -2150,7 +2588,7 @@ describe("Browser — footer", () => {
 					order="recently-modified"
 					readFile={makeReader({})}
 					onQuit={() => {}}
-					disableFooterNoticeAutoClear
+					disableNoticeAutoClear
 				/>,
 				VIEWPORT,
 			)
@@ -2200,7 +2638,7 @@ describe("Browser — footer", () => {
 					root={makeFiles(["a.md"])}
 					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
-					disableFooterNoticeAutoClear
+					disableNoticeAutoClear
 				/>,
 				VIEWPORT,
 			)
@@ -2302,7 +2740,7 @@ describe("Browser — footer", () => {
 		expect(frame).not.toContain("] next")
 	})
 
-	test("notice replaces hints after a theme cycle", async () => {
+	test("an Info Notice replaces hints after a theme cycle", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -4434,7 +4872,7 @@ describe("Browser — command palette", () => {
 		expect(setup!.captureCharFrame()).toContain("copied README.md")
 	})
 
-	test("Copy file contents shows a specific clipboard failure notice", async () => {
+	test("Copy file contents shows a specific clipboard Error Notice", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4465,7 +4903,7 @@ describe("Browser — command palette", () => {
 		expect(frame).toContain("copy failed: no clipboard tool found")
 	})
 
-	test("Copy file contents shows a specific read failure notice", async () => {
+	test("Copy file contents shows a specific read Error Notice", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4770,7 +5208,7 @@ describe("Browser — command palette", () => {
 describe("Browser — updateNotice", () => {
 	const TEXT = "update available: 0.5.0 (current 0.4.0)"
 
-	test("renders the update notice in the footer when the prop is set", async () => {
+	test("renders the update Info Notice in the footer when the prop is set", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -4786,7 +5224,7 @@ describe("Browser — updateNotice", () => {
 		expect(setup!.captureCharFrame()).toContain(TEXT)
 	})
 
-	test("a transient toast (theme cycle) preempts an active update notice", async () => {
+	test("a theme Info Notice replaces an active update Info Notice", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -4807,14 +5245,14 @@ describe("Browser — updateNotice", () => {
 		await settleBrowser()
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("theme:")
-		// The longer update text is gone; the slot now carries the theme toast.
+		// The longer update text is gone; the slot now carries the theme Info Notice.
 		expect(frame).not.toContain(TEXT)
 	})
 
-	test("after the update notice TTL expires the hint row returns", async () => {
-		// Use a tiny TTL via the prop so this test runs in ~50ms instead of
-		// sleeping the production 10s window.
-		const ttlMs = 30
+	test("after the update Info Notice's display time the hint row returns", async () => {
+		// Use a tiny display time via the prop so this test doesn't wait out
+		// the production 10s window.
+		const displayMs = 30
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -4822,7 +5260,7 @@ describe("Browser — updateNotice", () => {
 					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
 					updateNotice={TEXT}
-					updateNoticeTtlMs={ttlMs}
+					updateNoticeDisplayMs={displayMs}
 				/>,
 				VIEWPORT,
 			)
@@ -4830,12 +5268,7 @@ describe("Browser — updateNotice", () => {
 		await setup!.renderOnce()
 		expect(setup!.captureCharFrame()).toContain(TEXT)
 
-		await act(async () => {
-			await new Promise<void>((resolve) => setTimeout(resolve, ttlMs + 20))
-			await setup!.renderOnce()
-		})
-		await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
+		const frame = await waitForFrame((f) => !f.includes(TEXT))
 		expect(frame).not.toContain(TEXT)
 		expect(frame).toContain("q quit")
 	})
@@ -5417,6 +5850,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
+						disableNoticeAutoClear
 						launchEditor={async (options) => {
 							if (options.filePath) launched.push(options.filePath)
 							return { ok: true, exitCode: 0 }
@@ -5438,6 +5872,10 @@ describe("Browser — new file prompt", () => {
 			await waitUntil(
 				() => readerTitleContains(setup!.captureCharFrame(), "foo.md"),
 				"selected foo.md",
+			)
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("opened in true"),
+				"editor Success Notice",
 			)
 		})
 	})
@@ -5589,7 +6027,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
-						disableFooterNoticeAutoClear
+						disableNoticeAutoClear
 						newFileMembershipTimeoutMs={120}
 						launchEditor={async (options) => {
 							if (options.filePath) launched.push(options.filePath)
@@ -5607,7 +6045,7 @@ describe("Browser — new file prompt", () => {
 			})
 			await waitUntil(
 				() => setup!.captureCharFrame().includes("created ghost.md, but it isn't in the file list"),
-				"timeout notice",
+				"timeout Error Notice",
 			)
 			expect(existsSync(join(root, "ghost.md"))).toBe(true)
 			expect(launched).toEqual([])
@@ -5667,7 +6105,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
-						disableFooterNoticeAutoClear
+						disableNoticeAutoClear
 						createEmptyFile={async (path) => {
 							await gate.promise
 							return createEmptyFileExclusive(path)
@@ -5697,9 +6135,55 @@ describe("Browser — new file prompt", () => {
 				gate.resolve()
 			})
 			await waitUntil(() => existsSync(join(root, "foo.md")), "foo.md")
-			await waitUntil(() => setup!.captureCharFrame().includes("created foo.md"), "created notice")
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("created foo.md"),
+				"created Success Notice",
+			)
 			expect(setup!.captureCharFrame()).not.toContain("isn't in the file list")
 			expect(launched).toEqual([])
+		})
+	})
+
+	test("Esc during a create that then fails reports an Error Notice", async () => {
+		await withEditor(async () => {
+			const root = makeFiles(["a.md"])
+			const gate = deferred<void>()
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={root}
+						readFile={async () => ""}
+						onQuit={() => {}}
+						disableNoticeAutoClear
+						createEmptyFile={async () => {
+							await gate.promise
+							return { ok: false, reason: "io", message: "EACCES: permission denied" }
+						}}
+					/>,
+					VIEWPORT,
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+			await openPrompt()
+			await act(async () => {
+				typeName("foo")
+				setup!.mockInput.pressEnter()
+			})
+			await stepFrame(setup!.renderOnce)
+			await act(async () => {
+				setup!.mockInput.pressEscape()
+			})
+			await waitUntil(
+				() => !setup!.captureCharFrame().includes("enter create  esc cancel"),
+				"prompt closed",
+			)
+			await act(async () => {
+				gate.resolve()
+			})
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("create failed: EACCES: permission denied"),
+				"create failed Error Notice",
+			)
 		})
 	})
 
@@ -5714,7 +6198,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
-						disableFooterNoticeAutoClear
+						disableNoticeAutoClear
 						newFileMembershipTimeoutMs={400}
 						launchEditor={async (options) => {
 							if (options.filePath) launched.push(options.filePath)
@@ -5749,7 +6233,9 @@ describe("Browser — new file prompt", () => {
 			})
 			await stepFrame(setup!.renderOnce)
 			expect(launched).toEqual([])
-			expect(setup!.captureCharFrame()).not.toContain("isn't in the file list")
+			const frame = setup!.captureCharFrame()
+			expect(frame).not.toContain("isn't in the file list")
+			expect(frame).toContain("created ghost.md")
 		})
 	})
 
@@ -5909,6 +6395,7 @@ describe("Browser — rename prompt", () => {
 					root={root}
 					readFile={async () => ""}
 					onQuit={() => {}}
+					disableNoticeAutoClear
 					launchEditor={async (options) => {
 						if (options.filePath) launched.push(options.filePath)
 						return { ok: true, exitCode: 0 }
@@ -5932,6 +6419,7 @@ describe("Browser — rename prompt", () => {
 			"selected notes/bar.md",
 		)
 		expect(launched).toEqual([])
+		expect(setup!.captureCharFrame()).toContain("renamed to bar.md")
 	})
 
 	test("destination collision stays open with already exists", async () => {
@@ -5994,7 +6482,7 @@ describe("Browser — rename prompt", () => {
 		expect(readerTitleContains(frame, "notes.md")).toBe(true)
 	})
 
-	test("membership timeout keeps the rename and reports a footer notice", async () => {
+	test("membership timeout keeps the rename and reports an Error Notice", async () => {
 		const root = makeFiles(["visible.md"])
 		writeFileSync(join(root, ".gitignore"), "ghost.md\n")
 		writeFileSync(join(root, "visible.md"), "x")
@@ -6004,7 +6492,7 @@ describe("Browser — rename prompt", () => {
 					root={root}
 					readFile={async () => ""}
 					onQuit={() => {}}
-					disableFooterNoticeAutoClear
+					disableNoticeAutoClear
 					newFileMembershipTimeoutMs={120}
 				/>,
 				VIEWPORT,
@@ -6020,7 +6508,7 @@ describe("Browser — rename prompt", () => {
 		await waitUntil(
 			() =>
 				setup!.captureCharFrame().includes("renamed to ghost.md, but it isn't in the file list"),
-			"timeout notice",
+			"timeout Error Notice",
 		)
 		expect(existsSync(join(root, "ghost.md"))).toBe(true)
 		expect(existsSync(join(root, "visible.md"))).toBe(false)
@@ -6148,6 +6636,99 @@ describe("Browser — rename prompt", () => {
 		})
 		await waitUntil(() => existsSync(join(root, "renamed.md")), "renamed.md")
 		expect(setTargets).toEqual([])
+	})
+
+	test("renaming while the preview server loads starts it on the new name", async () => {
+		const root = makeFiles(["a.md", "other.md"])
+		writeFileSync(join(root, "a.md"), "A")
+		const dest = join(root, "renamed.md")
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:4", gate.promise)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={async () => ""}
+					onQuit={() => {}}
+					loadPreviewServer={load}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await openRename()
+		await act(async () => {
+			clearInput(4)
+			typeName("renamed")
+			setup!.mockInput.pressEnter()
+		})
+		const renamedFrame = await waitForFrame((frame) => readerTitleContains(frame, "renamed.md"))
+		expect(readerTitleContains(renamedFrame, "renamed.md")).toBe(true)
+		await withoutBrowserLauncher(async () => {
+			gate.resolve()
+			await waitForCondition(() => preview.started.length === 1, "the server start")
+		})
+		expect(preview.started).toEqual([dest])
+	})
+
+	test("a rename that finishes after its prompt was dismissed still moves the loading preview", async () => {
+		const root = makeFiles(["a.md", "other.md"])
+		const source = join(root, "a.md")
+		const dest = join(root, "renamed.md")
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:6", gate.promise)
+		const renameRequested = deferred<void>()
+		const rename = deferred<void>()
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={async () => ""}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					renameFile={async () => {
+						renameRequested.resolve()
+						await rename.promise
+						return { ok: true, from: source, to: dest }
+					}}
+					loadPreviewServer={load}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await openRename()
+		await act(async () => {
+			clearInput(4)
+			typeName("renamed")
+			setup!.mockInput.pressEnter()
+		})
+		await act(async () => {
+			await renameRequested.promise
+		})
+		await act(async () => {
+			setup!.mockInput.pressEscape()
+		})
+		await waitForCondition(
+			() => !setup!.captureCharFrame().includes("esc cancel"),
+			"the rename prompt to close",
+		)
+		await act(async () => {
+			rename.resolve()
+		})
+		const frame = await waitForFrameContaining("renamed to renamed.md")
+		expect(frame).toContain("renamed to renamed.md")
+		await withoutBrowserLauncher(async () => {
+			gate.resolve()
+			await waitForCondition(() => preview.started.length === 1, "the server start")
+		})
+		expect(preview.started).toEqual([dest])
 	})
 
 	test("palette lists Rename… when a file is selected", async () => {

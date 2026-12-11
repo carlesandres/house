@@ -241,6 +241,17 @@ there so agents do not “fix” it.
   Preview retarget is covered via `initialPreviewServer` + unit
   `retargetPreviewIfNeeded` tests.
 
+## Note (2026-12-10): Notices
+
+From [#425](https://github.com/carlesandres/house/issues/425) (HOU-329). The decisions above stand.
+"Footer notice" is now a **Notice** with a kind (`CONTEXT.md`), and `pushFooterNotice` is replaced
+by `notify.success` / `notify.error` / `notify.info` (`apps/house/src/notice.ts`); read the
+references above in that sense. Prompt-scoped errors still stay in the modal status slot. A
+successful rename now always ends with the Success Notice `renamed to <basename>` (before, it showed
+only when the prompt task had moved on), and the membership timeout is an Error Notice. A rename
+that fails after the prompt was closed is reported as an Error Notice, since the prompt's status
+line is gone.
+
 ## Revisit triggers
 
 - #248 — extract `PromptModal` now that two call sites exist.

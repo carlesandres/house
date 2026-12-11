@@ -79,8 +79,11 @@ Press `O` in the TUI, choose **Open in browser** from the command palette, or us
 open a live local preview. Code highlighting and a collapsible table of contents are present in
 the HTML itself. Mermaid diagrams enhance in the browser from assets bundled with house; their
 source remains readable if JavaScript is unavailable or a diagram cannot render. Built-in preview
-features work offline while house is running. Relative images and other linked local assets are
-not served yet ([#75](https://github.com/carlesandres/house/issues/75)).
+features work offline while house is running. Relative images and videos (PNG, JPEG, GIF,
+WebP, AVIF, MP4, WebM) load from anywhere inside the folder house is browsing, so
+`../assets/logo.png` works from a subfolder. With `--serve`, that folder is the file's own folder
+unless you pass `--root`. Files inside hidden folders (such as `.github/`) or `node_modules`, and
+other file types, are never served.
 
 ### Options
 
@@ -167,8 +170,8 @@ The footer only shows essential app controls (`W`, `q`, `tab`, `s`, `ctrl+p`) to
 | `ctrl+p` / `?` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
 | `w`            | Toggle reader wrap                                          |
 | `O`            | Open current file in browser as HTML                        |
-| `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence) |
-| `N`            | Prompt for a name, create an empty markdown file at the discovery root, then open it in `$EDITOR` |
+| `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence; if neither is set or both are empty, the first of `vim`, `nano`, `vi` that is installed) |
+| `N`            | Prompt for a name, create an empty markdown file at the discovery root, then open it in your editor (same choice as `E`) |
 | `R`            | Rename the selected file's basename (same folder; does not move) |
 | `t`            | Next theme                                                  |
 | `T`            | Previous theme                                              |

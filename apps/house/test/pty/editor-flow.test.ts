@@ -55,7 +55,29 @@ await Bun.write(path, prev + "\\n## ${targetMarker}\\n")
 	return { vault: dir, editorCmd, targetMarker }
 }
 
-async function launchHouse(cwd: string, editorCmd: string): Promise<Session> {
+function makeFakeBin(
+	vault: string,
+	names: readonly string[],
+	opts: { readonly exitCode?: number } = {},
+): string {
+	const bin = join(vault, "bin")
+	mkdirSync(bin, { recursive: true })
+	for (const name of names) {
+		const shim = join(bin, name)
+		const body =
+			opts.exitCode === undefined
+				? `exec "${process.execPath}" "${join(vault, "fake-editor.ts")}" "$@"`
+				: `exit ${opts.exitCode}`
+		writeFileSync(shim, `#!/bin/sh\n${body}\n`)
+		chmodSync(shim, 0o755)
+	}
+	return bin
+}
+
+async function launchHouse(
+	cwd: string,
+	editorEnv: { readonly EDITOR: string; readonly PATH?: string },
+): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
 		args: ["run", HOUSE_ENTRY, "--root", cwd],
@@ -65,18 +87,26 @@ async function launchHouse(cwd: string, editorCmd: string): Promise<Session> {
 			...process.env,
 			HOUSE_THEME: "opencode",
 			HOUSE_TONE: "dark",
-			EDITOR: editorCmd,
 			VISUAL: "",
+			...editorEnv,
 		},
 	})
 	sessions.push(session)
 	return session
 }
 
+async function pressEditOnNote(session: Session): Promise<void> {
+	await session.waitForText(/note\.md/, { timeout: 5_000 })
+	await session.waitIdle({ timeout: 500 }).catch(() => {})
+	await session.press("tab")
+	await session.waitIdle({ timeout: 500 }).catch(() => {})
+	await session.press(["shift", "e"])
+}
+
 describe.skipIf(!RUN)("`E` suspends, edits, resumes, reloads (PTY)", () => {
 	test("the reader reflects an edit made by the fake $EDITOR", async () => {
 		const { vault, editorCmd, targetMarker } = makeFixture()
-		const session = await launchHouse(vault, editorCmd)
+		const session = await launchHouse(vault, { EDITOR: editorCmd })
 
 		// Wait for house to come up and discovery to settle so `note.md` is
 		// the selected (single) file.
@@ -97,5 +127,60 @@ describe.skipIf(!RUN)("`E` suspends, edits, resumes, reloads (PTY)", () => {
 
 		const frame = await session.text({ trimEnd: true })
 		expect(frame).toContain(targetMarker)
+	})
+
+	test("a $EDITOR program that doesn't exist is named in an Error Notice", async () => {
+		const { vault } = makeFixture()
+		const session = await launchHouse(vault, { EDITOR: "house-pty-no-such-editor" })
+
+		await pressEditOnNote(session)
+
+		await session.waitForText(/\$EDITOR "house-pty-no-such-editor" not found/, {
+			timeout: 5_000,
+		})
+		const frame = await session.text({ trimEnd: true })
+		expect(frame).toContain("before edit")
+	})
+})
+
+describe.skipIf(!RUN)("`E` with $VISUAL and $EDITOR unset (PTY)", () => {
+	test("opens the first fallback editor on PATH and names it in the footer", async () => {
+		const { vault, targetMarker } = makeFixture()
+		const bin = makeFakeBin(vault, ["nano", "vi"])
+		const session = await launchHouse(vault, { EDITOR: "", PATH: bin })
+
+		await pressEditOnNote(session)
+
+		await session.waitForText(/opened in nano · set \$EDITOR to choose your editor/, {
+			timeout: 5_000,
+		})
+		await session.waitForText(new RegExp(targetMarker), { timeout: 5_000 })
+	})
+
+	test("shows an Error Notice when no fallback editor is installed", async () => {
+		const { vault } = makeFixture()
+		const bin = makeFakeBin(vault, [])
+		const session = await launchHouse(vault, { EDITOR: "", PATH: bin })
+
+		await pressEditOnNote(session)
+
+		await session.waitForText(/no editor found · set \$EDITOR or install vim or nano/, {
+			timeout: 5_000,
+		})
+		const frame = await session.text({ trimEnd: true })
+		expect(frame).toContain("before edit")
+	})
+
+	test("a fallback editor that exits non-zero is named as the fallback", async () => {
+		const { vault } = makeFixture()
+		const bin = makeFakeBin(vault, ["vim"], { exitCode: 1 })
+		const session = await launchHouse(vault, { EDITOR: "", PATH: bin })
+
+		await pressEditOnNote(session)
+
+		await session.waitForText(/vim \(fallback\) exited 1/, { timeout: 5_000 })
+		const frame = await session.text({ trimEnd: true })
+		expect(frame).toContain("before edit")
+		expect(frame).not.toContain("set $EDITOR to choose your editor")
 	})
 })
