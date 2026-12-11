@@ -4,7 +4,7 @@
  */
 
 import GithubSlugger, { slug as githubSlug } from "github-slugger"
-import { Lexer, Parser, Renderer, TextRenderer, walkTokens, type Token, type Tokens } from "marked"
+import { Lexer, Parser, Renderer, walkTokens, type Token, type Tokens } from "marked"
 import sanitizeHtml from "sanitize-html"
 import { createMarkdownHighlighter, highlightAdmission, normalizeLanguage } from "./highlight.ts"
 
@@ -153,8 +153,10 @@ const documentOptions: sanitizeHtml.IOptions = {
 	nonTextTags: ["script", "style", "textarea", "option", "noscript", "svg", "math"],
 }
 
-const visibleHeadingText = (tokens: Token[]): string =>
-	decodeText(new Parser().parseInline(tokens, new TextRenderer())).replace(/\s+/g, " ").trim()
+const visibleHeadingText = (tokens: Token[]): string => {
+	const parser = new Parser()
+	return decodeText(parser.parseInline(tokens, parser.textRenderer)).replace(/\s+/g, " ").trim()
+}
 
 const slotId = (): string => `HOUSE_RENDER_SLOT_${crypto.randomUUID().replaceAll("-", "")}`
 
