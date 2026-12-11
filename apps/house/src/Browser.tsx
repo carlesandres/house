@@ -75,7 +75,7 @@ import { Sidebar } from "./Sidebar.tsx"
 import { StatusPopoverPanel } from "./StatusPopover.tsx"
 import { buildReaderEmptyStateTips, pickTipByRotation } from "./tips.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
-import { startServer, type ServerHandle } from "./serve/server.ts"
+import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
 import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
@@ -156,9 +156,11 @@ export interface BrowserProps {
 	readonly newFileMembershipTimeoutMs?: number
 	/** Test seam: seed the HTML preview server handle (skips startServer / `O`). */
 	readonly initialPreviewServer?: ServerHandle | null
+	readonly loadPreviewServer?: () => Promise<typeof startServer>
 }
 
 const defaultReadFile = (path: string): Promise<string> => Effect.runPromise(readFileText(path))
+const defaultLoadPreviewServer = async () => (await import("./serve/server.ts")).startServer
 
 const defaultDiscoveryPolicy: DiscoveryPolicy = {
 	revision: "house-markdown",
@@ -280,6 +282,7 @@ export const Browser = ({
 	renameFile = renameMarkdownFile,
 	newFileMembershipTimeoutMs = NEW_FILE_MEMBERSHIP_TIMEOUT_MS,
 	initialPreviewServer = null,
+	loadPreviewServer = defaultLoadPreviewServer,
 }: BrowserProps) => {
 	const renderer = useRenderer()
 	const { width, height } = useTerminalDimensions()
@@ -534,6 +537,7 @@ export const Browser = ({
 	const pushFooterNotice = (text: string, ttlMs = 2000): void =>
 		setFooterNoticeState({ text, ttlMs })
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
+	const pendingPreviewPathRef = useRef<string | null>(null)
 	// #145 selection preservation across an `all` re-walk. When the user
 	// toggles, we snapshot the currently selected path; once the new file set
 	// streams in, we restore selection by path. If the path isn't present in
@@ -1050,6 +1054,10 @@ export const Browser = ({
 				newBasename: resolved.basename,
 			})
 			if (!mountedRef.current) return
+			if (renamed.ok && !renamed.noop) {
+				retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
+				if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
+			}
 			if (task !== promptTaskGenRef.current) {
 				if (renamed.ok && !renamed.noop) {
 					pushFooterNotice(`renamed to ${resolved.basename}`)
@@ -1072,7 +1080,6 @@ export const Browser = ({
 				setFilterInput(resolved.basename)
 				navigator.flushSearch(resolved.basename)
 			}
-			retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
 			pendingSelectionPathRef.current = dest
 			await waitForMembership({
 				dest,
@@ -1212,16 +1219,26 @@ export const Browser = ({
 		serveCurrent: () => {
 			const file = navigator.getSnapshot().selectedFile
 			if (!file) return
-			let handle = serverRef.current
+			const handle = serverRef.current
 			if (!handle) {
-				try {
-					handle = startServer({ path: file.absolutePath })
-					serverRef.current = handle
-					openInBrowser(handle.url)
-					pushFooterNotice(`serving at ${handle.url}`)
-				} catch (err) {
-					pushFooterNotice(`serve failed: ${String(err)}`)
-				}
+				const serverAlreadyLoading = pendingPreviewPathRef.current !== null
+				pendingPreviewPathRef.current = file.absolutePath
+				if (serverAlreadyLoading) return
+				void loadPreviewServer()
+					.then((startServer) => {
+						const path = pendingPreviewPathRef.current
+						if (!mountedRef.current || path === null) return
+						const started = startServer({ path })
+						serverRef.current = started
+						openInBrowser(started.url)
+						pushFooterNotice(`serving at ${started.url}`)
+					})
+					.catch((err: unknown) => {
+						if (mountedRef.current) pushFooterNotice(`serve failed: ${String(err)}`)
+					})
+					.finally(() => {
+						pendingPreviewPathRef.current = null
+					})
 				return
 			}
 			if (handle.currentTarget() !== file.absolutePath) {
