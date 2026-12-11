@@ -269,6 +269,35 @@ describe("File Navigator projections", () => {
 		expect(files).toEqual(original)
 		expect(() => projectFiles(files, "x", "tree", { id: "bad", score: () => Number.NaN })).toThrow()
 	})
+
+	test("ranks typical queries in a stable order", () => {
+		const files = [
+			"README.md",
+			"CONTRIBUTING.md",
+			"DESIGN.md",
+			"docs/readme.md",
+			"docs/design-notes.md",
+			"docs/adr/0002-new-file-prompt.md",
+			"docs/sidebar-auto-hide-plan.md",
+			"plans/README.md",
+			"plans/006-file-navigator-core.md",
+			"notes/meeting-2024.md",
+		].map((path) => record(path, 1))
+		const search = (query: string) => projectFiles(files, query).map((file) => file.relativePath)
+		expect(search("readme")).toEqual(["README.md", "docs/readme.md", "plans/README.md"])
+		expect(search("rdm")).toEqual([
+			"README.md",
+			"docs/readme.md",
+			"plans/README.md",
+			"docs/sidebar-auto-hide-plan.md",
+		])
+		expect(search("design")).toEqual(["DESIGN.md", "docs/design-notes.md"])
+		expect(search("plan")).toEqual([
+			"plans/README.md",
+			"docs/sidebar-auto-hide-plan.md",
+			"plans/006-file-navigator-core.md",
+		])
+	})
 })
 
 class FakeWatcher implements InternalWatcher {

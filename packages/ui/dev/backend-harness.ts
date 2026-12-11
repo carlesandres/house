@@ -937,7 +937,7 @@ export const verifyDependencyImports = async (): Promise<{
 	readonly ignore: boolean
 }> => {
 	const imported = await runDependencyImportProbe()
-	const fuzzyMatches = fuzzysort.go("rdm", ["README.md", "notes.txt"])
+	const fuzzyMatches = fuzzysort.go("rdm", ["README.md", "notes.txt"], { threshold: 0 })
 	const ignoreMatches = ignore().add("*.tmp").ignores("scratch.tmp")
 	return {
 		chokidar: imported.chokidar,
