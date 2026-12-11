@@ -71,7 +71,7 @@
 		"@carlesandres/house-linux-x64": "0.5.1"
 	},
 	"dependencies": {
-		"@effect/atom-react": "4.0.6",
+		"@effect/atom-react": "4.1.5",
 		"@house/options": "workspace:*",
 		"@house/ui": "workspace:*",
 		"@opentui/core": "0.6.6",
@@ -82,7 +82,7 @@
 		"@shikijs/langs": "4.6.0",
 		"@shikijs/themes": "4.6.0",
 		"commander": "^15.1.0",
-		"effect": "4.0.6",
+		"effect": "4.1.5",
 		"github-slugger": "2.0.0",
 		"ignore": "^7.0.17",
 		"marked": "^18.4.0",
