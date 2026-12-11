@@ -186,6 +186,23 @@ DESIGN.md §12 records design choices we deferred and the trigger that should br
 - Commit messages: imperative, lowercase prefix (`feat:`, `fix:`, `refactor:`, `docs:`, `ci:`, `chore:`, `build:`, `test:`). The one-line subject is the contract; bodies are encouraged when the _why_ isn't obvious.
 - PR titles match the same shape. Keep PRs small enough to review in one sitting.
 
+## Preview server security
+
+The browser preview reads the user's files, and any page open in their browser can send requests to
+`localhost`. `apps/house/src/serve/server.ts` therefore:
+
+- binds to `127.0.0.1` and answers only requests whose `Host` is `localhost:<port>` or
+  `127.0.0.1:<port>` (DNS rebinding), and whose `Origin`, if present, matches;
+- puts every route that touches the user's files under a random per-session token
+  (`/<token>/<path from root>`, live reload at `/__house/<token>/reload`), so knowing the port is
+  not enough;
+- serves the previewed document only at its own path, and other files only through
+  `resolvePreviewAsset` in `static.ts`: inert image and video extensions, inside the root after
+  `realpath`, no dotfile component and no `node_modules`. Every refusal is a 404.
+
+Do not add SVG, HTML, JS or CSS to that allowlist without a plan for script and style running in the
+preview's origin. `apps/house/test/serve-assets.test.ts` covers each refusal.
+
 ## Update notifier
 
 When a newer published version is available on npm, house prints a one-line notice in the footer at startup and a copy-pasteable upgrade tip on quit. With `--serve` there is no footer, so the same upgrade tip goes to stderr as soon as the check finishes; stdout only carries the URL lines, and the check never holds up shutdown. The registry response is capped at 64 KB: a larger body is abandoned mid-read and treated as no update. The check is opt-out: set `NO_UPDATE_NOTIFIER=1` (any non-empty, non-`0` value works) or pass `--no-update-check`. The check is also skipped under CI (any non-empty `CI` value).

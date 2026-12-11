@@ -114,7 +114,7 @@ try {
 			command: binary,
 			args: ["--no-update-check", "--root", startupRoot],
 			cwd: startupRoot,
-			cols: 80,
+			cols: 120,
 			rows: 24,
 			env: { ...artifactEnv, PATH: [launcherDirectory, sanitizedPath].join(delimiter) },
 			waitForData: false,
@@ -126,10 +126,11 @@ try {
 
 			step = "TUI did not serve the preview"
 			await session.press(["shift", "o"])
-			const screen = await session.waitForText(/serving at http:\/\/localhost:\d+|serve failed/, {
-				timeout: 15_000,
-			})
-			const url = screen.match(/http:\/\/localhost:\d+/)?.[0]
+			const screen = await session.waitForText(
+				/serving at http:\/\/localhost:\d+\/[0-9a-f]+\/|serve failed/,
+				{ timeout: 15_000 },
+			)
+			const url = screen.match(/http:\/\/localhost:\d+\/[0-9a-f]+\//)?.[0]
 			if (url === undefined) throw new Error("the footer reported a failure")
 			const urlForIpv4OnlyServer = url.replace("localhost", "127.0.0.1")
 			const response = await fetch(urlForIpv4OnlyServer, {

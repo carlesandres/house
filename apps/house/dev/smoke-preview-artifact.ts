@@ -130,7 +130,7 @@ const readUrl = async (): Promise<string> => {
 		const next = await reader.read()
 		if (next.done) throw new Error(`artifact exited before serving: ${output}`)
 		output += decoder.decode(next.value, { stream: true })
-		const match = output.match(/http:\/\/localhost:\d+/)
+		const match = output.match(/http:\/\/localhost:\d+\/[0-9a-f]+\//)
 		if (match !== null) return match[0]
 	}
 }
@@ -152,7 +152,7 @@ try {
 	)
 	assert(entryAssets.length >= 2, `${mode} artifact did not advertise both browser entries`)
 	for (const path of entryAssets) {
-		const asset = await fetch(`${url}${path}`)
+		const asset = await fetch(new URL(path, url))
 		assert(asset.status === 200, `${mode} artifact asset ${path} did not return 200`)
 		assert(
 			asset.headers.get("content-type")?.includes("javascript"),

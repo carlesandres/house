@@ -537,6 +537,7 @@ export const Browser = ({
 	const pushFooterNotice = (text: string, ttlMs = 2000): void =>
 		setFooterNoticeState({ text, ttlMs })
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
+	const previewRootRef = useRef<string | null>(null)
 	const pendingPreviewPathRef = useRef<string | null>(null)
 	// #145 selection preservation across an `all` re-walk. When the user
 	// toggles, we snapshot the currently selected path; once the new file set
@@ -1223,12 +1224,13 @@ export const Browser = ({
 			if (!handle) {
 				const serverAlreadyLoading = pendingPreviewPathRef.current !== null
 				pendingPreviewPathRef.current = file.absolutePath
+				previewRootRef.current = root
 				if (serverAlreadyLoading) return
 				void loadPreviewServer()
 					.then((startServer) => {
 						const path = pendingPreviewPathRef.current
 						if (!mountedRef.current || path === null) return
-						const started = startServer({ path })
+						const started = startServer({ path, root: previewRootRef.current ?? root })
 						serverRef.current = started
 						openInBrowser(started.url)
 						pushFooterNotice(`serving at ${started.url}`)
@@ -1241,13 +1243,13 @@ export const Browser = ({
 					})
 				return
 			}
-			if (handle.currentTarget() !== file.absolutePath) {
-				handle.setTarget(file.absolutePath)
+			if (handle.currentTarget() !== file.absolutePath || previewRootRef.current !== root) {
+				handle.setTarget(file.absolutePath, root)
+				previewRootRef.current = root
 			}
 			// Always re-open: if the user closed the tab, retargeting alone
-			// would leave them with nothing visible. `open`/`xdg-open` focus
-			// an existing tab on the same URL when one is open, so this is
-			// idempotent for the common case.
+			// would leave them with nothing visible. An open tab follows the
+			// retarget over live reload; re-opening may add a second tab.
 			openInBrowser(handle.url)
 			pushFooterNotice(`serving ${file.relativePath} at ${handle.url}`)
 		},

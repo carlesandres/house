@@ -326,7 +326,11 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 			port = n
 		}
 		const { startServer } = await import("./serve/server.ts")
-		const handle = startServer({ path: target, port })
+		const handle = startServer({
+			path: target,
+			port,
+			...(args.root === null ? {} : { root: discoveryRoot }),
+		})
 		console.log(`house serving ${target} at ${handle.url}`)
 		console.log("press ctrl+c to stop")
 		openInBrowser(handle.url)

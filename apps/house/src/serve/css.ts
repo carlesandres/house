@@ -152,7 +152,7 @@ table {
 th, td { padding: .4em .8em; border: 1px solid var(--border); }
 th { background: var(--code-bg); font-weight: 600; }
 hr { height: 1px; border: 0; background: var(--border); margin: 1.5em 0; }
-img { max-width: 100%; }
+img, video { max-width: 100%; }
 kbd {
 	display: inline-block;
 	padding: 3px 5px;

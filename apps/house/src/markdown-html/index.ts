@@ -116,6 +116,8 @@ const documentOptions: sanitizeHtml.IOptions = {
 		"thead",
 		"tr",
 		"ul",
+		"video",
+		"source",
 	],
 	allowedAttributes: {
 		a: ["href", "title"],
@@ -125,9 +127,18 @@ const documentOptions: sanitizeHtml.IOptions = {
 		ol: ["start"],
 		td: ["align", "colspan", "rowspan"],
 		th: ["align", "colspan", "rowspan"],
+		video: ["src", "poster", "controls", "muted", "loop", "playsinline", "width", "height"],
+		source: ["src", "type"],
 	},
 	allowedSchemes: ["http", "https", "mailto"],
-	allowedSchemesByTag: { img: ["http", "https"] },
+	allowedSchemesByTag: {
+		img: ["http", "https"],
+		// Relative URLs only: the preview's CSP allows media from itself alone.
+		video: [],
+		source: [],
+	},
+	allowedSchemesAppliedToAttributes: ["href", "src", "cite", "poster"],
+	selfClosing: [...sanitizeHtml.defaults.selfClosing, "source"],
 	allowProtocolRelative: false,
 	transformTags: {
 		input: (_tagName, attribs) => ({
