@@ -80,7 +80,6 @@ describe("splitEditorString", () => {
 })
 
 describe("resolveEditor", () => {
-	/** A PATH lookup that finds only the given names. */
 	const installed =
 		(...names: string[]) =>
 		(name: string): string | null =>

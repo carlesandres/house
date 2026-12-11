@@ -80,7 +80,7 @@ import { Sidebar } from "./Sidebar.tsx"
 import { StatusPopoverPanel } from "./StatusPopover.tsx"
 import { buildReaderEmptyStateTips, pickTipByRotation } from "./tips.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
-import { startServer, type ServerHandle } from "./serve/server.ts"
+import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
 import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
@@ -153,7 +153,6 @@ export interface BrowserProps {
 	readonly order?: BrowseOrder
 	/** Test seam: replaces the `$EDITOR` spawn. */
 	readonly launchEditor?: (options: OpenInEditorOptions) => Promise<EditorRunResult>
-	/** Test seam: replaces the `PATH` lookup for fallback editors. */
 	readonly findExecutable?: FindExecutable
 	/** Test seam: replaces exclusive empty-file create. */
 	readonly createEmptyFile?: (path: string) => Promise<CreateEmptyFileResult>
@@ -163,9 +162,11 @@ export interface BrowserProps {
 	readonly newFileMembershipTimeoutMs?: number
 	/** Test seam: seed the HTML preview server handle (skips startServer / `O`). */
 	readonly initialPreviewServer?: ServerHandle | null
+	readonly loadPreviewServer?: () => Promise<typeof startServer>
 }
 
 const defaultReadFile = (path: string): Promise<string> => Effect.runPromise(readFileText(path))
+const defaultLoadPreviewServer = async () => (await import("./serve/server.ts")).startServer
 
 const defaultDiscoveryPolicy: DiscoveryPolicy = {
 	revision: "house-markdown",
@@ -288,6 +289,7 @@ export const Browser = ({
 	renameFile = renameMarkdownFile,
 	newFileMembershipTimeoutMs = NEW_FILE_MEMBERSHIP_TIMEOUT_MS,
 	initialPreviewServer = null,
+	loadPreviewServer = defaultLoadPreviewServer,
 }: BrowserProps) => {
 	const renderer = useRenderer()
 	const { width, height } = useTerminalDimensions()
@@ -538,6 +540,8 @@ export const Browser = ({
 	const [notice, setNotice] = useState<Notice | null>(null)
 	const notify = createNotify(setNotice)
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
+	const previewRootRef = useRef<string | null>(null)
+	const pendingPreviewPathRef = useRef<string | null>(null)
 	// #145 selection preservation across an `all` re-walk. When the user
 	// toggles, we snapshot the currently selected path; once the new file set
 	// streams in, we restore selection by path. If the path isn't present in
@@ -857,8 +861,6 @@ export const Browser = ({
 			} finally {
 				if (mountedRef.current) await resumeOrExit()
 			}
-			// Success Notice first (a fallback one also says how to choose
-			// another editor); a reload or launch Error Notice below replaces it.
 			if (mountedRef.current && result.ok) notify.success(editorClosedNotice(editor))
 			// Only reload the in-memory cache when the edited file is the
 			// one currently displayed. Editing a sidebar-selected file that
@@ -942,7 +944,6 @@ export const Browser = ({
 		readonly isArmed: () => boolean
 		readonly disarm: () => void
 		readonly onReady: (() => void) | null
-		/** Error Notice shown when the file never joins the File Navigator. */
 		readonly timeoutNotice: string
 	}): Promise<void> => {
 		const stillWaiting = (): boolean =>
@@ -985,9 +986,8 @@ export const Browser = ({
 		void (async () => {
 			const created = await createEmptyFile(dest)
 			if (!mountedRef.current) return
-			if (task !== promptTaskGenRef.current) {
-				// The prompt was closed while the create ran, so its status line is
-				// gone: report the outcome as a Notice either way.
+			const promptClosedWhileCreating = task !== promptTaskGenRef.current
+			if (promptClosedWhileCreating) {
 				if (created.ok) notify.success(`created ${resolved.basename}`)
 				else if (created.reason === "already-exists")
 					notify.error(`${resolved.basename} already exists`)
@@ -1008,7 +1008,6 @@ export const Browser = ({
 				return
 			}
 			closePrompt(false)
-			// The editor's own Notice replaces this one once it closes.
 			notify.success(`created ${resolved.basename}`)
 			const query = filterInputRef.current
 			if (query.length > 0 && !queryWouldShowRelativePath(query, resolved.basename)) {
@@ -1059,9 +1058,12 @@ export const Browser = ({
 				newBasename: resolved.basename,
 			})
 			if (!mountedRef.current) return
-			if (task !== promptTaskGenRef.current) {
-				// The prompt was closed while the rename ran, so its status line is
-				// gone: report the outcome as a Notice either way.
+			if (renamed.ok && !renamed.noop) {
+				retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
+				if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
+			}
+			const promptClosedWhileRenaming = task !== promptTaskGenRef.current
+			if (promptClosedWhileRenaming) {
 				if (renamed.ok) {
 					if (!renamed.noop) notify.success(`renamed to ${resolved.basename}`)
 				} else if (renamed.reason === "already-exists") {
@@ -1086,7 +1088,6 @@ export const Browser = ({
 				setFilterInput(resolved.basename)
 				navigator.flushSearch(resolved.basename)
 			}
-			retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
 			pendingSelectionPathRef.current = dest
 			await waitForMembership({
 				dest,
@@ -1226,25 +1227,36 @@ export const Browser = ({
 		serveCurrent: () => {
 			const file = navigator.getSnapshot().selectedFile
 			if (!file) return
-			let handle = serverRef.current
+			const handle = serverRef.current
 			if (!handle) {
-				try {
-					handle = startServer({ path: file.absolutePath })
-					serverRef.current = handle
-					openInBrowser(handle.url)
-					notify.success(`serving at ${handle.url}`)
-				} catch (err) {
-					notify.error(`serve failed: ${String(err)}`)
-				}
+				const serverAlreadyLoading = pendingPreviewPathRef.current !== null
+				pendingPreviewPathRef.current = file.absolutePath
+				previewRootRef.current = root
+				if (serverAlreadyLoading) return
+				void loadPreviewServer()
+					.then((startServer) => {
+						const path = pendingPreviewPathRef.current
+						if (!mountedRef.current || path === null) return
+						const started = startServer({ path, root: previewRootRef.current ?? root })
+						serverRef.current = started
+						openInBrowser(started.url)
+						notify.success(`serving at ${started.url}`)
+					})
+					.catch((err: unknown) => {
+						if (mountedRef.current) notify.error(`serve failed: ${String(err)}`)
+					})
+					.finally(() => {
+						pendingPreviewPathRef.current = null
+					})
 				return
 			}
-			if (handle.currentTarget() !== file.absolutePath) {
-				handle.setTarget(file.absolutePath)
+			if (handle.currentTarget() !== file.absolutePath || previewRootRef.current !== root) {
+				handle.setTarget(file.absolutePath, root)
+				previewRootRef.current = root
 			}
 			// Always re-open: if the user closed the tab, retargeting alone
-			// would leave them with nothing visible. `open`/`xdg-open` focus
-			// an existing tab on the same URL when one is open, so this is
-			// idempotent for the common case.
+			// would leave them with nothing visible. An open tab follows the
+			// retarget over live reload; re-opening may add a second tab.
 			openInBrowser(handle.url)
 			notify.success(`serving ${file.relativePath} at ${handle.url}`)
 		},

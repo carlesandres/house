@@ -44,8 +44,7 @@ export interface BrowserCtx {
 	readonly quit: () => void
 	/** Start (or retarget) the HTML preview server on the focused file. */
 	readonly serveCurrent: () => void
-	/** Suspend the TUI, hand the TTY to the resolved editor
-	 *  (`$VISUAL`, `$EDITOR`, or a fallback; see io/editor.ts), resume and re-read on
+	/** Suspend the TUI, hand the TTY to the editor, resume and re-read on
 	 *  exit. No-op when nothing is selected; gating is the binding's job. */
 	readonly editCurrent: () => void
 	/** Open the New-file prompt. Gating for a missing editor / renderer lives in

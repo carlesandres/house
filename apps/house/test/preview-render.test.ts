@@ -101,6 +101,24 @@ const answer: number = 42
 		}
 	})
 
+	test("keeps inert video markup and drops its active attributes and unsafe URLs", async () => {
+		const renderer = createMarkdownRenderer()
+		try {
+			const result = await renderer.render(`
+<video src="recordings/demo.mp4" controls muted loop playsinline autoplay onplay="alert(1)"></video>
+
+<video poster="javascript:alert(1)" src="https://example.com/remote.mp4"><source src="clip.webm" type="video/webm"><source src="data:video/mp4,x"></video>
+`)
+			expect(result.html).toContain(
+				'<video src="recordings/demo.mp4" controls muted loop playsinline></video>',
+			)
+			expect(result.html).toContain('<source src="clip.webm" type="video/webm" />')
+			expect(result.html).not.toMatch(/javascript:|onplay|autoplay|data:video|example\.com/)
+		} finally {
+			await renderer.dispose()
+		}
+	})
+
 	test("discards noscript content even when an ancestor closes inside it", async () => {
 		const renderer = createMarkdownRenderer()
 		try {

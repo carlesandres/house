@@ -6,23 +6,26 @@
  * new file retargets the existing server (live-reload fires) instead of
  * spawning a second one.
  *
- * Live reload: an SSE endpoint at `/__reload` holds connections open and
- * pushes a `reload` event whenever the watched file changes. A new watcher
- * is created per `setTarget` call; the previous one is closed.
+ * Live reload: an SSE endpoint at `/__house/<token>/reload` holds
+ * connections open and pushes a `reload` event whenever the watched file
+ * changes. A new watcher is created per `setTarget` call; the previous one is
+ * closed.
  */
 
-import { basename } from "node:path"
+import { randomBytes } from "node:crypto"
+import { basename, dirname, relative, resolve, sep } from "node:path"
 import { watch, type FSWatcher } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createMarkdownRenderer } from "../markdown-html/index.ts"
 import { getPreviewAssets } from "./assets.ts"
 import { renderHtml } from "./render.ts"
+import { isInside, resolvePreviewAsset } from "./static.ts"
 
 export interface ServerHandle {
-	/** Base URL, e.g. http://localhost:51234 */
+	/** URL to open, e.g. http://localhost:51234/<token>/ */
 	readonly url: string
 	/** Swap which file is served. Pushes a reload to connected clients. */
-	setTarget(path: string): void
+	setTarget(path: string, root?: string): void
 	/** Path currently being served. */
 	currentTarget(): string
 	stop(): Promise<void>
@@ -30,6 +33,7 @@ export interface ServerHandle {
 
 export interface StartOptions {
 	readonly path: string
+	readonly root?: string
 	/** 0 = OS-assigned. */
 	readonly port?: number
 	readonly render?: typeof renderHtml
@@ -40,17 +44,31 @@ type ReloadController = ReadableStreamDefaultController<Uint8Array>
 const encoder = new TextEncoder()
 const sseEvent = (event: string, data = ""): Uint8Array =>
 	encoder.encode(`event: ${event}\ndata: ${data}\n\n`)
-const supersededHtml =
+const supersededHtml = (reloadHref: string): string =>
 	'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
 	"<title>Preview changed</title></head><body><p>Preview target changed.</p>" +
-	'<p><a href="/">Reload</a></p></body></html>'
+	`<p><a href="${reloadHref}">Reload</a></p></body></html>`
+
+const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
+const safeDecode = (path: string): string | null => {
+	try {
+		return decodeURIComponent(path)
+	} catch {
+		return null
+	}
+}
 
 export const startServer = ({
 	path,
+	root: initialRoot,
 	port = 0,
 	render: renderDocument = renderHtml,
 }: StartOptions): ServerHandle => {
 	let target = path
+	let root = resolve(initialRoot ?? dirname(path))
+	const token = randomBytes(16).toString("hex")
+	const filePrefix = `/${token}/`
+	const reloadPath = `/__house/${token}/reload`
 	let revision = 0
 	let watcherGeneration = 0
 	let stopped = false
@@ -59,10 +77,20 @@ export const startServer = ({
 	const clients = new Set<ReloadController>()
 	const renderer = createMarkdownRenderer()
 
+	const documentLocation = (): { root: string; relativePath: string } => {
+		const absolute = resolve(target)
+		if (isInside(root, absolute)) {
+			return { root, relativePath: relative(root, absolute).split(sep).join("/") }
+		}
+		return { root: dirname(absolute), relativePath: basename(absolute) }
+	}
+	const documentPath = () => filePrefix + encodePath(documentLocation().relativePath)
+
 	const broadcastReload = () => {
+		const event = sseEvent("reload", documentPath())
 		for (const c of clients) {
 			try {
-				c.enqueue(sseEvent("reload"))
+				c.enqueue(event)
 			} catch {
 				clients.delete(c)
 			}
@@ -101,7 +129,7 @@ export const startServer = ({
 
 	const securityHeaders = {
 		"content-security-policy":
-			"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' http: https:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+			"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' http: https:; media-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		"x-content-type-options": "nosniff",
 		"referrer-policy": "no-referrer",
 	}
@@ -130,7 +158,7 @@ export const startServer = ({
 					headers: { ...securityHeaders, allow: "GET, HEAD" },
 				})
 			}
-			if (url.pathname === "/__reload") {
+			if (url.pathname === reloadPath) {
 				if (req.method === "HEAD") {
 					return new Response(null, { status: 405, headers: securityHeaders })
 				}
@@ -147,6 +175,7 @@ export const startServer = ({
 						clients.add(controller)
 						// Initial comment keeps some proxies from buffering.
 						controller.enqueue(encoder.encode(": connected\n\n"))
+						controller.enqueue(sseEvent("target", documentPath()))
 					},
 					cancel() {
 						if (ctrl) clients.delete(ctrl)
@@ -185,8 +214,29 @@ export const startServer = ({
 					})
 				}
 			}
-			if (url.pathname !== "/") {
+			if (url.pathname === `/${token}` || url.pathname === filePrefix) {
+				return new Response(null, {
+					status: 302,
+					headers: { ...securityHeaders, location: documentPath(), "cache-control": "no-store" },
+				})
+			}
+			if (!url.pathname.startsWith(filePrefix)) {
 				return new Response("not found", { status: 404, headers: securityHeaders })
+			}
+			const requestedPath = url.pathname.slice(filePrefix.length)
+			const current = documentLocation()
+			if (safeDecode(requestedPath) !== current.relativePath) {
+				const asset = await resolvePreviewAsset(current.root, requestedPath)
+				if (asset === null) {
+					return new Response("not found", { status: 404, headers: securityHeaders })
+				}
+				return new Response(Bun.file(asset.path), {
+					headers: {
+						...securityHeaders,
+						"content-type": asset.contentType,
+						"cache-control": "no-cache",
+					},
+				})
 			}
 			for (let attempt = 0; attempt < 2; attempt += 1) {
 				const snapshotTarget = target
@@ -200,6 +250,7 @@ export const startServer = ({
 						clientAssetPath: assets.clientPath,
 						mermaidAssetPath: assets.mermaidPath,
 						origin: requestOrigin,
+						reloadPath,
 						renderer,
 					})
 					if (snapshotRevision !== revision) continue
@@ -221,7 +272,7 @@ export const startServer = ({
 					})
 				}
 			}
-			return new Response(supersededHtml, {
+			return new Response(supersededHtml(filePrefix), {
 				status: 503,
 				headers: {
 					...securityHeaders,
@@ -232,12 +283,13 @@ export const startServer = ({
 		},
 	})
 
-	const url = `http://localhost:${server.port}`
+	const url = `http://localhost:${server.port}${filePrefix}`
 
 	return {
 		url,
 		currentTarget: () => target,
-		setTarget: (next) => {
+		setTarget: (next, nextRoot) => {
+			if (nextRoot !== undefined) root = resolve(nextRoot)
 			if (next === target) {
 				broadcastReload()
 				return

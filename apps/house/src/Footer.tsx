@@ -40,8 +40,6 @@ export interface FooterProps<C> {
 	readonly bindings: readonly KeyBinding<C>[]
 	readonly ctx: C
 	readonly width: number
-	/** The active Notice. An Error Notice renders in the `error` colour, the
-	 *  other kinds in `primary`. */
 	readonly notice?: Pick<Notice, "kind" | "text"> | null
 	/** Persistent status line (e.g. "indexing… 42"). Distinct from `notice`:
 	 *  it never clears itself; the caller clears it when the underlying

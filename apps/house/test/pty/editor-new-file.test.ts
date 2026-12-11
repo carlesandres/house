@@ -3,9 +3,6 @@
  * markdown file at the Discovery Root, selects it, and hands that path to
  * `$EDITOR` (the same Open in editor path as `E`).
  *
- * A second case unsets `$VISUAL` and `$EDITOR` and puts only a fake `vim`
- * on `PATH`, so `N` must open its prompt via the fallback editor.
- *
  * Off by default. Run with: `HOUSE_PTY=1 bun test test/pty/`.
  */
 
@@ -70,9 +67,6 @@ async function launchHouse(
 	return session
 }
 
-/** Press `N`, create `created.md`, and wait for the fake editor's edit.
- *  `notice`, when given, is awaited before the edit: a Notice clears itself
- *  after 2 s, and waitForText polls every few ms. */
 async function createAndExpectEdited(
 	session: Session,
 	targetMarker: string,

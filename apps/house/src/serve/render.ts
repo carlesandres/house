@@ -64,6 +64,7 @@ export interface RenderHtmlOptions {
 	readonly clientAssetPath?: string
 	readonly mermaidAssetPath?: string
 	readonly origin?: string
+	readonly reloadPath?: string
 	readonly renderer?: ReturnType<typeof createMarkdownRenderer>
 }
 
@@ -81,6 +82,10 @@ export const renderHtml = async (
 		options.origin === undefined
 			? ""
 			: `<meta name="house-preview-origin" content="${escapeHtml(options.origin)}">`
+	const reloadMeta =
+		options.reloadPath === undefined
+			? ""
+			: `<meta name="house-reload-path" content="${escapeHtml(options.reloadPath)}">`
 	const mermaidMeta =
 		result.hasMermaid && options.mermaidAssetPath !== undefined
 			? `<meta name="house-mermaid-asset" content="${escapeHtml(options.mermaidAssetPath)}">`
@@ -92,6 +97,7 @@ export const renderHtml = async (
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${originMeta}
+${reloadMeta}
 ${mermaidMeta}
 <title>${escapeHtml(title)}</title>
 <style>${css}\n${markdownHtmlCss}</style>

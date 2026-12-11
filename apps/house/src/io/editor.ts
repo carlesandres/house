@@ -8,48 +8,26 @@
  * command-injection risk for paths containing shell metacharacters.
  *
  * Resolution order: `$VISUAL` → `$EDITOR` → the first of `vim`, `nano`,
- * `vi` found on `PATH` → `null`. The fallback names are fixed here, never
- * built from input, and are all terminal editors (GUI editors don't work
- * with the suspend-and-resume hand-off, see #126). When a fallback is used
- * the caller names it in a Success Notice along with how to choose another;
- * when nothing is found, or a set variable holds no command, the caller
- * shows an Error Notice instead. `E` and `N` both go through
- * `resolveEditor`, so they always agree. See ADR 0002 (amended by HOU-329).
- *
- * House hands the terminal to the editor, so it can't capture the editor's
- * own error output. Editor Error Notices name the program and where it came
- * from (`$VISUAL`, `$EDITOR`, or the fallback list) instead.
+ * `vi` found on `PATH`. See ADR 0002's amendment.
  */
 
 import { basename } from "node:path"
 
-/** The environment variables House reads an editor from, in order. */
 export type EditorVariable = "VISUAL" | "EDITOR"
 
 export interface ResolvedEditor {
 	readonly cmd: string
 	readonly args: readonly string[]
-	/** The variable the command came from, or `fallback` when House picked it
-	 *  from {@link FALLBACK_EDITORS}. */
 	readonly source: EditorVariable | "fallback"
 }
 
-/** Outcome of {@link resolveEditor}. */
 export type EditorResolution =
 	| { readonly ok: true; readonly editor: ResolvedEditor }
-	/** The variable is set but holds no command (e.g. `EDITOR='""'`). */
 	| { readonly ok: false; readonly reason: "no-command"; readonly variable: EditorVariable }
-	/** Neither variable is set and no fallback editor is installed. */
 	| { readonly ok: false; readonly reason: "none-found" }
 
-/**
- * Terminal editors tried, in order, when `$VISUAL` and `$EDITOR` are unset.
- * `vim` is the long-standing Unix default, `nano` shows its shortcuts on
- * screen, and plain `vi` is the POSIX last resort.
- */
 export const FALLBACK_EDITORS = ["vim", "nano", "vi"] as const
 
-/** Looks a program name up on `PATH`; returns its path or `null`. */
 export type FindExecutable = (name: string) => string | null
 
 const findOnPath: FindExecutable = (name) => Bun.which(name)
@@ -129,14 +107,6 @@ export const splitEditorString = (input: string): string[] => {
 	return tokens
 }
 
-/**
- * Pick the user's editor. `$VISUAL` or `$EDITOR` wins when either is set
- * to a non-empty, non-whitespace value. Otherwise the first of
- * {@link FALLBACK_EDITORS} that `findExecutable` finds is used.
- *
- * `env` and `findExecutable` are parameterised so tests depend on neither
- * `process.env` nor what the machine has installed.
- */
 export const resolveEditor = (
 	env: Readonly<Record<string, string | undefined>>,
 	findExecutable: FindExecutable = findOnPath,
@@ -144,8 +114,6 @@ export const resolveEditor = (
 	for (const variable of ["VISUAL", "EDITOR"] as const) {
 		const raw = pickEnv(env[variable])
 		if (raw == null) continue
-		// A set variable is the user's choice, even when it doesn't parse to a
-		// command (e.g. `VISUAL='""'`); don't silently swap in a fallback.
 		const [cmd, ...args] = splitEditorString(raw)
 		return cmd
 			? { ok: true, editor: { cmd, args, source: variable } }
@@ -159,7 +127,6 @@ export const resolveEditor = (
 	return { ok: false, reason: "none-found" }
 }
 
-/** Error Notice text for an editor that could not be resolved. */
 export const unresolvedEditorNotice = (
 	resolution: Extract<EditorResolution, { ok: false }>,
 ): string =>
@@ -167,22 +134,18 @@ export const unresolvedEditorNotice = (
 		? `$${resolution.variable} has no command in it`
 		: "no editor found · set $EDITOR or install vim or nano"
 
-/** The editor's program name and where it came from, e.g. `vim (from $EDITOR)`. */
 const describeEditor = (editor: ResolvedEditor): string =>
 	editor.source === "fallback"
 		? `${editor.cmd} (fallback)`
 		: `${editor.cmd} (from $${editor.source})`
 
-/** Success Notice text once the editor closes normally. A fallback editor's
- *  Notice also says how to choose another. Only the program's file name is
- *  shown (`subl`, not `/Applications/Sublime Text/subl`) so it fits the
- *  footer; Error Notices keep the full command. */
+/** Only the program's file name fits the footer (`subl`, not
+ *  `/Applications/Sublime Text/subl`); Error Notices keep the full command. */
 export const editorClosedNotice = (editor: ResolvedEditor): string =>
 	editor.source === "fallback"
 		? `opened in ${editor.cmd} · set $EDITOR to choose your editor`
 		: `opened in ${basename(editor.cmd)}`
 
-/** Error Notice text for an editor session that failed. */
 export const editorFailedNotice = (
 	editor: ResolvedEditor,
 	result: Extract<EditorRunResult, { ok: false }>,
@@ -211,11 +174,7 @@ export type EditorRunResult =
 	| { readonly ok: true; readonly exitCode: number }
 	| {
 			readonly ok: false
-			/** `not-found`: no such program. `spawn-failed`: it exists but
-			 *  couldn't start (e.g. not executable). `non-zero`: it ran and
-			 *  exited with a failure code. */
 			readonly reason: "not-found" | "spawn-failed" | "non-zero"
-			/** The exit code, or the error code / message for a failed start. */
 			readonly detail: string
 	  }
 

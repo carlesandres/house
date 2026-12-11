@@ -1921,6 +1921,51 @@ describe("Browser — reader [ / ] navigates files", () => {
 	})
 })
 
+const withoutBrowserLauncher = async <T,>(body: () => Promise<T>): Promise<T> => {
+	const savedPath = process.env.PATH
+	process.env.PATH = mkdtempSync(join(tmpdir(), "house-no-launcher-"))
+	fixtureRoots.push(process.env.PATH)
+	try {
+		return await body()
+	} finally {
+		process.env.PATH = savedPath
+	}
+}
+
+const pressServeWithoutLauncher = <T,>(settled: () => Promise<T>): Promise<T> =>
+	withoutBrowserLauncher(async () => {
+		await act(async () => {
+			setup!.mockInput.pressKey("o", { shift: true })
+		})
+		return settled()
+	})
+
+const fakePreviewLoader = (url: string, gate?: Promise<void>) => {
+	const preview = {
+		loads: 0,
+		started: [] as string[],
+		startedRoots: [] as (string | undefined)[],
+		serving: null as string | null,
+	}
+	const load = async () => {
+		preview.loads += 1
+		await gate
+		return ({ path, root }: { path: string; root?: string }) => {
+			preview.started.push(path)
+			preview.startedRoots.push(root)
+			preview.serving = path
+			return {
+				url,
+				setTarget: (next: string) => {
+					preview.serving = next
+				},
+				currentTarget: () => preview.serving!,
+				stop: async () => {},
+			}
+		}
+	}
+	return { preview, load }
+}
 describe("Browser — open in browser (shift+o)", () => {
 	test("shift+o retargets the running preview to the selected file", async () => {
 		const root = makeFiles(["a.md", "b.md"])
@@ -1948,22 +1993,120 @@ describe("Browser — open in browser (shift+o)", () => {
 			)
 		})
 		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
-		// No launcher on PATH, so openInBrowser's spawn fails quietly instead of opening a browser.
-		const savedPath = process.env.PATH
-		process.env.PATH = mkdtempSync(join(tmpdir(), "house-no-launcher-"))
-		fixtureRoots.push(process.env.PATH)
-		let frame: string
-		try {
-			await act(async () => {
-				setup!.mockInput.pressKey("o", { shift: true })
-			})
-			// Restore PATH only once the command has visibly run, so a late dispatch can't spawn.
-			frame = await waitForFrameContaining("serving a.md at http://localhost:0")
-		} finally {
-			process.env.PATH = savedPath
-		}
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving a.md at http://localhost:0"),
+		)
 		expect(setTargets).toEqual([join(root, "a.md")])
 		expect(frame).toContain("serving a.md at http://localhost:0")
+	})
+
+	test("the first shift+o loads the preview server and starts it on the selected file", async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		const { preview, load } = fakePreviewLoader("http://localhost:1")
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A", "b.md": "# B" })}
+					loadPreviewServer={load}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		expect(preview.loads).toBe(0)
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving at http://localhost:1"),
+		)
+		expect(frame).toContain("serving at http://localhost:1")
+		expect(preview.loads).toBe(1)
+		expect(preview.started).toEqual([join(root, "a.md")])
+		expect(preview.startedRoots).toEqual([root])
+	})
+
+	test("a second shift+o while the server loads serves the newer selection once", async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:2", gate.promise)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A", "b.md": "# B" })}
+					loadPreviewServer={load}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await act(async () => {
+			setup!.mockInput.pressKey("j")
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
+		await pressServeWithoutLauncher(async () => {
+			gate.resolve()
+			await waitForCondition(() => preview.serving === join(root, "b.md"), "b.md being served")
+		})
+		expect(preview.loads).toBe(1)
+		expect(preview.started).toEqual([join(root, "b.md")])
+		expect(preview.startedRoots).toEqual([root])
+	})
+
+	test("a preview server that finishes loading after unmount is not started", async () => {
+		const root = makeFiles(["a.md"])
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:3", gate.promise)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A" })}
+					loadPreviewServer={load}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await destroyTestRenderer(setup)
+		setup = null
+		gate.resolve()
+		await yieldMacrotask()
+		expect(preview.started).toEqual([])
+	})
+
+	test("a preview server that fails to load is reported and the next shift+o tries again", async () => {
+		const root = makeFiles(["a.md"])
+		const { load } = fakePreviewLoader("http://localhost:5")
+		let attempts = 0
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={makeReader({ "a.md": "# A" })}
+					loadPreviewServer={() =>
+						++attempts === 1 ? Promise.reject(new Error("no preview module")) : load()
+					}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "a.md"))
+		const failed = await pressServeWithoutLauncher(() => waitForFrameContaining("serve failed"))
+		expect(failed).toContain("serve failed: Error: no preview module")
+		const frame = await pressServeWithoutLauncher(() =>
+			waitForFrameContaining("serving at http://localhost:5"),
+		)
+		expect(frame).toContain("serving at http://localhost:5")
 	})
 })
 
@@ -2071,7 +2214,6 @@ describe("Browser — editor", () => {
 			expect(resumes).toBe(1)
 		}))
 
-	/** Run with `$VISUAL` and `$EDITOR` both unset. */
 	const withoutEditorVars = async (fn: () => Promise<void>) => {
 		const prevEditor = process.env.EDITOR
 		const prevVisual = process.env.VISUAL
@@ -2091,8 +2233,7 @@ describe("Browser — editor", () => {
 		readonly findExecutable: (name: string) => string | null
 		readonly launched: OpenInEditorOptions[]
 		readonly result?: EditorRunResult
-		/** Resolves before the editor "closes", so a test can look in between. */
-		readonly closed?: Promise<void>
+		readonly editorStaysOpenUntil?: Promise<void>
 	}) => {
 		await act(async () => {
 			setup = await renderBrowser(
@@ -2104,7 +2245,7 @@ describe("Browser — editor", () => {
 					findExecutable={opts.findExecutable}
 					launchEditor={async (options) => {
 						opts.launched.push(options)
-						await opts.closed
+						await opts.editorStaysOpenUntil
 						return opts.result ?? { ok: true, exitCode: 0 }
 					}}
 				/>,
@@ -2134,17 +2275,17 @@ describe("Browser — editor", () => {
 	test("the fallback Success Notice appears only once the editor closes", () =>
 		withoutEditorVars(async () => {
 			const launched: OpenInEditorOptions[] = []
-			const closed = deferred<void>()
+			const closeEditor = deferred<void>()
 			await renderForEditor({
 				findExecutable: (name) => (name === "vim" ? "/usr/bin/vim" : null),
 				launched,
-				closed: closed.promise,
+				editorStaysOpenUntil: closeEditor.promise,
 			})
 			await waitForFrame(() => launched.length > 0)
 			expect(launched).toHaveLength(1)
 			expect(setup!.captureCharFrame()).not.toContain("opened in")
 			await act(async () => {
-				closed.resolve()
+				closeEditor.resolve()
 			})
 			const frame = await waitForFrameContaining("opened in vim")
 			expect(frame).toContain("opened in vim · set $EDITOR to choose your editor")
@@ -5127,7 +5268,6 @@ describe("Browser — updateNotice", () => {
 		await setup!.renderOnce()
 		expect(setup!.captureCharFrame()).toContain(TEXT)
 
-		// Poll for the cleared footer instead of sleeping past the display time.
 		const frame = await waitForFrame((f) => !f.includes(TEXT))
 		expect(frame).not.toContain(TEXT)
 		expect(frame).toContain("q quit")
@@ -5733,7 +5873,6 @@ describe("Browser — new file prompt", () => {
 				() => readerTitleContains(setup!.captureCharFrame(), "foo.md"),
 				"selected foo.md",
 			)
-			// The editor's Success Notice replaces `created foo.md` once it closes.
 			await waitUntil(
 				() => setup!.captureCharFrame().includes("opened in true"),
 				"editor Success Notice",
@@ -6096,7 +6235,6 @@ describe("Browser — new file prompt", () => {
 			expect(launched).toEqual([])
 			const frame = setup!.captureCharFrame()
 			expect(frame).not.toContain("isn't in the file list")
-			// The editor never opened, so the create's Success Notice is the outcome.
 			expect(frame).toContain("created ghost.md")
 		})
 	})
@@ -6498,6 +6636,99 @@ describe("Browser — rename prompt", () => {
 		})
 		await waitUntil(() => existsSync(join(root, "renamed.md")), "renamed.md")
 		expect(setTargets).toEqual([])
+	})
+
+	test("renaming while the preview server loads starts it on the new name", async () => {
+		const root = makeFiles(["a.md", "other.md"])
+		writeFileSync(join(root, "a.md"), "A")
+		const dest = join(root, "renamed.md")
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:4", gate.promise)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={async () => ""}
+					onQuit={() => {}}
+					loadPreviewServer={load}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await openRename()
+		await act(async () => {
+			clearInput(4)
+			typeName("renamed")
+			setup!.mockInput.pressEnter()
+		})
+		const renamedFrame = await waitForFrame((frame) => readerTitleContains(frame, "renamed.md"))
+		expect(readerTitleContains(renamedFrame, "renamed.md")).toBe(true)
+		await withoutBrowserLauncher(async () => {
+			gate.resolve()
+			await waitForCondition(() => preview.started.length === 1, "the server start")
+		})
+		expect(preview.started).toEqual([dest])
+	})
+
+	test("a rename that finishes after its prompt was dismissed still moves the loading preview", async () => {
+		const root = makeFiles(["a.md", "other.md"])
+		const source = join(root, "a.md")
+		const dest = join(root, "renamed.md")
+		const gate = deferred<void>()
+		const { preview, load } = fakePreviewLoader("http://localhost:6", gate.promise)
+		const renameRequested = deferred<void>()
+		const rename = deferred<void>()
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					readFile={async () => ""}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					renameFile={async () => {
+						renameRequested.resolve()
+						await rename.promise
+						return { ok: true, from: source, to: dest }
+					}}
+					loadPreviewServer={load}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await pressServeWithoutLauncher(() =>
+			waitForCondition(() => preview.loads === 1, "the server load"),
+		)
+		await openRename()
+		await act(async () => {
+			clearInput(4)
+			typeName("renamed")
+			setup!.mockInput.pressEnter()
+		})
+		await act(async () => {
+			await renameRequested.promise
+		})
+		await act(async () => {
+			setup!.mockInput.pressEscape()
+		})
+		await waitForCondition(
+			() => !setup!.captureCharFrame().includes("esc cancel"),
+			"the rename prompt to close",
+		)
+		await act(async () => {
+			rename.resolve()
+		})
+		const frame = await waitForFrameContaining("renamed to renamed.md")
+		expect(frame).toContain("renamed to renamed.md")
+		await withoutBrowserLauncher(async () => {
+			gate.resolve()
+			await waitForCondition(() => preview.started.length === 1, "the server start")
+		})
+		expect(preview.started).toEqual([dest])
 	})
 
 	test("palette lists Rename… when a file is selected", async () => {

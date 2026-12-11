@@ -5,11 +5,6 @@
  * (no real editor in CI) and also exercises the POSIX shell-split path
  * since the env value contains arguments (`bun <script>`).
  *
- * With `$VISUAL` and `$EDITOR` unset, House falls back to the first of
- * `vim` → `nano` → `vi` on `PATH`. Those cases point `PATH` at a temp dir
- * holding only the fake editors we want House to find, so the result
- * doesn't depend on what the machine has installed.
- *
  * Off by default. Run with: `HOUSE_PTY=1 bun test test/pty/`.
  */
 
@@ -60,9 +55,6 @@ await Bun.write(path, prev + "\\n## ${targetMarker}\\n")
 	return { vault: dir, editorCmd, targetMarker }
 }
 
-/** A `PATH` dir holding fake editors under the given names. Each one runs
- *  the fixture's fake-editor script on its file argument, or, with
- *  `exitCode`, exits with that code without touching the file. */
 function makeFakeBin(
 	vault: string,
 	names: readonly string[],
@@ -103,7 +95,6 @@ async function launchHouse(
 	return session
 }
 
-/** Wait for discovery, focus the reader, and press `E`. */
 async function pressEditOnNote(session: Session): Promise<void> {
 	await session.waitForText(/note\.md/, { timeout: 5_000 })
 	await session.waitIdle({ timeout: 500 }).catch(() => {})
@@ -155,14 +146,11 @@ describe.skipIf(!RUN)("`E` suspends, edits, resumes, reloads (PTY)", () => {
 describe.skipIf(!RUN)("`E` with $VISUAL and $EDITOR unset (PTY)", () => {
 	test("opens the first fallback editor on PATH and names it in the footer", async () => {
 		const { vault, targetMarker } = makeFixture()
-		// No `vim`, so House should skip to `nano` (and not reach `vi`).
 		const bin = makeFakeBin(vault, ["nano", "vi"])
 		const session = await launchHouse(vault, { EDITOR: "", PATH: bin })
 
 		await pressEditOnNote(session)
 
-		// The Success Notice clears itself after 2 s, so wait for it first
-		// (waitForText polls every few ms); the reload follows it.
 		await session.waitForText(/opened in nano · set \$EDITOR to choose your editor/, {
 			timeout: 5_000,
 		})
