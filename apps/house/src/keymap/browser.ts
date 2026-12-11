@@ -44,10 +44,10 @@ export interface BrowserCtx {
 	readonly quit: () => void
 	/** Start (or retarget) the HTML preview server on the focused file. */
 	readonly serveCurrent: () => void
-	/** Suspend the TUI, hand the TTY to `$EDITOR`, resume and re-read on
+	/** Suspend the TUI, hand the TTY to the editor, resume and re-read on
 	 *  exit. No-op when nothing is selected; gating is the binding's job. */
 	readonly editCurrent: () => void
-	/** Open the New-file prompt. Gating for `$EDITOR` / renderer lives in
+	/** Open the New-file prompt. Gating for a missing editor / renderer lives in
 	 *  the action; the binding itself is focus-agnostic and selection-free. */
 	readonly openNewFilePrompt: () => void
 	/** Open the Rename prompt for the selected file. Gated on `hasSelected`

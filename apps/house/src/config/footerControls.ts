@@ -1,7 +1,7 @@
 /**
  * Derive Footer StatusIndicator descriptors from `@house/options` footer
  * opt-ins and the live session. House supplies optional per-key Activate
- * overrides when setting the value alone is not enough (theme apply, notices).
+ * overrides when setting the value alone is not enough (theme apply, Info Notices).
  */
 
 import {

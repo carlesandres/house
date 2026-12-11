@@ -1,6 +1,6 @@
 # ADR 0002: Replace nameless `N` with prompt-create-select-edit
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-10 (see [Amendment](#amendment-2026-12-10-fallback-editor))
 - Date: 2026-08-23
 
 House’s **New file** action (`N` / `shift+n`) used to suspend the TUI and hand `$EDITOR` the
@@ -36,6 +36,8 @@ most one floating overlay; footer notices close floating overlays).
 - Remove `editNewInRoot` (cwd, no path). Do not keep a second nameless-editor command.
 - If `$VISUAL` / `$EDITOR` is unset, do not open the prompt; keep the footer notice
   `set $EDITOR or $VISUAL to use N`. Renderer-unavailable stays a footer notice, same as `E`.
+  **Superseded by the [Amendment](#amendment-2026-12-10-fallback-editor):** with both unset,
+  House now falls back to an installed terminal editor and only refuses when none is found.
 
 ### Prompt
 
@@ -198,7 +200,8 @@ Editor spawn / non-zero after a successful create: file stays selected; same foo
 
 - [ ] `shift+n` still dispatches `file.new` with and without a selection; plain `n` does not.
 - [ ] Palette lists `New file…`; no footer hint on the binding.
-- [ ] Unset `$EDITOR`/`$VISUAL`: prompt never opens; footer `set $EDITOR or $VISUAL to use N`.
+- [ ] ~~Unset `$EDITOR`/`$VISUAL`: prompt never opens; footer `set $EDITOR or $VISUAL to use N`.~~
+      Superseded by the amendment's checks below.
 - [ ] Prompt shows title `New file`, placeholder `File name`, hints `enter create  esc cancel`.
 - [ ] Esc closes, restores prior focus, query and selection unchanged; input is not rewritten
       while typing.
@@ -229,3 +232,62 @@ Editor spawn / non-zero after a successful create: file stays selected; same foo
   keeping the modal pending or editing by path.
 - A second House prompt needs the same shell — extract per #248 rather than copying.
 - `useKeyboard` overlay branches become hard to follow — then `DESIGN.md` §12 keymap composition.
+
+## Amendment (2026-12-10): fallback editor
+
+Tracked in [#425](https://github.com/carlesandres/house/issues/425) (HOU-329).
+
+**What changed.** The original decision said that when `$VISUAL` and `$EDITOR` are both unset,
+`N` does not open its prompt and the footer shows `set $EDITOR or $VISUAL to use N`. That rule is
+reversed. Many people never set either variable, yet almost every macOS and Linux machine has a
+terminal editor installed. Git and Debian's `sensible-editor` fall back the same way.
+
+**New rule.** `E` and `N` share one resolution (`resolveEditor` in `apps/house/src/io/editor.ts`):
+
+1. `$VISUAL`, then `$EDITOR`, when set to a non-blank value. Unchanged for people who set them.
+2. Otherwise the first of `vim` → `nano` → `vi` found on `PATH`. The names are fixed in code and
+   are all terminal editors; GUI editors don't work with the suspend-and-resume hand-off (#126).
+   `vim` is the long-standing Unix default, `nano` shows its shortcuts on screen, and `vi` is the
+   POSIX last resort.
+3. Otherwise no editor: `N` does not open its prompt and `E` does nothing, and the footer shows
+   `no editor found · set $EDITOR or install vim or nano`.
+
+When a fallback editor is used, a Success Notice names it after the editor exits, with how to
+choose another: `opened in vim · set $EDITOR to choose your editor`. Both editor messages use the
+shared Notice display time (see the note below). The file path is still passed as its own argv
+element, never through a shell.
+
+**Options left for later.** Asking Git (`git var GIT_EDITOR`, which honours `core.editor`), a House
+`editor` config key, and Debian's `editor` / `sensible-editor`. See #425 for the trade-offs.
+
+**Verification (replaces the unset-editor check above).**
+
+- [ ] `$VISUAL` or `$EDITOR` set: that editor is used and no fallback lookup happens.
+- [ ] Both unset or blank: the first of `vim`, `nano`, `vi` on `PATH` is used for `E` and for `N`'s
+      hand-off, and the footer shows `opened in <name> · set $EDITOR to choose your editor`.
+- [ ] Both unset and none installed: `N`'s prompt never opens, `E` does nothing, and the footer
+      shows `no editor found · set $EDITOR or install vim or nano`.
+- [ ] Covered by `apps/house/test/editor.test.ts` (injected `PATH` lookup) and the PTY tests
+      `apps/house/test/pty/editor-flow.test.ts` and `editor-new-file.test.ts`.
+
+## Note (2026-12-10): Notices
+
+Tracked in [#425](https://github.com/carlesandres/house/issues/425) (HOU-329), after the first review
+of the fallback-editor change. The decisions above stand; only the names and three details change.
+
+- **Terms.** "Footer notice" is now a **Notice** with a kind (`CONTEXT.md`): a **Success Notice**
+  when an action finished, an **Error Notice** when it failed, an **Info Notice** for a state
+  change. `pushFooterNotice(text, ttl)` is replaced by `notify.success` / `notify.error` /
+  `notify.info` (`apps/house/src/notice.ts`). Read "footer notice" and `pushFooterNotice` above in
+  that sense; the rule that prompt-scoped messages stay out of Notices is unchanged.
+- **One display time.** "The existing TTL" in *Feedback split* is the shared Notice display time,
+  editor messages included.
+- **Every action ends with a Notice.** After a create, `N` shows the Success Notice
+  `created <basename>`; once the editor closes, the editor's Success Notice or Error Notice replaces
+  it. The membership timeout (`created <basename>, but it isn't in the file list`) is an Error
+  Notice. If the prompt is closed while the create runs, a failed create is reported as an Error
+  Notice, since the prompt's status line is gone.
+- **Editor Error Notices name the program and its source**, since House can't capture the
+  editor's own error output: `$EDITOR "vimm" not found`, `vim (from $EDITOR) exited 1`,
+  `vim (fallback) exited 1`. A `$VISUAL` or `$EDITOR` that is set but holds no command shows
+  `$EDITOR has no command in it` (or `$VISUAL …`) instead of `no editor found`.

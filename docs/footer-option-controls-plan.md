@@ -34,7 +34,7 @@ option in `@house/options` / `houseOptions`, not hand-wired in `Browser.tsx`.
 - DESIGN.md treats the footer as **essential operational chrome**, not a second
   settings panel. Most actions stay in the command palette.
 - Theme/tone already mutate through the same session (`persist: "file"`);
-  cycle/toggle push a short footer notice. Order exists in the catalog but is
+  cycle/toggle show a short Info Notice. Order exists in the catalog but is
   not yet a runtime chrome control in the same shape as wrap.
 
 ## Terminology (candidate for CONTEXT.md)
@@ -126,7 +126,7 @@ Replace the hard-coded wrap indicator with a small House helper, e.g.
 | Anything else with footer opt-in | **must** supply a House `onActivate` override, or declaration is invalid |
 
 House-specific side effects (theme apply, tone apply, order → navigator,
-notices) stay in Browser via optional per-key hooks — the catalog does not
+Info Notices) stay in Browser via optional per-key hooks — the catalog does not
 know about themes.
 
 ```ts
@@ -167,7 +167,7 @@ order: {
   not steal keys. Focusable footer strip is out of scope unless demanded.
 - **Overflow**: indicators already budget `length * 3` before hints. Keep
   declaration order as priority; do not auto-grow footer height in this work.
-- **Notices**: keep today’s pattern for theme/tone (toast confirms multi-value
+- **Notices**: keep today’s pattern for theme/tone (an Info Notice reports multi-value
   cycles). Booleans can stay silent like wrap.
 - **“Mechanism to change”** for non-cycle values (e.g. free-form width):
   defer. First slice only supports toggle/cycle; opening a prompt/palette from
@@ -222,7 +222,7 @@ The package may export pure helpers:
 2. Active-state rule for non-booleans (always lit vs lit when ≠ default vs show
    value glyph).
 3. Whether theme belongs in the footer given long `choices` and existing `t` /
-   notice UX.
+   Info Notice UX.
 4. Icon / label convention (single Latin letter vs symbolic).
 5. Strictness: type-level exclusion of invalid footer+type combos vs runtime
    validate-on-define.

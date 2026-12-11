@@ -15,6 +15,7 @@ import {
 	setReaderEmptyStateTipRotationForTests,
 } from "../src/Browser.tsx"
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
+import type { EditorRunResult, OpenInEditorOptions } from "../src/io/editor.ts"
 import { DiscoverShell } from "../src/index.tsx"
 import { colors, setActiveTheme } from "../src/theme/colors.ts"
 import { themeAtom } from "../src/theme/atom.ts"
@@ -207,7 +208,7 @@ const renderBrowserFast = (element: React.ReactNode) => {
 
 	return renderBrowser(
 		React.cloneElement(element, {
-			disableFooterNoticeAutoClear: true,
+			disableNoticeAutoClear: true,
 			disableReaderEmptyStateRotation: true,
 		}),
 		VIEWPORT,
@@ -1677,7 +1678,7 @@ describe("Browser — #22 layout v2", () => {
 		expect(frame).not.toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 	})
 
-	test("footer notices close an open discovery warning popover", async () => {
+	test("Notices close an open discovery warning popover", async () => {
 		const warning = "scan incomplete: skipped 1 directory: locked"
 		await act(async () => {
 			setup = await renderBrowser(
@@ -2179,7 +2180,7 @@ describe("Browser — editor", () => {
 		await stepFrame(setup!.renderOnce)
 	}
 
-	test("E while a terminal transition is pending shows a notice and leaves the renderer alone", () =>
+	test("E while a terminal transition is pending shows an Error Notice and leaves the renderer alone", () =>
 		withEditor(async () => {
 			await renderWithFile()
 			let resumes = 0
@@ -2211,6 +2212,160 @@ describe("Browser — editor", () => {
 			await stepFrame(setup!.renderOnce)
 			expect(setup!.captureCharFrame()).toContain("could not open the editor")
 			expect(resumes).toBe(1)
+		}))
+
+	const withoutEditorVars = async (fn: () => Promise<void>) => {
+		const prevEditor = process.env.EDITOR
+		const prevVisual = process.env.VISUAL
+		delete process.env.EDITOR
+		delete process.env.VISUAL
+		try {
+			await fn()
+		} finally {
+			if (prevEditor === undefined) delete process.env.EDITOR
+			else process.env.EDITOR = prevEditor
+			if (prevVisual === undefined) delete process.env.VISUAL
+			else process.env.VISUAL = prevVisual
+		}
+	}
+
+	const renderForEditor = async (opts: {
+		readonly findExecutable: (name: string) => string | null
+		readonly launched: OpenInEditorOptions[]
+		readonly result?: EditorRunResult
+		readonly editorStaysOpenUntil?: Promise<void>
+	}) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["a.md"])}
+					readFile={makeReader({ "a.md": "x" })}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					findExecutable={opts.findExecutable}
+					launchEditor={async (options) => {
+						opts.launched.push(options)
+						await opts.editorStaysOpenUntil
+						return opts.result ?? { ok: true, exitCode: 0 }
+					}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await act(async () => {
+			setup!.mockInput.pressKey("e", { shift: true })
+		})
+	}
+
+	test("E with no editor variables opens the first installed fallback and names it", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: (name) => (name === "nano" || name === "vi" ? `/usr/bin/${name}` : null),
+				launched,
+			})
+			const frame = await waitForFrameContaining("opened in nano")
+			expect(frame).toContain("opened in nano · set $EDITOR to choose your editor")
+			expect(launched).toHaveLength(1)
+			expect(launched[0]!.editor).toEqual({ cmd: "nano", args: [], source: "fallback" })
+			expect(launched[0]!.filePath).toEndWith("a.md")
+		}))
+
+	test("the fallback Success Notice appears only once the editor closes", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			const closeEditor = deferred<void>()
+			await renderForEditor({
+				findExecutable: (name) => (name === "vim" ? "/usr/bin/vim" : null),
+				launched,
+				editorStaysOpenUntil: closeEditor.promise,
+			})
+			await waitForFrame(() => launched.length > 0)
+			expect(launched).toHaveLength(1)
+			expect(setup!.captureCharFrame()).not.toContain("opened in")
+			await act(async () => {
+				closeEditor.resolve()
+			})
+			const frame = await waitForFrameContaining("opened in vim")
+			expect(frame).toContain("opened in vim · set $EDITOR to choose your editor")
+		}))
+
+	test("E with no editor variables and no fallback installed shows an Error Notice", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({ findExecutable: () => null, launched })
+			const frame = await waitForFrameContaining("no editor found")
+			expect(frame).toContain("no editor found · set $EDITOR or install vim or nano")
+			expect(launched).toHaveLength(0)
+		}))
+
+	test("E with $EDITOR set uses it and its Success Notice has no fallback hint", () =>
+		withoutEditorVars(async () => {
+			process.env.EDITOR = "true"
+			const launched: OpenInEditorOptions[] = []
+			const looked: string[] = []
+			await renderForEditor({
+				findExecutable: (name) => {
+					looked.push(name)
+					return `/usr/bin/${name}`
+				},
+				launched,
+			})
+			const frame = await waitForFrameContaining("opened in true")
+			expect(frame).toContain("opened in true")
+			expect(launched).toHaveLength(1)
+			expect(launched[0]!.editor).toEqual({ cmd: "true", args: [], source: "EDITOR" })
+			expect(looked).toEqual([])
+			expect(frame).not.toContain("set $EDITOR to choose your editor")
+		}))
+
+	test("E with $EDITOR set to no command names the variable instead of 'no editor found'", () =>
+		withoutEditorVars(async () => {
+			process.env.EDITOR = '""'
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({ findExecutable: (name) => `/usr/bin/${name}`, launched })
+			const frame = await waitForFrameContaining("$EDITOR has no command in it")
+			expect(frame).toContain("$EDITOR has no command in it")
+			expect(frame).not.toContain("no editor found")
+			expect(launched).toHaveLength(0)
+		}))
+
+	test("E with a $EDITOR program that doesn't exist names it and the variable", () =>
+		withoutEditorVars(async () => {
+			process.env.EDITOR = "vimm"
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: () => null,
+				launched,
+				result: { ok: false, reason: "not-found", detail: "ENOENT" },
+			})
+			expect(await waitForFrameContaining('$EDITOR "vimm" not found')).toContain('$EDITOR "vimm" not found')
+		}))
+
+	test("E whose $VISUAL editor exits non-zero names the program and the variable", () =>
+		withoutEditorVars(async () => {
+			process.env.VISUAL = "vim"
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: () => null,
+				launched,
+				result: { ok: false, reason: "non-zero", detail: "1" },
+			})
+			expect(await waitForFrameContaining("vim (from $VISUAL) exited 1")).toContain("vim (from $VISUAL) exited 1")
+		}))
+
+	test("E whose fallback editor exits non-zero says it was the fallback", () =>
+		withoutEditorVars(async () => {
+			const launched: OpenInEditorOptions[] = []
+			await renderForEditor({
+				findExecutable: (name) => (name === "vim" ? "/usr/bin/vim" : null),
+				launched,
+				result: { ok: false, reason: "non-zero", detail: "1" },
+			})
+			const frame = await waitForFrameContaining("vim (fallback) exited 1")
+			expect(frame).toContain("vim (fallback) exited 1")
+			expect(frame).not.toContain("set $EDITOR to choose your editor")
 		}))
 })
 
@@ -2300,7 +2455,7 @@ describe("Browser — footer", () => {
 		expect(frame).not.toMatch(/\bN\b/)
 	})
 
-	test("N without $EDITOR shows a footer notice even with no selected file", async () => {
+	test("N with no editor at all shows an Error Notice even with no selected file", async () => {
 		const prevEditor = process.env.EDITOR
 		const prevVisual = process.env.VISUAL
 		delete process.env.EDITOR
@@ -2308,7 +2463,12 @@ describe("Browser — footer", () => {
 		try {
 			await act(async () => {
 				setup = await renderBrowser(
-					<Browser root={makeFiles([])} readFile={makeReader({})} onQuit={() => {}} />,
+					<Browser
+						root={makeFiles([])}
+						readFile={makeReader({})}
+						onQuit={() => {}}
+						findExecutable={() => null}
+					/>,
 					VIEWPORT,
 				)
 			})
@@ -2319,7 +2479,44 @@ describe("Browser — footer", () => {
 			})
 			await stepFrame(setup!.renderOnce)
 
-			expect(setup!.captureCharFrame()).toContain("set $EDITOR or $VISUAL to use N")
+			const frame = setup!.captureCharFrame()
+			expect(frame).toContain("no editor found · set $EDITOR or install vim or nano")
+			expect(frame).not.toContain("New file")
+		} finally {
+			if (prevEditor === undefined) delete process.env.EDITOR
+			else process.env.EDITOR = prevEditor
+			if (prevVisual === undefined) delete process.env.VISUAL
+			else process.env.VISUAL = prevVisual
+		}
+	})
+
+	test("N opens its prompt when only a fallback editor is installed", async () => {
+		const prevEditor = process.env.EDITOR
+		const prevVisual = process.env.VISUAL
+		delete process.env.EDITOR
+		delete process.env.VISUAL
+		try {
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={makeFiles([])}
+						readFile={makeReader({})}
+						onQuit={() => {}}
+						findExecutable={(name) => (name === "vi" ? "/usr/bin/vi" : null)}
+					/>,
+					VIEWPORT,
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+
+			await act(async () => {
+				setup!.mockInput.pressKey("n", { shift: true })
+			})
+			await stepFrame(setup!.renderOnce)
+
+			const frame = setup!.captureCharFrame()
+			expect(frame).toContain("New file")
+			expect(frame).not.toContain("no editor found")
 		} finally {
 			if (prevEditor === undefined) delete process.env.EDITOR
 			else process.env.EDITOR = prevEditor
@@ -2391,7 +2588,7 @@ describe("Browser — footer", () => {
 					order="recently-modified"
 					readFile={makeReader({})}
 					onQuit={() => {}}
-					disableFooterNoticeAutoClear
+					disableNoticeAutoClear
 				/>,
 				VIEWPORT,
 			)
@@ -2441,7 +2638,7 @@ describe("Browser — footer", () => {
 					root={makeFiles(["a.md"])}
 					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
-					disableFooterNoticeAutoClear
+					disableNoticeAutoClear
 				/>,
 				VIEWPORT,
 			)
@@ -2543,7 +2740,7 @@ describe("Browser — footer", () => {
 		expect(frame).not.toContain("] next")
 	})
 
-	test("notice replaces hints after a theme cycle", async () => {
+	test("an Info Notice replaces hints after a theme cycle", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -4675,7 +4872,7 @@ describe("Browser — command palette", () => {
 		expect(setup!.captureCharFrame()).toContain("copied README.md")
 	})
 
-	test("Copy file contents shows a specific clipboard failure notice", async () => {
+	test("Copy file contents shows a specific clipboard Error Notice", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4706,7 +4903,7 @@ describe("Browser — command palette", () => {
 		expect(frame).toContain("copy failed: no clipboard tool found")
 	})
 
-	test("Copy file contents shows a specific read failure notice", async () => {
+	test("Copy file contents shows a specific read Error Notice", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -5011,7 +5208,7 @@ describe("Browser — command palette", () => {
 describe("Browser — updateNotice", () => {
 	const TEXT = "update available: 0.5.0 (current 0.4.0)"
 
-	test("renders the update notice in the footer when the prop is set", async () => {
+	test("renders the update Info Notice in the footer when the prop is set", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -5027,7 +5224,7 @@ describe("Browser — updateNotice", () => {
 		expect(setup!.captureCharFrame()).toContain(TEXT)
 	})
 
-	test("a transient toast (theme cycle) preempts an active update notice", async () => {
+	test("a theme Info Notice replaces an active update Info Notice", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -5048,14 +5245,14 @@ describe("Browser — updateNotice", () => {
 		await settleBrowser()
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("theme:")
-		// The longer update text is gone; the slot now carries the theme toast.
+		// The longer update text is gone; the slot now carries the theme Info Notice.
 		expect(frame).not.toContain(TEXT)
 	})
 
-	test("after the update notice TTL expires the hint row returns", async () => {
-		// Use a tiny TTL via the prop so this test runs in ~50ms instead of
-		// sleeping the production 10s window.
-		const ttlMs = 30
+	test("after the update Info Notice's display time the hint row returns", async () => {
+		// Use a tiny display time via the prop so this test doesn't wait out
+		// the production 10s window.
+		const displayMs = 30
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -5063,7 +5260,7 @@ describe("Browser — updateNotice", () => {
 					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
 					updateNotice={TEXT}
-					updateNoticeTtlMs={ttlMs}
+					updateNoticeDisplayMs={displayMs}
 				/>,
 				VIEWPORT,
 			)
@@ -5071,12 +5268,7 @@ describe("Browser — updateNotice", () => {
 		await setup!.renderOnce()
 		expect(setup!.captureCharFrame()).toContain(TEXT)
 
-		await act(async () => {
-			await new Promise<void>((resolve) => setTimeout(resolve, ttlMs + 20))
-			await setup!.renderOnce()
-		})
-		await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
+		const frame = await waitForFrame((f) => !f.includes(TEXT))
 		expect(frame).not.toContain(TEXT)
 		expect(frame).toContain("q quit")
 	})
@@ -5658,6 +5850,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
+						disableNoticeAutoClear
 						launchEditor={async (options) => {
 							if (options.filePath) launched.push(options.filePath)
 							return { ok: true, exitCode: 0 }
@@ -5679,6 +5872,10 @@ describe("Browser — new file prompt", () => {
 			await waitUntil(
 				() => readerTitleContains(setup!.captureCharFrame(), "foo.md"),
 				"selected foo.md",
+			)
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("opened in true"),
+				"editor Success Notice",
 			)
 		})
 	})
@@ -5830,7 +6027,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
-						disableFooterNoticeAutoClear
+						disableNoticeAutoClear
 						newFileMembershipTimeoutMs={120}
 						launchEditor={async (options) => {
 							if (options.filePath) launched.push(options.filePath)
@@ -5848,7 +6045,7 @@ describe("Browser — new file prompt", () => {
 			})
 			await waitUntil(
 				() => setup!.captureCharFrame().includes("created ghost.md, but it isn't in the file list"),
-				"timeout notice",
+				"timeout Error Notice",
 			)
 			expect(existsSync(join(root, "ghost.md"))).toBe(true)
 			expect(launched).toEqual([])
@@ -5908,7 +6105,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
-						disableFooterNoticeAutoClear
+						disableNoticeAutoClear
 						createEmptyFile={async (path) => {
 							await gate.promise
 							return createEmptyFileExclusive(path)
@@ -5938,9 +6135,55 @@ describe("Browser — new file prompt", () => {
 				gate.resolve()
 			})
 			await waitUntil(() => existsSync(join(root, "foo.md")), "foo.md")
-			await waitUntil(() => setup!.captureCharFrame().includes("created foo.md"), "created notice")
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("created foo.md"),
+				"created Success Notice",
+			)
 			expect(setup!.captureCharFrame()).not.toContain("isn't in the file list")
 			expect(launched).toEqual([])
+		})
+	})
+
+	test("Esc during a create that then fails reports an Error Notice", async () => {
+		await withEditor(async () => {
+			const root = makeFiles(["a.md"])
+			const gate = deferred<void>()
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={root}
+						readFile={async () => ""}
+						onQuit={() => {}}
+						disableNoticeAutoClear
+						createEmptyFile={async () => {
+							await gate.promise
+							return { ok: false, reason: "io", message: "EACCES: permission denied" }
+						}}
+					/>,
+					VIEWPORT,
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+			await openPrompt()
+			await act(async () => {
+				typeName("foo")
+				setup!.mockInput.pressEnter()
+			})
+			await stepFrame(setup!.renderOnce)
+			await act(async () => {
+				setup!.mockInput.pressEscape()
+			})
+			await waitUntil(
+				() => !setup!.captureCharFrame().includes("enter create  esc cancel"),
+				"prompt closed",
+			)
+			await act(async () => {
+				gate.resolve()
+			})
+			await waitUntil(
+				() => setup!.captureCharFrame().includes("create failed: EACCES: permission denied"),
+				"create failed Error Notice",
+			)
 		})
 	})
 
@@ -5955,7 +6198,7 @@ describe("Browser — new file prompt", () => {
 						root={root}
 						readFile={async () => ""}
 						onQuit={() => {}}
-						disableFooterNoticeAutoClear
+						disableNoticeAutoClear
 						newFileMembershipTimeoutMs={400}
 						launchEditor={async (options) => {
 							if (options.filePath) launched.push(options.filePath)
@@ -5990,7 +6233,9 @@ describe("Browser — new file prompt", () => {
 			})
 			await stepFrame(setup!.renderOnce)
 			expect(launched).toEqual([])
-			expect(setup!.captureCharFrame()).not.toContain("isn't in the file list")
+			const frame = setup!.captureCharFrame()
+			expect(frame).not.toContain("isn't in the file list")
+			expect(frame).toContain("created ghost.md")
 		})
 	})
 
@@ -6150,6 +6395,7 @@ describe("Browser — rename prompt", () => {
 					root={root}
 					readFile={async () => ""}
 					onQuit={() => {}}
+					disableNoticeAutoClear
 					launchEditor={async (options) => {
 						if (options.filePath) launched.push(options.filePath)
 						return { ok: true, exitCode: 0 }
@@ -6173,6 +6419,7 @@ describe("Browser — rename prompt", () => {
 			"selected notes/bar.md",
 		)
 		expect(launched).toEqual([])
+		expect(setup!.captureCharFrame()).toContain("renamed to bar.md")
 	})
 
 	test("destination collision stays open with already exists", async () => {
@@ -6235,7 +6482,7 @@ describe("Browser — rename prompt", () => {
 		expect(readerTitleContains(frame, "notes.md")).toBe(true)
 	})
 
-	test("membership timeout keeps the rename and reports a footer notice", async () => {
+	test("membership timeout keeps the rename and reports an Error Notice", async () => {
 		const root = makeFiles(["visible.md"])
 		writeFileSync(join(root, ".gitignore"), "ghost.md\n")
 		writeFileSync(join(root, "visible.md"), "x")
@@ -6245,7 +6492,7 @@ describe("Browser — rename prompt", () => {
 					root={root}
 					readFile={async () => ""}
 					onQuit={() => {}}
-					disableFooterNoticeAutoClear
+					disableNoticeAutoClear
 					newFileMembershipTimeoutMs={120}
 				/>,
 				VIEWPORT,
@@ -6261,7 +6508,7 @@ describe("Browser — rename prompt", () => {
 		await waitUntil(
 			() =>
 				setup!.captureCharFrame().includes("renamed to ghost.md, but it isn't in the file list"),
-			"timeout notice",
+			"timeout Error Notice",
 		)
 		expect(existsSync(join(root, "ghost.md"))).toBe(true)
 		expect(existsSync(join(root, "visible.md"))).toBe(false)
@@ -6441,7 +6688,7 @@ describe("Browser — rename prompt", () => {
 					root={root}
 					readFile={async () => ""}
 					onQuit={() => {}}
-					disableFooterNoticeAutoClear
+					disableNoticeAutoClear
 					renameFile={async () => {
 						renameRequested.resolve()
 						await rename.promise

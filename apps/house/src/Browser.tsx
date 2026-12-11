@@ -42,13 +42,18 @@ import { parseFrontmatter } from "./markdown/frontmatter.ts"
 import { inlineReferenceLinks } from "./markdown/reference-links.ts"
 import { BRAND, BRAND_NAME } from "./brand.ts"
 import { Footer, type FooterProps } from "./Footer.tsx"
+import { createNotify, UPDATE_NOTICE_DISPLAY_MS, type Notice } from "./notice.ts"
 import { Header } from "./Header.tsx"
 import { copyTextToClipboard } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import {
+	editorClosedNotice,
+	editorFailedNotice,
+	unresolvedEditorNotice,
 	openInEditor,
 	resolveEditor,
 	type EditorRunResult,
+	type FindExecutable,
 	type OpenInEditorOptions,
 } from "./io/editor.ts"
 import { readFileText } from "./io/readFile.ts"
@@ -124,16 +129,16 @@ export interface BrowserProps {
 	readonly readFile?: (path: string) => Promise<string>
 	/** Test seam: replaces the system clipboard writer. */
 	readonly copyToClipboard?: (text: string) => Promise<void>
-	/** Optional one-shot footer toast surfaced on first appearance (e.g. the
-	 *  "update available" nudge). Shown with an extended TTL so the user has
-	 *  time to read it; subsequent transient toasts (theme cycle, etc.)
-	 *  preempt it via the same single-slot channel. Null disables. */
+	/** Optional one-shot Info Notice shown on first appearance (the "update
+	 *  available" nudge). It stays up longer than other Notices so the user has
+	 *  time to read it; any later Notice (theme cycle, etc.) replaces it in the
+	 *  same single slot. Null disables. */
 	readonly updateNotice?: string | null
-	/** TTL (ms) for the update-notice toast. Exposed so tests can use a small
-	 *  value instead of sleeping for the production 10s window. */
-	readonly updateNoticeTtlMs?: number
-	/** Test seam: disable footer-notice auto-clear timers. */
-	readonly disableFooterNoticeAutoClear?: boolean
+	/** Display time (ms) for the update Info Notice. Exposed so tests can use a
+	 *  small value instead of sleeping for the production 10s window. */
+	readonly updateNoticeDisplayMs?: number
+	/** Test seam: Notices stay up until replaced instead of clearing themselves. */
+	readonly disableNoticeAutoClear?: boolean
 	/** Test seam: fires once the File Navigator finishes its initial scan. */
 	readonly onNavigatorIdle?: () => void
 	/** Flip the parent's discovery vocabulary (#145). Browser doesn't need
@@ -148,6 +153,7 @@ export interface BrowserProps {
 	readonly order?: BrowseOrder
 	/** Test seam: replaces the `$EDITOR` spawn. */
 	readonly launchEditor?: (options: OpenInEditorOptions) => Promise<EditorRunResult>
+	readonly findExecutable?: FindExecutable
 	/** Test seam: replaces exclusive empty-file create. */
 	readonly createEmptyFile?: (path: string) => Promise<CreateEmptyFileResult>
 	/** Test seam: replaces basename rename. */
@@ -271,13 +277,14 @@ export const Browser = ({
 	readFile = defaultReadFile,
 	copyToClipboard = copyTextToClipboard,
 	updateNotice = null,
-	updateNoticeTtlMs = 10000,
-	disableFooterNoticeAutoClear = false,
+	updateNoticeDisplayMs = UPDATE_NOTICE_DISPLAY_MS,
+	disableNoticeAutoClear = false,
 	onNavigatorIdle,
 	onToggleAll,
 	startupFocus = null,
 	order = "recently-modified",
 	launchEditor = openInEditor,
+	findExecutable,
 	createEmptyFile = createEmptyFileExclusive,
 	renameFile = renameMarkdownFile,
 	newFileMembershipTimeoutMs = NEW_FILE_MEMBERSHIP_TIMEOUT_MS,
@@ -530,12 +537,8 @@ export const Browser = ({
 		setFocus("reader")
 	}
 	const restoreFilterOnSidebarFocusRef = useRef(startInFilter)
-	const [footerNotice, setFooterNoticeState] = useState<{
-		readonly text: string
-		readonly ttlMs: number
-	} | null>(null)
-	const pushFooterNotice = (text: string, ttlMs = 2000): void =>
-		setFooterNoticeState({ text, ttlMs })
+	const [notice, setNotice] = useState<Notice | null>(null)
+	const notify = createNotify(setNotice)
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
 	const previewRootRef = useRef<string | null>(null)
 	const pendingPreviewPathRef = useRef<string | null>(null)
@@ -601,18 +604,17 @@ export const Browser = ({
 		}
 	}, [])
 
-	// Single-slot notice with a per-message TTL. A new notice cancels the
-	// pending timer so the latest message gets its own full window. The TTL
-	// travels with the message so a long-lived nudge (update available) and a
-	// transient toast (theme cycle) can share one slot without one stealing
-	// the other's display window.
+	// Single-slot Notice. A new Notice cancels the pending timer so the latest
+	// one gets its own full display time. The display time travels with the
+	// Notice so the longer update Info Notice and a later theme Info Notice
+	// can share one slot without one cutting the other short.
 	useEffect(() => {
-		if (footerNotice === null) return
+		if (notice === null) return
 		closeFloatingOverlay()
-		if (disableFooterNoticeAutoClear) return
-		const timer = setTimeout(() => setFooterNoticeState(null), footerNotice.ttlMs)
+		if (disableNoticeAutoClear) return
+		const timer = setTimeout(() => setNotice(null), notice.displayMs)
 		return () => clearTimeout(timer)
-	}, [disableFooterNoticeAutoClear, footerNotice])
+	}, [disableNoticeAutoClear, notice])
 
 	useEffect(() => {
 		if (discoveryWarningStatus === null) {
@@ -649,12 +651,12 @@ export const Browser = ({
 		if (!updateNotice) return
 		if (updateNoticeSeenRef.current === updateNotice) return
 		updateNoticeSeenRef.current = updateNotice
-		pushFooterNotice(updateNotice, updateNoticeTtlMs)
-	}, [updateNotice, updateNoticeTtlMs])
+		notify.info(updateNotice, { displayMs: updateNoticeDisplayMs })
+	}, [updateNotice, updateNoticeDisplayMs])
 
 	const rememberAppearance = (op: Promise<void>) => {
 		void op.catch((err) => {
-			pushFooterNotice("theme not saved")
+			notify.error("theme not saved")
 			process.stderr.write(
 				`house: failed to save theme preference: ${err instanceof Error ? err.message : String(err)}\n`,
 			)
@@ -673,7 +675,7 @@ export const Browser = ({
 		setActiveTheme(next, tone)
 		setTheme({ id: next.id, tone })
 		rememberAppearance(session.set("theme", next.id))
-		pushFooterNotice(`theme: ${next.name}`)
+		notify.info(`theme: ${next.name}`)
 	}
 
 	const cycleOrder = () => {
@@ -681,7 +683,7 @@ export const Browser = ({
 		if (session === null) return
 		const next = nextFooterValue(houseOptions.specs.order, session.get("order"))
 		void session.set("order", next)
-		pushFooterNotice(`order: ${next}`)
+		notify.info(`order: ${next}`)
 	}
 
 	const toggleTone = () => {
@@ -692,7 +694,7 @@ export const Browser = ({
 		if (def) setActiveTheme(def, nextTone)
 		setTheme({ id: session.get("theme"), tone: nextTone })
 		rememberAppearance(session.set("tone", nextTone))
-		pushFooterNotice(`tone: ${nextTone}`)
+		notify.info(`tone: ${nextTone}`)
 	}
 
 	const filterHasNoMatches = filterInput.length > 0 && displayedFiles.length === 0
@@ -809,15 +811,16 @@ export const Browser = ({
 	const editCurrent = (): void => {
 		const file = navigator.getSnapshot().selectedFile
 		if (!file) return
-		const editor = resolveEditor(process.env)
-		if (!editor) {
-			pushFooterNotice("set $EDITOR or $VISUAL to use E")
+		const resolution = resolveEditor(process.env, findExecutable)
+		if (!resolution.ok) {
+			notify.error(unresolvedEditorNotice(resolution))
 			return
 		}
+		const { editor } = resolution
 		if (!renderer) {
 			// Test environments without a real renderer (e.g. testRender's
 			// host) don't expose suspend/resume. Nothing safe to do here.
-			pushFooterNotice("editor unavailable in this environment")
+			notify.error("editor unavailable in this environment")
 			return
 		}
 		// Fire-and-forget: useKeyboard's run() is synchronous, but the
@@ -842,14 +845,14 @@ export const Browser = ({
 			try {
 				suspended = renderer.suspend()
 			} catch {
-				pushFooterNotice("editor unavailable right now, try again")
+				notify.error("editor unavailable right now, try again")
 				return
 			}
 			try {
 				await suspended
 			} catch (err) {
 				await resumeOrExit()
-				pushFooterNotice(`could not open the editor: ${String(err)}`)
+				notify.error(`could not open the editor: ${String(err)}`)
 				return
 			}
 			let result
@@ -858,6 +861,7 @@ export const Browser = ({
 			} finally {
 				if (mountedRef.current) await resumeOrExit()
 			}
+			if (mountedRef.current && result.ok) notify.success(editorClosedNotice(editor))
 			// Only reload the in-memory cache when the edited file is the
 			// one currently displayed. Editing a sidebar-selected file that
 			// the reader hasn't caught up to (debounce in flight) is fine —
@@ -879,21 +883,15 @@ export const Browser = ({
 					const enoent =
 						(err as { code?: string } | null)?.code === "ENOENT" || message.includes("ENOENT")
 					if (enoent) {
-						pushFooterNotice(`${file.relativePath} no longer exists`)
+						notify.error(`${file.relativePath} no longer exists`)
 						setError(`Cannot read ${file.absolutePath}: ${message}`)
 						setLoaded(null)
 					} else {
-						pushFooterNotice(`reload failed: ${message}`)
+						notify.error(`reload failed: ${message}`)
 					}
 				}
 			}
-			if (!result.ok) {
-				if (result.reason === "spawn-failed") {
-					pushFooterNotice(`editor not found: ${editor.cmd}`)
-				} else if (result.reason === "non-zero") {
-					pushFooterNotice(`editor exited ${result.detail}`)
-				}
-			}
+			if (!result.ok) notify.error(editorFailedNotice(editor, result))
 		})()
 	}
 
@@ -920,13 +918,13 @@ export const Browser = ({
 	}
 
 	const openNewFilePrompt = (): void => {
-		const editor = resolveEditor(process.env)
-		if (!editor) {
-			pushFooterNotice("set $EDITOR or $VISUAL to use N")
+		const resolution = resolveEditor(process.env, findExecutable)
+		if (!resolution.ok) {
+			notify.error(unresolvedEditorNotice(resolution))
 			return
 		}
 		if (!renderer) {
-			pushFooterNotice("editor unavailable in this environment")
+			notify.error("editor unavailable in this environment")
 			return
 		}
 		actionTargetRef.current = null
@@ -970,7 +968,7 @@ export const Browser = ({
 		if (!stillWaiting()) return
 		pendingSelectionPathRef.current = null
 		opts.disarm()
-		pushFooterNotice(opts.timeoutNotice)
+		notify.error(opts.timeoutNotice)
 	}
 
 	const submitNewFile = (): void => {
@@ -988,8 +986,12 @@ export const Browser = ({
 		void (async () => {
 			const created = await createEmptyFile(dest)
 			if (!mountedRef.current) return
-			if (task !== promptTaskGenRef.current) {
-				if (created.ok) pushFooterNotice(`created ${resolved.basename}`)
+			const promptClosedWhileCreating = task !== promptTaskGenRef.current
+			if (promptClosedWhileCreating) {
+				if (created.ok) notify.success(`created ${resolved.basename}`)
+				else if (created.reason === "already-exists")
+					notify.error(`${resolved.basename} already exists`)
+				else notify.error(`create failed: ${created.message}`)
 				return
 			}
 			if (!created.ok) {
@@ -1006,6 +1008,7 @@ export const Browser = ({
 				return
 			}
 			closePrompt(false)
+			notify.success(`created ${resolved.basename}`)
 			const query = filterInputRef.current
 			if (query.length > 0 && !queryWouldShowRelativePath(query, resolved.basename)) {
 				filterInputRef.current = resolved.basename
@@ -1059,10 +1062,13 @@ export const Browser = ({
 				retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
 				if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
 			}
-			if (task !== promptTaskGenRef.current) {
-				if (renamed.ok && !renamed.noop) {
-					pushFooterNotice(`renamed to ${resolved.basename}`)
-				}
+			const promptClosedWhileRenaming = task !== promptTaskGenRef.current
+			if (promptClosedWhileRenaming) {
+				if (renamed.ok) {
+					if (!renamed.noop) notify.success(`renamed to ${resolved.basename}`)
+				} else if (renamed.reason === "already-exists") {
+					notify.error(`${resolved.basename} already exists`)
+				} else notify.error(renamed.message)
 				return
 			}
 			if (!renamed.ok) {
@@ -1075,6 +1081,7 @@ export const Browser = ({
 				return
 			}
 			closePrompt(false)
+			notify.success(`renamed to ${resolved.basename}`)
 			const query = filterInputRef.current
 			if (query.length > 0 && !queryWouldShowRelativePath(query, destRelative)) {
 				filterInputRef.current = resolved.basename
@@ -1233,10 +1240,10 @@ export const Browser = ({
 						const started = startServer({ path, root: previewRootRef.current ?? root })
 						serverRef.current = started
 						openInBrowser(started.url)
-						pushFooterNotice(`serving at ${started.url}`)
+						notify.success(`serving at ${started.url}`)
 					})
 					.catch((err: unknown) => {
-						if (mountedRef.current) pushFooterNotice(`serve failed: ${String(err)}`)
+						if (mountedRef.current) notify.error(`serve failed: ${String(err)}`)
 					})
 					.finally(() => {
 						pendingPreviewPathRef.current = null
@@ -1251,7 +1258,7 @@ export const Browser = ({
 			// would leave them with nothing visible. An open tab follows the
 			// retarget over live reload; re-opening may add a second tab.
 			openInBrowser(handle.url)
-			pushFooterNotice(`serving ${file.relativePath} at ${handle.url}`)
+			notify.success(`serving ${file.relativePath} at ${handle.url}`)
 		},
 		quit: () => {
 			if (onQuit) {
@@ -1271,15 +1278,15 @@ export const Browser = ({
 				try {
 					text = await readFile(file.absolutePath)
 				} catch {
-					pushFooterNotice(`copy failed: cannot read ${file.relativePath}`)
+					notify.error(`copy failed: cannot read ${file.relativePath}`)
 					return
 				}
 				try {
 					await copyToClipboard(text)
-					pushFooterNotice(`copied ${file.relativePath}`)
+					notify.success(`copied ${file.relativePath}`)
 				} catch (err) {
 					const message = err instanceof Error ? err.message : String(err)
-					pushFooterNotice(`copy failed: ${message}`)
+					notify.error(`copy failed: ${message}`)
 				}
 			})()
 		},
@@ -1570,7 +1577,7 @@ export const Browser = ({
 		bindings: browserBindings,
 		ctx,
 		width,
-		notice: footerNotice?.text ?? null,
+		notice,
 		discoveryStatus: effectiveDiscoveryStatus,
 		discoveryFailed,
 		discoveryWarning: discoveryWarningStatus !== null,

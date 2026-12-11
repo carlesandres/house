@@ -7,7 +7,7 @@
  *
  * Commands here follow the same shape as keymap-derived ones: they take
  * the per-render `BrowserCtx` so they can read selection state, mutate
- * focus, surface notices, etc.
+ * focus, show Notices, etc.
  */
 
 import type { BrowserCtx } from "../keymap/browser.ts"

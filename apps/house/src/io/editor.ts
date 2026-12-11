@@ -7,14 +7,30 @@
  * caller appends the file path as a separate argv element, which avoids
  * command-injection risk for paths containing shell metacharacters.
  *
- * Resolution order: `$VISUAL` → `$EDITOR` → `null`. No silent fallback to
- * `vi`; the caller surfaces a footer notice when neither is set.
+ * Resolution order: `$VISUAL` → `$EDITOR` → the first of `vim`, `nano`,
+ * `vi` found on `PATH`. See ADR 0002's amendment.
  */
+
+import { basename } from "node:path"
+
+export type EditorVariable = "VISUAL" | "EDITOR"
 
 export interface ResolvedEditor {
 	readonly cmd: string
 	readonly args: readonly string[]
+	readonly source: EditorVariable | "fallback"
 }
+
+export type EditorResolution =
+	| { readonly ok: true; readonly editor: ResolvedEditor }
+	| { readonly ok: false; readonly reason: "no-command"; readonly variable: EditorVariable }
+	| { readonly ok: false; readonly reason: "none-found" }
+
+export const FALLBACK_EDITORS = ["vim", "nano", "vi"] as const
+
+export type FindExecutable = (name: string) => string | null
+
+const findOnPath: FindExecutable = (name) => Bun.which(name)
 
 /**
  * Split a command string the way `sh` would for the simple cases users
@@ -91,22 +107,59 @@ export const splitEditorString = (input: string): string[] => {
 	return tokens
 }
 
-/**
- * Pick the user's editor from env vars. Returns `null` when neither
- * `$VISUAL` nor `$EDITOR` is set to a non-empty, non-whitespace value.
- *
- * `env` is parameterised so tests don't need to mutate `process.env`.
- */
 export const resolveEditor = (
 	env: Readonly<Record<string, string | undefined>>,
-): ResolvedEditor | null => {
-	const raw = pickEnv(env["VISUAL"]) ?? pickEnv(env["EDITOR"])
-	if (raw == null) return null
-	const parts = splitEditorString(raw)
-	if (parts.length === 0) return null
-	const [cmd, ...args] = parts
-	if (!cmd) return null
-	return { cmd, args }
+	findExecutable: FindExecutable = findOnPath,
+): EditorResolution => {
+	for (const variable of ["VISUAL", "EDITOR"] as const) {
+		const raw = pickEnv(env[variable])
+		if (raw == null) continue
+		const [cmd, ...args] = splitEditorString(raw)
+		return cmd
+			? { ok: true, editor: { cmd, args, source: variable } }
+			: { ok: false, reason: "no-command", variable }
+	}
+	for (const name of FALLBACK_EDITORS) {
+		if (findExecutable(name) != null) {
+			return { ok: true, editor: { cmd: name, args: [], source: "fallback" } }
+		}
+	}
+	return { ok: false, reason: "none-found" }
+}
+
+export const unresolvedEditorNotice = (
+	resolution: Extract<EditorResolution, { ok: false }>,
+): string =>
+	resolution.reason === "no-command"
+		? `$${resolution.variable} has no command in it`
+		: "no editor found · set $EDITOR or install vim or nano"
+
+const describeEditor = (editor: ResolvedEditor): string =>
+	editor.source === "fallback"
+		? `${editor.cmd} (fallback)`
+		: `${editor.cmd} (from $${editor.source})`
+
+/** Only the program's file name fits the footer (`subl`, not
+ *  `/Applications/Sublime Text/subl`); Error Notices keep the full command. */
+export const editorClosedNotice = (editor: ResolvedEditor): string =>
+	editor.source === "fallback"
+		? `opened in ${editor.cmd} · set $EDITOR to choose your editor`
+		: `opened in ${basename(editor.cmd)}`
+
+export const editorFailedNotice = (
+	editor: ResolvedEditor,
+	result: Extract<EditorRunResult, { ok: false }>,
+): string => {
+	switch (result.reason) {
+		case "not-found":
+			return editor.source === "fallback"
+				? `${describeEditor(editor)} not found`
+				: `$${editor.source} "${editor.cmd}" not found`
+		case "spawn-failed":
+			return `${describeEditor(editor)} could not start: ${result.detail}`
+		case "non-zero":
+			return `${describeEditor(editor)} exited ${result.detail}`
+	}
 }
 
 const pickEnv = (value: string | undefined): string | null => {
@@ -121,8 +174,8 @@ export type EditorRunResult =
 	| { readonly ok: true; readonly exitCode: number }
 	| {
 			readonly ok: false
-			readonly reason: "spawn-failed" | "non-zero"
-			readonly detail?: string
+			readonly reason: "not-found" | "spawn-failed" | "non-zero"
+			readonly detail: string
 	  }
 
 export interface OpenInEditorOptions {
@@ -169,6 +222,10 @@ export const openInEditor = async (options: OpenInEditorOptions): Promise<Editor
 		if (exitCode === 0) return { ok: true, exitCode }
 		return { ok: false, reason: "non-zero", detail: String(exitCode) }
 	} catch (err) {
-		return { ok: false, reason: "spawn-failed", detail: String(err) }
+		const code = (err as { code?: unknown } | null)?.code
+		if (code === "ENOENT") return { ok: false, reason: "not-found", detail: "ENOENT" }
+		const detail =
+			typeof code === "string" ? code : err instanceof Error ? err.message : String(err)
+		return { ok: false, reason: "spawn-failed", detail }
 	}
 }
