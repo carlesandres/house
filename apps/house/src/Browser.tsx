@@ -75,8 +75,7 @@ import { Sidebar } from "./Sidebar.tsx"
 import { StatusPopoverPanel } from "./StatusPopover.tsx"
 import { buildReaderEmptyStateTips, pickTipByRotation } from "./tips.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
-// Types only: the server and its markdown-to-HTML pipeline load on the first `O`
-// (`test/preview-server-lazy.test.ts`).
+// Types only: the server loads on the first `O` (`test/preview-server-lazy.test.ts`).
 import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
