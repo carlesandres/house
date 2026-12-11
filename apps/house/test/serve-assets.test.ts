@@ -114,7 +114,11 @@ describe("resolvePreviewAsset", () => {
 	})
 })
 
-const unnormalizedRequestStatus = (port: string, path: string, host = `127.0.0.1:${port}`): Promise<number> =>
+const unnormalizedRequestStatus = (
+	port: string,
+	path: string,
+	host = `127.0.0.1:${port}`,
+): Promise<number> =>
 	new Promise((resolve, reject) => {
 		const socket = connect(Number(port), "127.0.0.1")
 		let response = ""
@@ -236,8 +240,12 @@ describe("preview server assets", () => {
 				expect(await unnormalizedRequestStatus(port, route, host)).toBe(403)
 			}
 		}
-		expect(await unnormalizedRequestStatus(port, `${prefix}tape/house.gif`, `localhost:${port}`)).toBe(200)
-		expect(await unnormalizedRequestStatus(port, `${prefix}tape/house.gif`, `127.0.0.1:${port}`)).toBe(200)
+		expect(
+			await unnormalizedRequestStatus(port, `${prefix}tape/house.gif`, `localhost:${port}`),
+		).toBe(200)
+		expect(
+			await unnormalizedRequestStatus(port, `${prefix}tape/house.gif`, `127.0.0.1:${port}`),
+		).toBe(200)
 	})
 
 	test("live reload announces the document path and follows setTarget", async () => {

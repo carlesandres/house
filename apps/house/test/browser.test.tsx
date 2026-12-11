@@ -1940,12 +1940,18 @@ const pressServeWithoutLauncher = <T,>(settled: () => Promise<T>): Promise<T> =>
 	})
 
 const fakePreviewLoader = (url: string, gate?: Promise<void>) => {
-	const preview = { loads: 0, started: [] as string[], serving: null as string | null }
+	const preview = {
+		loads: 0,
+		started: [] as string[],
+		startedRoots: [] as (string | undefined)[],
+		serving: null as string | null,
+	}
 	const load = async () => {
 		preview.loads += 1
 		await gate
-		return ({ path }: { path: string }) => {
+		return ({ path, root }: { path: string; root?: string }) => {
 			preview.started.push(path)
+			preview.startedRoots.push(root)
 			preview.serving = path
 			return {
 				url,
@@ -2015,6 +2021,7 @@ describe("Browser — open in browser (shift+o)", () => {
 		expect(frame).toContain("serving at http://localhost:1")
 		expect(preview.loads).toBe(1)
 		expect(preview.started).toEqual([join(root, "a.md")])
+		expect(preview.startedRoots).toEqual([root])
 	})
 
 	test("a second shift+o while the server loads serves the newer selection once", async () => {
@@ -2046,6 +2053,7 @@ describe("Browser — open in browser (shift+o)", () => {
 		})
 		expect(preview.loads).toBe(1)
 		expect(preview.started).toEqual([join(root, "b.md")])
+		expect(preview.startedRoots).toEqual([root])
 	})
 
 	test("a preview server that finishes loading after unmount is not started", async () => {
