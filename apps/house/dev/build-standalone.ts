@@ -35,7 +35,8 @@ const usage = `usage: bun run dev/build-standalone.ts [target-id]
 target-id: ${releaseTargets.map((target) => target.id).join(", ")}
 
 Omit target-id to build the host target. Each target requires its matching
-@opentui/core and Parcel native packages to be installed.`
+Parcel native package to be installed, and HOUSE_OPENTUI_LIB_DIR/<target-id>/
+to hold an OpenTUI native library built with -Dvideo=false (no FFmpeg).`
 
 const fail = (message: string): never => {
 	console.error(`build-standalone: ${message}`)
@@ -74,15 +75,65 @@ const sha256 = async (path: string): Promise<string> => {
 const packageDirFrom = (name: string, fromDir: string): string =>
 	dirname(require.resolve(name, { paths: [fromDir] }))
 
-const assertNativePackagePresent = (target: ReleaseTarget): void => {
-	try {
-		packageDirFrom(target.opentuiNativePackage, packageDirFrom("@opentui/core", root))
-	} catch {
-		fail(
-			`${target.id} requires ${target.opentuiNativePackage}, but it is not installed. ` +
-				"Build this target on its native GitHub Actions runner.",
+/**
+ * HOU-333 spike: the standalone binary embeds an OpenTUI native library built
+ * with `zig build -Dvideo=false` (no FFmpeg) instead of the one in
+ * @opentui/core-<platform>. HOUSE_OPENTUI_LIB_DIR holds one directory per
+ * target id, each with that target's libopentui.so or libopentui.dylib.
+ */
+const OPENTUI_LIB_DIR_ENV = "HOUSE_OPENTUI_LIB_DIR"
+
+const opentuiLibraryFileName = (target: ReleaseTarget): string =>
+	target.os === "darwin" ? "libopentui.dylib" : "libopentui.so"
+
+const selfBuiltOpentuiLibrary = async (target: ReleaseTarget): Promise<string> => {
+	const dir = process.env[OPENTUI_LIB_DIR_ENV]
+	if (dir === undefined || dir === "")
+		return fail(
+			`${OPENTUI_LIB_DIR_ENV} is not set. Point it at a directory with ` +
+				`${target.id}/${opentuiLibraryFileName(target)}, built from the matching OpenTUI ` +
+				"release with `zig build -Dvideo=false -Doptimize=ReleaseFast`.",
 		)
-	}
+	const path = resolve(dir, target.id, opentuiLibraryFileName(target))
+	if (!(await Bun.file(path).exists())) return fail(`missing self-built OpenTUI library ${path}`)
+	return path
+}
+
+/**
+ * OpenTUI picks its native library with dynamic imports of every
+ * @opentui/core-<platform>-<arch>[-musl] package, and `bun build --compile`
+ * embeds each one it can resolve (both Linux libcs, for example). Send the
+ * target's package to the self-built library and every other one to a stub, so
+ * the binary carries exactly one library and none of the FFmpeg builds.
+ */
+const opentuiLibrarySwap = (target: ReleaseTarget, libraryPath: string): BunPlugin => ({
+	name: "swap-opentui-native-library",
+	setup(build) {
+		build.onResolve({ filter: /^@opentui\/core-[a-z0-9]+-[a-z0-9]+(?:-musl)?$/ }, ({ path }) => ({
+			path,
+			namespace: "house-opentui-native",
+		}))
+		build.onLoad({ filter: /.*/, namespace: "house-opentui-native" }, ({ path }) => ({
+			contents:
+				path === target.opentuiNativePackage
+					? `import lib from ${JSON.stringify(libraryPath)} with { type: "file" }\nexport default lib\n`
+					: `throw new Error(${JSON.stringify(`house ${target.id} does not include ${path}`)})\n`,
+			loader: "js",
+		}))
+	},
+})
+
+/** Byte strings every FFmpeg-enabled OpenTUI library contains (FFmpeg's own function names). */
+const FFMPEG_MARKERS = ["avcodec_", "av_frame_", "sws_scale", "avformat_"]
+
+const assertNoFfmpeg = async (path: string): Promise<void> => {
+	const bytes = Buffer.from(await Bun.file(path).arrayBuffer())
+	const found = FFMPEG_MARKERS.filter((marker) => bytes.includes(marker))
+	if (found.length > 0) fail(`${relative(root, path)} contains FFmpeg (${found.join(", ")})`)
+	console.log(`no FFmpeg markers in ${relative(root, path)}`)
+}
+
+const assertNativePackagePresent = (target: ReleaseTarget): void => {
 	try {
 		packageDirFrom(target.parcelNativePackage, packageDirFrom("@parcel/watcher", root))
 	} catch {
@@ -181,6 +232,8 @@ const buildTarget = async (
 	previewAssets: ReturnType<typeof serializePreviewAssets>,
 ): Promise<{ readonly archive: string; readonly hash: string }> => {
 	assertNativePackagePresent(target)
+	const opentuiLibrary = await selfBuiltOpentuiLibrary(target)
+	console.log(`opentui native library: ${opentuiLibrary}`)
 
 	const targetDir = resolve(releaseDir, target.id)
 	const outfile = resolve(targetDir, target.binaryName)
@@ -219,7 +272,11 @@ const buildTarget = async (
 			files: {
 				[TREE_SITTER_WORKER_VIRTUAL]: treeSitterWorker,
 			},
-			plugins: [treeSitterDependencyResolver, shikiScannerBundler],
+			plugins: [
+				opentuiLibrarySwap(target, opentuiLibrary),
+				treeSitterDependencyResolver,
+				shikiScannerBundler,
+			],
 			define: {
 				// Inserted as source; must be a quoted string literal.
 				OTUI_TREE_SITTER_WORKER_PATH: JSON.stringify(bunfsWorkerPath(TREE_SITTER_WORKER_VIRTUAL)),
@@ -241,6 +298,7 @@ const buildTarget = async (
 	} finally {
 		await rm(tempDir, { force: true, recursive: true })
 	}
+	await assertNoFfmpeg(outfile)
 
 	const host = hostReleaseTarget()
 	if (host?.id === target.id) {
