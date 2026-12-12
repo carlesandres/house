@@ -86,7 +86,8 @@ const runManifestStep = (arrange: (release: string) => void = () => {}) => {
 // package (key: the spec with / and @ swapped for _), files in the state dir set what it does:
 // `<key>.visible-from` holds the npm view call from which npm lists the version (absent: never),
 // `<key>.no-tarball` makes its tarball fail to download, and `<key>.publish` holds `republish`
-// (npm rejects it as already published) or `fail` (any other publish error).
+// (npm rejects it as already published), `fail` (any other publish error) or `fail-noisy` (another
+// error, after packing a file whose name quotes the rejection).
 const fakeNpm = `#!/bin/sh
 key() { printf '%s' "$1" | tr '/@' '__'; }
 cmd="$1"; shift
@@ -114,6 +115,11 @@ publish)
   republish)
     echo "npm error code E403" >&2
     echo "npm error 403 403 Forbidden - PUT https://registry.npmjs.org/$name - You cannot publish over the previously published versions: 1.2.3." >&2
+    exit 1 ;;
+  fail-noisy)
+    echo "npm notice 1.0kB cannot publish over the previously published versions.md"
+    echo "npm error code E404" >&2
+    echo "npm error 404 Not Found - PUT https://registry.npmjs.org/$name - Not found" >&2
     exit 1 ;;
   fail)
     echo "npm error code E404" >&2
@@ -587,10 +593,12 @@ describe("release", () => {
 			between(run, "deadline=", 'if [ "${#missing[@]}" -eq 0 ]') +
 			between(run, 'echo "Waiting for npm', "done\n")
 		expect(pollLines(waits[0]!)).toEqual(pollLines(waits[1]!))
-		// The publish job needed 10 minutes before it waited for npm; the wait adds up to 45.
+		// The publish job needed 10 minutes before it waited for npm. The wait checks its 45-minute
+		// deadline only after a full poll, which can add a 2-minute sleep and 4 minutes of timeouts,
+		// so the step, not the job timeout, reports a package npm never serves.
 		expect(waits[0]).toContain("deadline=$((SECONDS + 45 * 60))")
 		const publishTimeout = (jobs.publish as { "timeout-minutes"?: number })["timeout-minutes"]
-		expect(publishTimeout).toBeGreaterThanOrEqual(45 + 10)
+		expect(publishTimeout).toBeGreaterThanOrEqual(10 + 45 + 2 + 4)
 		const assetsAt = publish.indexOf('gh release view "${GITHUB_REF_NAME}" --json assets')
 		expect(assetsAt).toBeGreaterThan(publish.indexOf("\n  publish:"))
 		expect(assetsAt).toBeLessThan(publish.indexOf("verify-published:"))
@@ -800,6 +808,12 @@ describe("release", () => {
 		const mainBroken = runPublishStep(main, (state) => fail(state, "@carlesandres/house"))
 		expect(mainBroken.exitCode).toBe(1)
 		expect(mainBroken.published).toEqual(["@carlesandres/house"])
+		// Only npm's own error line counts, not the same words elsewhere in its output.
+		const mainNoisy = runPublishStep(main, (state) =>
+			writeFileSync(join(state, `${npmKey("@carlesandres/house")}.publish`), "fail-noisy"),
+		)
+		expect(mainNoisy.exitCode).toBe(1)
+		expect(mainNoisy.stdout).not.toContain("npm already has")
 		const mainListed = runPublishStep(main, (state) => visibleFrom(state, "@carlesandres/house", 1))
 		expect(mainListed.exitCode).toBe(0)
 		expect(mainListed.published).toEqual([])

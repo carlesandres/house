@@ -326,7 +326,8 @@ jobs:
             echo "Publishing ${name}@${version} from ${package_dir}"
             log="$(mktemp)"
             if ! npm publish --ignore-scripts "./${package_dir}" 2>&1 | tee "${log}"; then
-              if ! grep -Fiq "cannot publish over the previously published version" "${log}"; then
+              if ! grep -Eiq '^npm (error|ERR!) .*cannot publish over the previously published version' \
+                  "${log}"; then
                 exit 1
               fi
               echo "npm already has ${name}@${version}: an earlier run published it."
@@ -392,7 +393,8 @@ jobs:
           fi
           log="$(mktemp)"
           if ! npm publish --ignore-scripts ./artifacts/npm-main 2>&1 | tee "${log}"; then
-            if ! grep -Fiq "cannot publish over the previously published version" "${log}"; then
+            if ! grep -Eiq '^npm (error|ERR!) .*cannot publish over the previously published version' \
+                "${log}"; then
               exit 1
             fi
             echo "npm already has ${name}@${version}: an earlier run published it."
