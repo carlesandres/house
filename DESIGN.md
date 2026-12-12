@@ -451,7 +451,7 @@ A benchmark script checks these against a fixture corpus checked into `apps/hous
     - **GitHub Release archives.** One `house-*.tar.gz` per target, each with a build provenance attestation, plus a `SHA256SUMS` manifest covering all four ([#229](https://github.com/carlesandres/house/issues/229)).
   - **After launch:**
     - **Homebrew tap ([#51](https://github.com/carlesandres/house/issues/51)).** Not a launch blocker; it follows the launch and will become the main documented install: `brew install carlesandres/tap/house` will install the release archive for the user's platform, pinned by checksum, and a job in `publish.yml` will update the formula after `verify-published` passes. homebrew/core waits for the notability bar ([#342](https://github.com/carlesandres/house/issues/342)).
-- **Release publish:** merging the version PR makes `release.yml` create the GitHub Release and dispatch `publish.yml`, which builds and smoke-tests each binary on a native runner, publishes the four platform packages and then the main package via Trusted Publisher, attaches the archives, and verifies the published install.
+- **Release publish:** merging the version PR makes `release.yml` create the GitHub Release and dispatch `publish.yml`, which builds and smoke-tests each binary on a native runner, publishes the four platform packages and, once npm serves them, the main package via Trusted Publisher, attaches the archives, and verifies the published install.
 
 - Semver from v0.1.0 onward; pre-v0.1 may break.
 - Changesets: each notable PR adds a `.changeset/*.md` note; `release.yml` keeps a version PR open, and merging it creates the GitHub Release and dispatches `publish.yml`.

@@ -82,6 +82,123 @@ const runManifestStep = (arrange: (release: string) => void = () => {}) => {
 	}
 }
 
+// A stand-in for the npm registry, so the publish steps run for real without publishing. Per
+// package (key: the spec with / and @ swapped for _), files in the state dir set what it does:
+// `<key>.visible-from` holds the npm view call from which npm lists the version (absent: never),
+// `<key>.no-tarball` makes its tarball fail to download, and `<key>.publish` holds `republish`
+// (npm rejects it as already published) or `fail` (any other publish error).
+const fakeNpm = `#!/bin/sh
+key() { printf '%s' "$1" | tr '/@' '__'; }
+cmd="$1"; shift
+case "$cmd" in
+view)
+  for arg; do case "$arg" in @carlesandres/*) spec="$arg";; esac; field="$arg"; done
+  k="$(key "$spec")"
+  n=$(( $(cat "$FAKE_NPM/$k.views" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$FAKE_NPM/$k.views"
+  if [ ! -f "$FAKE_NPM/$k.visible-from" ] || [ "$n" -lt "$(cat "$FAKE_NPM/$k.visible-from")" ]; then
+    echo "npm error code E404" >&2
+    exit 1
+  fi
+  case "$field" in
+  version) echo "\${spec##*@}" ;;
+  dist.tarball) echo "https://registry.invalid/$k.tgz" ;;
+  esac
+  ;;
+publish)
+  for arg; do dir="$arg"; done
+  target="\${dir##*/npm-binary-}"
+  case "$dir" in */npm-main) name=@carlesandres/house ;; *) name="@carlesandres/house-$target" ;; esac
+  echo "$name" >> "$FAKE_NPM/published"
+  case "$(cat "$FAKE_NPM/$(key "$name@1.2.3").publish" 2>/dev/null)" in
+  republish)
+    echo "npm error code E403" >&2
+    echo "npm error 403 403 Forbidden - PUT https://registry.npmjs.org/$name - You cannot publish over the previously published versions: 1.2.3." >&2
+    exit 1 ;;
+  fail)
+    echo "npm error code E404" >&2
+    echo "npm error 404 Not Found - PUT https://registry.npmjs.org/$name - Not found" >&2
+    exit 1 ;;
+  esac
+  echo "+ $name"
+  ;;
+*) exit 2 ;;
+esac
+`
+
+const fakeCurl = `#!/bin/sh
+for arg; do url="$arg"; done
+k="\${url##*/}"
+[ -f "$FAKE_NPM/\${k%.tgz}.no-tarball" ] && exit 22
+exit 0
+`
+
+const platformPackages = releaseTargets.map(({ id }) => `@carlesandres/house-${id}`)
+const npmKey = (name: string) => `${name}@1.2.3`.replace(/[/@]/g, "_")
+
+const runPublishStep = (
+	name: string,
+	arrange: (state: string) => void,
+	env: Record<string, string> = {},
+) => {
+	const run = stepNamed(publishJobs().publish!, name).run!
+	const dir = mkdtempSync(join(tmpdir(), "house-release-publish-"))
+	try {
+		const state = join(dir, "state")
+		const bin = join(dir, "bin")
+		mkdirSync(state)
+		mkdirSync(bin)
+		writeFileSync(join(bin, "npm"), fakeNpm)
+		writeFileSync(join(bin, "curl"), fakeCurl)
+		chmodSync(join(bin, "npm"), 0o755)
+		chmodSync(join(bin, "curl"), 0o755)
+		const manifest = (pkg: string) => JSON.stringify({ name: pkg, version: "1.2.3" })
+		mkdirSync(join(dir, "artifacts", "npm-main"), { recursive: true })
+		writeFileSync(
+			join(dir, "artifacts", "npm-main", "package.json"),
+			manifest("@carlesandres/house"),
+		)
+		for (const { id } of releaseTargets) {
+			const pkg = join(dir, "artifacts", `npm-binary-${id}`)
+			mkdirSync(pkg)
+			writeFileSync(join(pkg, "package.json"), manifest(`@carlesandres/house-${id}`))
+		}
+		arrange(state)
+		const { npm_config_dry_run: _, ...inherited } = process.env
+		const result = Bun.spawnSync(["bash", "-c", run], {
+			cwd: dir,
+			env: {
+				...inherited,
+				PATH: `${bin}:${process.env.PATH}`,
+				FAKE_NPM: state,
+				// sleep only moves bash's clock forward, so a 45-minute wait runs instantly.
+				"BASH_FUNC_sleep%%": "() { SECONDS=$((SECONDS + $1)); }",
+				...env,
+			},
+		})
+		const published = join(state, "published")
+		const viewCounts = Object.fromEntries(
+			[...platformPackages, "@carlesandres/house"].map((pkg) => {
+				const file = join(state, `${npmKey(pkg)}.views`)
+				return [pkg, existsSync(file) ? Number(readFileSync(file, "utf8")) : 0]
+			}),
+		)
+		const views = (pkg: string) => viewCounts[pkg]
+		return {
+			exitCode: result.exitCode,
+			stdout: result.stdout.toString(),
+			stderr: result.stderr.toString(),
+			published: existsSync(published) ? readFileSync(published, "utf8").trim().split("\n") : [],
+			views,
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+const visibleFrom = (state: string, pkg: string, call: number) =>
+	writeFileSync(join(state, `${npmKey(pkg)}.visible-from`), String(call))
+
 type ChangelogFunctions = {
 	getReleaseLine: (changeset: { summary: string }) => Promise<string>
 	getDependencyReleaseLine: () => Promise<string>
@@ -214,8 +331,8 @@ describe("release", () => {
 		expect(publishJob).toContain('contents/apps/house/package.json?ref=${GITHUB_SHA}"')
 		// npm reads a path with one slash and no ./ (artifacts/npm-main) as a GitHub owner/repo.
 		expect(publishJob.match(/npm publish.*/g)).toEqual([
-			'npm publish --ignore-scripts "./${package_dir}"',
-			"npm publish --ignore-scripts ./artifacts/npm-main",
+			'npm publish --ignore-scripts "./${package_dir}" 2>&1 | tee "${log}"; then',
+			'npm publish --ignore-scripts ./artifacts/npm-main 2>&1 | tee "${log}"; then',
 		])
 		const verifyJob = jobs[0]!
 		expect(verifyJob).toContain("name: npm-main\n          path: apps/house/dist/npm/main/")
@@ -243,12 +360,20 @@ describe("release", () => {
 		expect(dryRun.env).toEqual({ npm_config_dry_run: "true" })
 		expect(dryRun.needs).toEqual(["check", "target-smoke"])
 
-		for (const name of [
+		const publishSteps = [
 			"Restore binary permissions",
 			"Publish npm binary packages",
+			"Wait for npm to serve the platform packages",
 			"Publish main npm package",
-		]) {
+		]
+		for (const name of publishSteps) {
 			expect([name, stepNamed(dryRun, name)]).toEqual([name, stepNamed(publish, name)])
+		}
+		for (const job of [dryRun, publish]) {
+			const order = job.steps
+				.map((step) => step.name)
+				.filter((name) => publishSteps.includes(name ?? ""))
+			expect(order).toEqual(publishSteps)
 		}
 		const setupNode = (job: WorkflowJob) =>
 			job.steps.find((step) => step.uses?.startsWith("actions/setup-node@"))
@@ -445,6 +570,27 @@ describe("release", () => {
 		expect(verify).toContain("for attempt in 1 2 3 4 5")
 		expect(verify).toContain("house-release-smoke/bin/house")
 		expect(verify).toContain("smoke:file-navigator:installed")
+		// The publish job's wait for the platform packages polls the same way, so a package one wait
+		// accepts the other accepts too.
+		const jobs = publishJobs()
+		const waits = [
+			stepNamed(jobs.publish!, "Wait for npm to serve the platform packages").run!,
+			stepNamed(jobs["verify-published"]!, "Wait for npm to serve all packages").run!,
+		]
+		const between = (text: string, start: string, end: string) => {
+			const from = text.indexOf(start)
+			const to = text.indexOf(end, from)
+			if (from < 0 || to < 0) throw new Error(`no ${start} … ${end} in wait step`)
+			return text.slice(from, to)
+		}
+		const pollLines = (run: string) =>
+			between(run, "deadline=", 'if [ "${#missing[@]}" -eq 0 ]') +
+			between(run, 'echo "Waiting for npm', "done\n")
+		expect(pollLines(waits[0]!)).toEqual(pollLines(waits[1]!))
+		// The publish job needed 10 minutes before it waited for npm; the wait adds up to 45.
+		expect(waits[0]).toContain("deadline=$((SECONDS + 45 * 60))")
+		const publishTimeout = (jobs.publish as { "timeout-minutes"?: number })["timeout-minutes"]
+		expect(publishTimeout).toBeGreaterThanOrEqual(45 + 10)
 		const assetsAt = publish.indexOf('gh release view "${GITHUB_REF_NAME}" --json assets')
 		expect(assetsAt).toBeGreaterThan(publish.indexOf("\n  publish:"))
 		expect(assetsAt).toBeLessThan(publish.indexOf("verify-published:"))
@@ -569,5 +715,93 @@ describe("release", () => {
 			expect({ name, failed: result.exitCode !== 0 }).toEqual({ name, failed: true })
 			expect({ name, manifest: result.manifest }).toEqual({ name, manifest: undefined })
 		}
+	})
+
+	test("waits for npm to serve every platform package before publishing the main package", () => {
+		const wait = "Wait for npm to serve the platform packages"
+		const served = runPublishStep(wait, (state) => {
+			for (const pkg of platformPackages) visibleFrom(state, pkg, 1)
+		})
+		expect(served.stderr).toBe("")
+		expect(served.exitCode).toBe(0)
+		expect(served.stdout).toContain("npm serves all platform packages at 1.2.3 after 0 min.")
+		expect(served.stdout).not.toContain("Waiting")
+
+		const late = runPublishStep(wait, (state) => {
+			for (const pkg of platformPackages) visibleFrom(state, pkg, 1)
+			visibleFrom(state, "@carlesandres/house-linux-arm64", 4)
+		})
+		expect(late.exitCode).toBe(0)
+		expect(late.stdout.match(/^Waiting for npm.*$/gm)).toEqual([
+			"Waiting for npm (0 min): @carlesandres/house-linux-arm64",
+			"Waiting for npm (0 min): @carlesandres/house-linux-arm64",
+			"Waiting for npm (0 min): @carlesandres/house-linux-arm64",
+		])
+		expect(late.views("@carlesandres/house-linux-arm64")).toBe(4)
+
+		// npm lists the package, but its tarball does not download yet.
+		const stuck = runPublishStep(wait, (state) => {
+			for (const pkg of platformPackages) visibleFrom(state, pkg, 1)
+			writeFileSync(join(state, `${npmKey("@carlesandres/house-darwin-x64")}.no-tarball`), "")
+			visibleFrom(state, "@carlesandres/house-linux-x64", 1_000)
+		})
+		expect(stuck.exitCode).toBe(1)
+		expect(stuck.stderr).toContain(
+			"npm still does not serve 1.2.3 for: @carlesandres/house-darwin-x64 @carlesandres/house-linux-x64",
+		)
+		expect(stuck.stderr).toContain("The main package was not published.")
+		expect(stuck.stderr).toContain("gh run rerun <run-id> --failed")
+		expect(stuck.stdout).toMatch(/^Waiting for npm \(4[3-4] min\)/m)
+
+		// The version PR's dry run reads the registry once and does not wait.
+		const dryRun = runPublishStep(wait, () => {}, { npm_config_dry_run: "true" })
+		expect(dryRun.exitCode).toBe(0)
+		expect(dryRun.stdout).toContain(
+			`Dry run: publishing would wait up to 45 min for: ${platformPackages.join(" ")}`,
+		)
+		for (const pkg of platformPackages) expect(dryRun.views(pkg)).toBe(1)
+	})
+
+	test("lets a rerun pass a package npm accepted earlier but does not list yet", () => {
+		const republish = (state: string, pkg: string) =>
+			writeFileSync(join(state, `${npmKey(pkg)}.publish`), "republish")
+		const fail = (state: string, pkg: string) =>
+			writeFileSync(join(state, `${npmKey(pkg)}.publish`), "fail")
+
+		const binaries = "Publish npm binary packages"
+		const rerun = runPublishStep(binaries, (state) => {
+			visibleFrom(state, "@carlesandres/house-darwin-x64", 1)
+			republish(state, "@carlesandres/house-linux-arm64")
+		})
+		expect(rerun.exitCode).toBe(0)
+		expect(rerun.published).toEqual(
+			platformPackages.filter((pkg) => pkg !== "@carlesandres/house-darwin-x64"),
+		)
+		expect(rerun.stdout).toContain("@carlesandres/house-darwin-x64@1.2.3 already published.")
+		expect(rerun.stdout).toContain(
+			"npm already has @carlesandres/house-linux-arm64@1.2.3: an earlier run published it.",
+		)
+
+		const broken = runPublishStep(binaries, (state) =>
+			fail(state, "@carlesandres/house-darwin-x64"),
+		)
+		expect(broken.exitCode).toBe(1)
+		expect(broken.published).toEqual([
+			"@carlesandres/house-darwin-arm64",
+			"@carlesandres/house-darwin-x64",
+		])
+
+		const main = "Publish main npm package"
+		const mainRerun = runPublishStep(main, (state) => republish(state, "@carlesandres/house"))
+		expect(mainRerun.exitCode).toBe(0)
+		expect(mainRerun.stdout).toContain(
+			"npm already has @carlesandres/house@1.2.3: an earlier run published it.",
+		)
+		const mainBroken = runPublishStep(main, (state) => fail(state, "@carlesandres/house"))
+		expect(mainBroken.exitCode).toBe(1)
+		expect(mainBroken.published).toEqual(["@carlesandres/house"])
+		const mainListed = runPublishStep(main, (state) => visibleFrom(state, "@carlesandres/house", 1))
+		expect(mainListed.exitCode).toBe(0)
+		expect(mainListed.published).toEqual([])
 	})
 })

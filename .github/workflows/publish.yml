@@ -135,11 +135,12 @@ jobs:
           if-no-files-found: error
 
   # This job can mint a token npm accepts for publishing, so it checks out no code, installs no
-  # dependencies and runs no package scripts: it only publishes what the jobs above built.
+  # dependencies and runs no package scripts: it only publishes what the jobs above built. Its
+  # timeout covers the up to 45 minutes it waits for npm to serve the platform packages.
   publish:
     needs: [verify, build-binary]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     environment: npm
     permissions:
       attestations: write
@@ -257,7 +258,57 @@ jobs:
               continue
             fi
             echo "Publishing ${name}@${version} from ${package_dir}"
-            npm publish --ignore-scripts "./${package_dir}"
+            log="$(mktemp)"
+            if ! npm publish --ignore-scripts "./${package_dir}" 2>&1 | tee "${log}"; then
+              if ! grep -Fiq "cannot publish over the previously published version" "${log}"; then
+                exit 1
+              fi
+              echo "npm already has ${name}@${version}: an earlier run published it."
+            fi
+          done
+
+      # npm accepts a publish before it serves it. npm skips an optional dependency it cannot find,
+      # so until all four platform packages download, installing the main package succeeds
+      # without a working house. Keep this loop in step with verify-published's wait.
+      - name: Wait for npm to serve the platform packages
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./artifacts/npm-main/package.json').version")"
+          packages=(
+            @carlesandres/house-darwin-arm64
+            @carlesandres/house-darwin-x64
+            @carlesandres/house-linux-arm64
+            @carlesandres/house-linux-x64
+          )
+          deadline=$((SECONDS + 45 * 60))
+          delay=15
+          while :; do
+            missing=()
+            for package in "${packages[@]}"; do
+              tarball="$(npm view --fetch-timeout=30000 --fetch-retries=0 \
+                "${package}@${version}" dist.tarball 2>/dev/null || true)"
+              if [ -z "${tarball}" ] || ! curl -fsIL --max-time 30 -o /dev/null "${tarball}"; then
+                missing+=("${package}")
+              fi
+            done
+            if [ "${#missing[@]}" -eq 0 ]; then
+              echo "npm serves all platform packages at ${version} after $((SECONDS / 60)) min."
+              break
+            fi
+            if [ "${npm_config_dry_run:-}" = "true" ]; then
+              echo "Dry run: publishing would wait up to 45 min for: ${missing[*]}"
+              break
+            fi
+            if [ "${SECONDS}" -ge "${deadline}" ]; then
+              echo "npm still does not serve ${version} for: ${missing[*]}" >&2
+              echo "The main package was not published. Once npm view shows each missing" >&2
+              echo "package at ${version} and its tarball downloads, rerun the failed jobs" >&2
+              echo "(gh run rerun <run-id> --failed): the rerun skips what npm already has." >&2
+              exit 1
+            fi
+            echo "Waiting for npm ($((SECONDS / 60)) min): ${missing[*]}"
+            sleep "${delay}"
+            delay=$((delay * 2 > 120 ? 120 : delay * 2))
           done
 
       - name: Publish main npm package
@@ -273,7 +324,13 @@ jobs:
             echo "${name}@${version} already published."
             exit 0
           fi
-          npm publish --ignore-scripts ./artifacts/npm-main
+          log="$(mktemp)"
+          if ! npm publish --ignore-scripts ./artifacts/npm-main 2>&1 | tee "${log}"; then
+            if ! grep -Fiq "cannot publish over the previously published version" "${log}"; then
+              exit 1
+            fi
+            echo "npm already has ${name}@${version}: an earlier run published it."
+          fi
 
       - name: Attach standalone binaries and checksums to GitHub Release
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')

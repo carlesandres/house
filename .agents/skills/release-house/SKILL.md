@@ -73,9 +73,11 @@ gh run watch <id>
 
 When the run reaches the `publish` job, it waits for approval: tell the user to approve the `npm` deployment.
 
-The `publish` job checks the four release assets. The green `verify-published` job
-waits up to 45 minutes for npm to serve all five packages, then installs house from
-npm and starts its TUI. For manual diagnosis:
+The `publish` job checks the four release assets, publishes the four platform packages,
+waits up to 45 minutes until npm serves each of them (it resolves and its tarball downloads),
+and only then publishes the main package. The green `verify-published` job waits up to 45
+minutes for npm to serve all five packages, then installs house from npm and starts its TUI.
+For manual diagnosis:
 
 ```bash
 npm view @carlesandres/house version
@@ -110,6 +112,8 @@ Return:
 | Publish job waiting for review | The maintainer has not approved the `npm` environment yet | Ask the user to approve it; do not dispatch again |
 | Publish job rejected by the `npm` environment | Run ref is not a `v*` tag or `main` | Dispatch from the release tag, or from `main` for npm-only recovery |
 | Main package on npm without matching platform packages | Partial publish | Do not announce success; inspect publish job logs |
+| `publish` fails at "Wait for npm to serve the platform packages" | npm accepted the platform packages but has not served them within 45 minutes; the main package is not published | Check the packages the error names with `npm view`; once each shows the version and its tarball downloads, rerun the failed jobs and ask the user to approve the `npm` environment again |
+| A rerun's `publish` log says "npm already has … an earlier run published it" | npm accepted that package in an earlier attempt but did not list it yet, and rejected the second publish | Expected; the rerun goes on. Any other `npm publish` error fails the job |
 | `verify-published` times out waiting for npm while `publish` is green | npm is slow to serve the new versions, not a failed publish | Rerun the failed job once `npm view` shows the version and its tarball downloads |
 | `verify-published` install or start step fails after npm serves every package | The published package is broken | Do not announce; investigate before anything else |
 
