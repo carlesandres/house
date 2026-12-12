@@ -799,6 +799,15 @@ describe("release", () => {
 			"@carlesandres/house-darwin-x64",
 		])
 
+		const noisy = runPublishStep(binaries, (state) =>
+			writeFileSync(
+				join(state, `${npmKey("@carlesandres/house-darwin-arm64")}.publish`),
+				"fail-noisy",
+			),
+		)
+		expect(noisy.exitCode).toBe(1)
+		expect(noisy.published).toEqual(["@carlesandres/house-darwin-arm64"])
+
 		const main = "Publish main npm package"
 		const mainRerun = runPublishStep(main, (state) => republish(state, "@carlesandres/house"))
 		expect(mainRerun.exitCode).toBe(0)

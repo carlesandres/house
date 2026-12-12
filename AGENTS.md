@@ -195,8 +195,8 @@ The publish workflow:
 
 A green `publish` job means npm accepted every package, serves all four platform packages, and
 the archives are attached. npm takes a while to serve a package (the main package's tarball has
-taken up to 23 minutes), so `verify-published` also waits up to 45 minutes, for all five. It fails if a package is still not served then, or
-if the house installed from npm does not start.
+taken up to 23 minutes), so `verify-published` also waits up to 45 minutes, for all five. It
+fails if a package is still not served then, or if the house installed from npm does not start.
 
 Only the `publish` job has `id-token: write`, so only it can get a token npm accepts. It checks
 out no code, installs no dependencies and runs no repo scripts: it downloads the packages the
