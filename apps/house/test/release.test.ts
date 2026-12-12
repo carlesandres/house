@@ -344,6 +344,7 @@ describe("release", () => {
 		expect(smoke.steps.filter((step) => "continue-on-error" in step)).toEqual([])
 		expect(smoke.steps.map((step) => step.run).filter(Boolean)).toEqual([
 			"pnpm install --frozen-lockfile",
+			'sh apps/house/dev/ci-build-opentui-native.sh "${TARGET}"',
 			"bun run build:standalone ${{ matrix.target }}",
 			"bun run --cwd apps/house smoke:file-navigator:standalone",
 			"bun run build:npm-packages ${{ matrix.target }}",

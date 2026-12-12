@@ -17,6 +17,19 @@ overrides:
 # New versions must be a week old before pnpm resolves them. A security update for a newer release
 # fails its install: list that package under minimumReleaseAgeExclude in the same PR.
 minimumReleaseAge: 10080
+# HOU-333 spike only: OpenTUI 0.9.17 (released 2026-12-07) is younger than a week. Exact versions,
+# so nothing else skips the wait.
+minimumReleaseAgeExclude:
+  - '@opentui/core@0.9.17'
+  - '@opentui/react@0.9.17'
+  - '@opentui/core-darwin-arm64@0.9.17'
+  - '@opentui/core-darwin-x64@0.9.17'
+  - '@opentui/core-linux-arm64@0.9.17'
+  - '@opentui/core-linux-arm64-musl@0.9.17'
+  - '@opentui/core-linux-x64@0.9.17'
+  - '@opentui/core-linux-x64-musl@0.9.17'
+  - '@opentui/core-win32-arm64@0.9.17'
+  - '@opentui/core-win32-x64@0.9.17'
 
 # OpenTUI's bundle imports both its glibc and musl Linux packages, so `bun build --compile` needs both
 # installed even though the release binaries target glibc.

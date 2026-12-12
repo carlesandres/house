@@ -17,6 +17,7 @@
 		},
 		"build:standalone": {
 			"dependsOn": ["^build"],
+			"env": ["HOUSE_OPENTUI_LIB_DIR"],
 			"outputs": ["dist/standalone/**", "dist/release/**"]
 		},
 		"build:themes": {
