@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.12.0
+
+### Minor Changes
+
+- `E` (open in editor) and `N` (new file) now work when neither `$VISUAL` nor `$EDITOR` is set (or both are empty): house opens the first of `vim`, `nano` or `vi` that is installed, and when the editor closes the footer says `opened in vim · set $EDITOR to choose your editor`. If none is installed, the footer says `no editor found · set $EDITOR or install vim or nano`.
+
+  The footer now reports how every file action ended. After the editor closes it says `opened in <editor>`; a new file shows `created <name>` and a rename shows `renamed to <name>`, even if you closed the prompt before it finished, and a failure says what went wrong. Failures show in the theme's error colour. Editor failures now name the program and where it came from, for example `$EDITOR "vimm" not found`, `vim (from $EDITOR) exited 1` or `$EDITOR has no command in it` (instead of `editor not found: vimm`, `editor exited 1` or `no editor found`).
+- The browser preview (`shift+o`) now shows the table of contents in a sidebar beside the document on wide windows and adapts its spacing on phones, so long documents stay easy to navigate at any size.
+
+### Patch Changes
+
+- The browser preview (`shift+o`) now shows clean heading text in its contents sidebar for headings with nested formatting, such as `***both***`, instead of leftover Markdown symbols. Its HTML cleaner also now treats a stray `<![CDATA[` the way a browser does, so text after it is no longer hidden.
+- The browser preview (`shift+o`) now bundles DOMPurify 3.5.1, which Mermaid uses to sanitize diagrams, so the preview no longer ships a DOMPurify release with known security advisories.
+- The file filter (`/`) now uses fuzzysort 4, which ranks a query that matches a whole word in the path, such as a folder or a hyphen-separated part of a file name, slightly higher than before. For example, filtering for `plan` now lists `docs/footer-plan.md` above `plans/006-core.md`, and filtering for `design` lists `design/overview.md` above `docs/designs.md`. The filter also treats a few look-alike characters as the same: `ø`, `ı`, `ł`, `đ`, `ð`, `ħ` and `ŧ` match their plain letters, dashes and the minus sign match `-`, curly quotes, `"`, `` ` `` and angle quotes match `'`, `…` matches `.`, and `\` and other slash variants match `/`.
+- house now loads the browser preview server only when you open a preview (`shift+o` or `--serve`), so the reader reaches its first screen sooner.
+- On a folder with many Markdown files, house now selects and opens the first file in the sidebar when the list finishes loading, instead of a file further down the list.
+- The browser preview now shows relative images and videos (such as a README's demo recording or `../assets/logo.png` from a subfolder), served only from inside the folder house is browsing, and the preview URL now carries a per-session token so other pages in the browser can't read it.
+- Reference-style Markdown links (`[text][label]`, `[text][]` and `[text]`) are now clickable in the reader like inline links: terminals with OSC 8 support get a hyperlink on the link text, and other terminals show the URL after it. Before, the reader showed only their text.
+- When the file watcher cannot start, house no longer keeps showing that it is scanning: the spinner stops, the sidebar stops saying "Scanning", and the footer names the step that failed (scan, watch or file list) and its error instead of always saying "unable to read discovery root". If the file watcher breaks after the files are listed, the list stays and the footer shows a "live updates stopped" warning instead of a failure.
+
 ## 0.11.1
 
 ### Patch Changes
