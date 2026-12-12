@@ -10,7 +10,9 @@ export const runDependencyImportProbe = async (): Promise<DependencyImportProbeR
 		import("fuzzysort"),
 		import("ignore"),
 	])
-	const fuzzyMatches = fuzzysortModule.default.go("rdm", ["README.md", "notes.txt"])
+	const fuzzyMatches = fuzzysortModule.default.go("rdm", ["README.md", "notes.txt"], {
+		threshold: 0,
+	})
 	const ignoreMatches = ignoreModule.default().add("*.tmp").ignores("scratch.tmp")
 	return {
 		chokidar: typeof chokidarModule.watch === "function",
