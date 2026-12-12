@@ -24,6 +24,16 @@ env:
     smoke darwin-x64
     smoke linux-arm64
     smoke linux-x64
+  # HOU-333 spike: build:standalone embeds an OpenTUI native library built here without FFmpeg.
+  # The tag must resolve to the commit, and each Zig tarball must match its SHA-256 (ziglang.org's
+  # published values, checked against Zig's minisign key).
+  OPENTUI_TAG: v0.9.17
+  OPENTUI_COMMIT: cb9e089dc7df546336f04580886bb3277e4ac7bd
+  ZIG_VERSION: 0.17.1
+  ZIG_SHA256_X86_64_LINUX: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+  ZIG_SHA256_AARCH64_LINUX: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+  ZIG_SHA256_X86_64_MACOS: 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7
+  ZIG_SHA256_AARCH64_MACOS: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
 
 jobs:
   release-status-pending:
@@ -115,7 +125,7 @@ jobs:
     needs: version-pr-scope
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Require the version pull request scope check
         if: needs.version-pr-scope.result == 'failure'
@@ -128,6 +138,8 @@ jobs:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
+      - name: Build OpenTUI native library without FFmpeg
+        run: sh apps/house/dev/ci-build-opentui-native.sh linux-x64
       - name: Audit shipped dependencies
         env:
           HOUSE_AUDIT_BLOCKING: >-
@@ -159,7 +171,7 @@ jobs:
 
   npm-install-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -177,6 +189,8 @@ jobs:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
+      - name: Build OpenTUI native library without FFmpeg
+        run: sh apps/house/dev/ci-build-opentui-native.sh linux-x64
       - name: Build npm tarball
         run: |
           bun run build:standalone linux-x64
@@ -228,7 +242,7 @@ jobs:
           - target: linux-x64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -241,6 +255,10 @@ jobs:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
+      - name: Build OpenTUI native library without FFmpeg
+        run: sh apps/house/dev/ci-build-opentui-native.sh "${TARGET}"
+        env:
+          TARGET: ${{ matrix.target }}
       - run: bun run build:standalone ${{ matrix.target }}
       - name: Run TUI startup and File Navigator mutation smoke on the standalone binary
         run: bun run --cwd apps/house smoke:file-navigator:standalone

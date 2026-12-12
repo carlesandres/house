@@ -130,7 +130,7 @@ const assertNoFfmpeg = async (path: string): Promise<void> => {
 	const bytes = Buffer.from(await Bun.file(path).arrayBuffer())
 	const found = FFMPEG_MARKERS.filter((marker) => bytes.includes(marker))
 	if (found.length > 0) fail(`${relative(root, path)} contains FFmpeg (${found.join(", ")})`)
-	console.log(`no FFmpeg markers in ${relative(root, path)}`)
+	console.log(`no FFmpeg markers in ${relative(root, path)} (${bytes.length} bytes)`)
 }
 
 const assertNativePackagePresent = (target: ReleaseTarget): void => {
