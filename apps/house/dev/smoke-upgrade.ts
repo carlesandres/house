@@ -8,7 +8,7 @@
 
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { createReadStream } from "node:fs"
+import { createReadStream, rmSync } from "node:fs"
 import {
 	chmod,
 	cp,
@@ -22,6 +22,7 @@ import {
 	rm,
 	writeFile,
 } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { delimiter, resolve } from "node:path"
 import pkg from "../package.json" with { type: "json" }
@@ -188,6 +189,9 @@ const snapshot = async (directory: string): Promise<readonly string[]> => {
 	)
 }
 
+/** The running house, so that an interrupted test can stop it. */
+let houseGroup: number | undefined
+
 const killGroup = (leader: number): void => {
 	try {
 		process.kill(-leader, "SIGKILL")
@@ -212,6 +216,7 @@ const expectUpdateNotice = async (
 		detached: true,
 		stdio: ["ignore", "pipe", "pipe"],
 	})
+	houseGroup = child.pid
 	const notice = `house ${to.version} is available (you have ${from.version}).`
 	let output = ""
 	const closed = new Promise<void>((done) => child.once("close", () => done()))
@@ -236,6 +241,7 @@ const expectUpdateNotice = async (
 		if (child.pid !== undefined) {
 			killGroup(child.pid)
 			await closed
+			houseGroup = undefined
 		}
 	}
 }
@@ -268,10 +274,19 @@ const checkUpgrade = async (
 		if (version !== release.version) {
 			throw new Error(`${root}/bin/house reports ${version}, expected ${release.version}`)
 		}
-		// Also rules out the house with the same version on the real registry.
-		const files = await snapshot(root)
-		if (!files.some((file) => file.endsWith(` ${release.binaryHash}`))) {
-			throw new Error(`${root} does not contain the native program built for ${release.version}`)
+		// --version comes from the native program. Check the npm package that starts it too, and that
+		// the program is the one built here, not the same version from the real registry.
+		const requireFromLauncher = createRequire(await realpath(resolve(root, "bin/house")))
+		// Read, not required: require would return what this path held before the upgrade.
+		const launcher = JSON.parse(
+			await readFile(requireFromLauncher.resolve("../package.json"), "utf8"),
+		) as { version: string }
+		if (launcher.version !== release.version) {
+			throw new Error(`${root} has ${pkg.name} ${launcher.version}, expected ${release.version}`)
+		}
+		const binary = requireFromLauncher.resolve(`${pkg.name}-${target.id}/bin/${target.binaryName}`)
+		if ((await sha256(binary)) !== release.binaryHash) {
+			throw new Error(`${binary} is not the program built for ${release.version}`)
 		}
 	}
 
@@ -323,6 +338,16 @@ if (mode !== "prebuilt") {
 await build("build-standalone.ts", target.id, "--test-version", NEW_VERSION)
 
 const directory = await realpath(await mkdtemp(resolve(tmpdir(), "house-upgrade-smoke-")))
+for (const [signal, exitCode] of [
+	["SIGINT", 130],
+	["SIGTERM", 143],
+] as const) {
+	process.on(signal, () => {
+		if (houseGroup !== undefined) killGroup(houseGroup)
+		rmSync(directory, { recursive: true, force: true })
+		process.exit(exitCode)
+	})
+}
 try {
 	const home = await createHome(resolve(directory, "pack/home"))
 	// npm checks the registry for a newer npm whatever command it runs, so packing needs one too.
@@ -343,7 +368,10 @@ try {
 	)
 	await registry.close()
 	for (const tool of ["npm", "Bun"] as const) {
-		await checkUpgrade(tool, from, to, await mkdtemp(resolve(directory, `${tool}-`)))
+		const toolDirectory = resolve(directory, tool)
+		await checkUpgrade(tool, from, to, toolDirectory)
+		// Each round installs several copies of a large program; don't keep both rounds on disk.
+		await rm(toolDirectory, { recursive: true })
 	}
 } finally {
 	await rm(directory, { recursive: true, force: true })
