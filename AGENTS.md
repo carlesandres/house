@@ -49,7 +49,7 @@ Write tests as if the machine is slow. Don't assume a scan, a timer or a render 
 
 ```bash
 pnpm install            # dependencies; Bun still runs every script below
-bun run dev [path]      # watch + run from source; positional seeds filter, use --root <dir> to browse a directory
+bun run dev             # watch + run from source; add --filter <text> or --root <dir> as needed
 bun test                # house test suite, scoped by the root bunfig.toml
 bun run typecheck
 bun run lint

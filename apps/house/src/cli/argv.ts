@@ -2,8 +2,10 @@ import { Command } from "commander"
 import { themeDefinitions } from "../theme/registry.ts"
 
 export interface ParsedArgs {
-	/** First positional argument, or null if none was given. */
-	readonly path: string | null
+	/** First word that is neither a flag nor a flag's value, or null. Reserved for commands. */
+	readonly bareWord: string | null
+	/** Value of `--filter <text>`, or null. */
+	readonly filter: string | null
 	/** Value of `--root <dir>`, or null. */
 	readonly root: string | null
 	/** Value of `--theme <id>`, or null. Validated by the boot layer against the registry. */
@@ -20,8 +22,8 @@ export interface ParsedArgs {
 	readonly autoHideSidebar: boolean | null
 	/** True when both auto-hide sidebar flags were passed. */
 	readonly autoHideSidebarConflict: boolean
-	/** True when `--serve` was passed: serve the positional path as HTML, skip TUI. */
-	readonly serve: boolean
+	/** Value of `--serve <path>`, or null: serve that file as HTML, skip TUI. */
+	readonly serve: string | null
 	/** Value of `--port <N>`, or null. Validated by the boot layer. */
 	readonly port: string | null
 	/** True when `--help` was passed. */
@@ -62,7 +64,8 @@ const createProgram = () =>
 		.option("--no-wrap")
 		.option("--auto-hide-sidebar")
 		.option("--no-auto-hide-sidebar")
-		.option("--serve")
+		.option("--filter [text]")
+		.option("--serve [path]")
 		.option("--port [N]")
 		.option("--config-path")
 		.option("--no-update-check")
@@ -73,9 +76,10 @@ const createProgram = () =>
 		.option("--root [dir]")
 		.option("-h, --help")
 		.option("-v, --version")
-		.argument("[path]")
 
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
+	"--filter",
+	"--serve",
 	"--theme",
 	"--tone",
 	"--width",
@@ -90,7 +94,6 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 const REMOVED_VALUE_FLAGS: ReadonlySet<string> = new Set(["--sort", "--sidebar"])
 
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
-	"--serve",
 	"--config-path",
 	"--no-update-check",
 	"--wrap",
@@ -103,16 +106,19 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 	"-v",
 ])
 
-const findPathArg = (argv: readonly string[]): string | null => {
+const looksLikeFlag = (arg: string): boolean => arg.length > 1 && arg.startsWith("-")
+
+const findBareWord = (argv: readonly string[]): string | null => {
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]!
+		if (arg === "--") return argv[i + 1] ?? null
 		if (VALUE_FLAGS.has(arg) || REMOVED_VALUE_FLAGS.has(arg)) {
 			const next = argv[i + 1]
-			if (next !== undefined && !next.startsWith("-")) i++
+			if (next !== undefined && !looksLikeFlag(next)) i++
 			continue
 		}
 		if (BOOLEAN_FLAGS.has(arg)) continue
-		if (arg.startsWith("-")) continue
+		if (looksLikeFlag(arg)) continue
 		return arg
 	}
 	return null
@@ -129,7 +135,6 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 	const program = createProgram()
 	program.parse([...argv], { from: "user" })
 	const opts = program.opts<Record<string, unknown>>()
-	const pathArg = findPathArg(argv)
 	const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null)
 	const hasWrap = argv.includes("--wrap")
 	const hasNoWrap = argv.includes("--no-wrap")
@@ -137,7 +142,8 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 	const hasNoAutoHideSidebar = argv.includes("--no-auto-hide-sidebar")
 
 	return {
-		path: typeof pathArg === "string" ? pathArg : null,
+		bareWord: findBareWord(argv),
+		filter: stringOrNull(opts["filter"]),
 		root: stringOrNull(opts["root"]),
 		theme: stringOrNull(opts["theme"]),
 		tone: stringOrNull(opts["tone"]),
@@ -146,7 +152,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 		wrapConflict: hasWrap && hasNoWrap,
 		autoHideSidebar: hasAutoHideSidebar ? true : hasNoAutoHideSidebar ? false : null,
 		autoHideSidebarConflict: hasAutoHideSidebar && hasNoAutoHideSidebar,
-		serve: opts["serve"] === true,
+		serve: stringOrNull(opts["serve"]),
 		port: stringOrNull(opts["port"]),
 		help: opts["help"] === true,
 		version: opts["version"] === true,
@@ -163,12 +169,11 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 const themeList = themeDefinitions.map((t) => t.id).join(", ")
 
 export const usage = `usage:
-  house [query] [options]
+  house [options]
   house --serve <path> [--port N]
 
-  query          initial filter query; omit to browse the full discovery root
-
 options:
+  --filter <text> start with the sidebar filtered by a file name, path, or part of one
   --theme <id>   color theme: ${themeList} (default: opencode)
   --tone <mode>  dark or light (default: dark)
   --width <N>    reader wrap width used when wrapping is enabled (default: 80)
@@ -181,7 +186,7 @@ options:
   --root <dir>   discovery root to walk (overrides defaultRoot config/env)
   --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)
   --order <mode> browse order: tree or recently-modified (default: recently-modified)
-  --serve        serve the positional path as HTML in the browser (skips TUI)
+  --serve <path> serve a file as HTML in the browser (skips TUI)
   --port <N>     port for --serve (default: OS-assigned)
   -h, --help     show this help and exit
   -v, --version  print version and exit
@@ -190,7 +195,7 @@ options:
 	--ext <list>   include extra file extensions (comma-separated)
 
 examples:
-  house README.md
+  house --filter README.md
   house --root docs
   house --serve README.md
 

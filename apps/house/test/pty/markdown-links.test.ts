@@ -79,7 +79,7 @@ const TERMINAL_HINTS = [
 async function launchHouse(hints: Record<string, string>): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "--root", FIXTURES, "sample.md"],
+		args: ["run", HOUSE_ENTRY, "--root", FIXTURES, "--filter", "sample.md"],
 		cols: 120,
 		// House only writes the rows on screen. sample.md's Links section comes first and ends
 		// before row 80, so this shows all of it without scrolling.

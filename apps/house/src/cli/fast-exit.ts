@@ -10,6 +10,20 @@ export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 		console.log(usage)
 		process.exit(0)
 	}
+	if (args.bareWord !== null) {
+		console.error(
+			`house: unknown command "${args.bareWord}"; to filter files, use --filter "${args.bareWord}"`,
+		)
+		process.exit(2)
+	}
+	if (argv.includes("--filter") && args.filter === null) {
+		console.error("house: --filter requires text to filter by")
+		process.exit(2)
+	}
+	if (args.serve === "" || (argv.includes("--serve") && args.serve === null)) {
+		console.error("house: --serve requires a file path")
+		process.exit(2)
+	}
 	if (args.wrapConflict) {
 		console.error("house: --wrap and --no-wrap cannot be used together")
 		process.exit(2)

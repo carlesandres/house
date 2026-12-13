@@ -191,21 +191,21 @@ export const DiscoverShell = ({
 }
 
 export const resolveInitialQuery = ({
-	pathArg,
+	filter,
 	discoveryRoot,
 	cwd,
 }: {
-	readonly pathArg: string | null
+	readonly filter: string | null
 	readonly discoveryRoot: string
 	readonly cwd: string
 }): string => {
-	if (pathArg === null) return ""
-	const resolvedPath = resolve(cwd, pathArg)
+	if (filter === null || filter === "") return ""
+	const resolvedPath = resolve(cwd, filter)
 	const rel = relative(discoveryRoot, resolvedPath)
 	if (rel.length === 0) return ""
 	if (!rel.startsWith("..") && !isAbsolute(rel)) return rel
-	if (pathArg.startsWith("./")) return pathArg.slice(2)
-	return pathArg
+	if (filter.startsWith("./")) return filter.slice(2)
+	return filter
 }
 
 let updateExitHookRegistered = false
@@ -297,14 +297,10 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 
 	const cwd = process.cwd()
 	const discoveryRoot = await resolveDiscoveryRoot({ cliRoot: args.root, defaultRoot, cwd })
-	const initialQuery = resolveInitialQuery({ pathArg: args.path, discoveryRoot, cwd })
+	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
 
-	if (args.serve) {
-		const target = args.path
-		if (target === null) {
-			console.error("house: --serve requires a file path")
-			process.exit(2)
-		}
+	if (args.serve !== null) {
+		const target = args.serve
 		let stats: Awaited<ReturnType<typeof stat>>
 		try {
 			stats = await stat(target)

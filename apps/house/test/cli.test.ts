@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url"
 import { parseArgv, type ParsedArgs } from "../src/cli/argv.ts"
 
 const empty: ParsedArgs = {
-	path: null,
+	bareWord: null,
+	filter: null,
 	root: null,
 	theme: null,
 	tone: null,
@@ -12,7 +13,7 @@ const empty: ParsedArgs = {
 	wrapConflict: false,
 	autoHideSidebar: null,
 	autoHideSidebarConflict: false,
-	serve: false,
+	serve: null,
 	port: null,
 	help: false,
 	version: false,
@@ -25,15 +26,41 @@ const empty: ParsedArgs = {
 }
 const args = (overrides: Partial<ParsedArgs>): ParsedArgs => ({ ...empty, ...overrides })
 
-describe("parseArgv — positional path", () => {
+describe("parseArgv — bare words", () => {
 	test("returns empty defaults when no args", () => {
 		expect(parseArgv([])).toEqual(empty)
 	})
-	test("returns the first positional as path", () => {
-		expect(parseArgv(["README.md"])).toEqual(args({ path: "README.md" }))
+	test("reports the first bare word, not a filter", () => {
+		expect(parseArgv(["foo.md", "bar.md"])).toEqual(args({ bareWord: "foo.md" }))
 	})
-	test("ignores extra positional args (for now)", () => {
-		expect(parseArgv(["foo.md", "bar.md"])).toEqual(args({ path: "foo.md" }))
+})
+
+describe("parseArgv — --filter", () => {
+	test("captures the value after --filter", () => {
+		expect(parseArgv(["--filter", "README.md"])).toEqual(args({ filter: "README.md" }))
+	})
+	test("captures text that starts with a dash through =", () => {
+		expect(parseArgv(["--filter=-draft"])).toEqual(args({ filter: "-draft" }))
+	})
+	test("captures empty string verbatim", () => {
+		expect(parseArgv(["--filter", ""])).toEqual(args({ filter: "" }))
+	})
+	test("captures a lone dash", () => {
+		expect(parseArgv(["--filter", "-"])).toEqual(args({ filter: "-" }))
+	})
+	test("--filter does not swallow the following flag", () => {
+		expect(parseArgv(["--filter", "--wrap"])).toEqual(args({ filter: null, wrap: true }))
+	})
+})
+
+describe("parseArgv — --serve", () => {
+	test("captures the path after --serve", () => {
+		expect(parseArgv(["--serve", "README.md", "--port", "0"])).toEqual(
+			args({ serve: "README.md", port: "0" }),
+		)
+	})
+	test("--serve does not swallow the following flag", () => {
+		expect(parseArgv(["--serve", "--port", "0"])).toEqual(args({ serve: null, port: "0" }))
 	})
 })
 
@@ -44,22 +71,11 @@ describe("parseArgv — --root", () => {
 	test("--root with no value yields null", () => {
 		expect(parseArgv(["--root"])).toEqual(args({ root: null }))
 	})
-	test("--root does not swallow the positional path", () => {
-		expect(parseArgv(["--root", "docs", "README.md"])).toEqual(
-			args({ root: "docs", path: "README.md" }),
-		)
-	})
 })
 
 describe("parseArgv — --theme", () => {
 	test("captures the value after --theme", () => {
 		expect(parseArgv(["--theme", "light"])).toEqual(args({ theme: "light" }))
-	})
-	test("--theme before path", () => {
-		expect(parseArgv(["--theme", "dark", "docs"])).toEqual(args({ path: "docs", theme: "dark" }))
-	})
-	test("--theme after path", () => {
-		expect(parseArgv(["docs", "--theme", "light"])).toEqual(args({ path: "docs", theme: "light" }))
 	})
 	test("captures unknown theme values verbatim (boot validates)", () => {
 		expect(parseArgv(["--theme", "neon"])).toEqual(args({ theme: "neon" }))
@@ -96,7 +112,7 @@ describe("parseArgv — boolean flags", () => {
 	test("--no-update-check is parsed as noUpdateCheck", () => {
 		expect(parseArgv(["--no-update-check"])).toEqual(args({ noUpdateCheck: true }))
 		expect(parseArgv(["--serve", "a.md", "--no-update-check"])).toEqual(
-			args({ serve: true, path: "a.md", noUpdateCheck: true }),
+			args({ serve: "a.md", noUpdateCheck: true }),
 		)
 	})
 	test("--wrap and --no-wrap set startup wrap overrides", () => {
@@ -206,9 +222,18 @@ describe("parseArgv — removed flags", () => {
 })
 
 describe("parseArgv — combined", () => {
-	test("path + multiple flags", () => {
+	test("multiple flags", () => {
 		expect(
-			parseArgv(["docs", "--theme", "light", "--width", "80", "--show", "hidden,gitignored"]),
-		).toEqual(args({ path: "docs", theme: "light", width: "80", show: "hidden,gitignored" }))
+			parseArgv([
+				"--filter",
+				"docs",
+				"--theme",
+				"light",
+				"--width",
+				"80",
+				"--show",
+				"hidden,gitignored",
+			]),
+		).toEqual(args({ filter: "docs", theme: "light", width: "80", show: "hidden,gitignored" }))
 	})
 })

@@ -39,7 +39,7 @@ const fail = async (reason: string, frame: string): Promise<never> => {
 }
 
 try {
-	await $`tmux new-session -d -s ${session} -c ${process.cwd()} -x ${cols} -y ${rows} bun src/index.tsx ${target}`.quiet()
+	await $`tmux new-session -d -s ${session} -c ${process.cwd()} -x ${cols} -y ${rows} bun src/index.tsx --root ${target}`.quiet()
 	await waitFor("files")
 
 	// Select README deterministically without depending on sidebar ordering.
