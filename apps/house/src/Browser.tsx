@@ -100,7 +100,7 @@ export interface BrowserProps {
 	readonly policy?: DiscoveryPolicy
 	readonly watch?: boolean
 	readonly initialIndex?: number
-	/** Initial applied filter query seeded from the CLI positional. */
+	/** Initial applied filter query seeded from `--filter`. */
 	readonly initialQuery?: string
 	/** Reader wrap width used when wrapping is enabled. */
 	readonly wrapWidth?: number

@@ -102,6 +102,20 @@ describe.skipIf(!RUN)("sidebar selection background (PTY)", () => {
 		expect(collapsed).toMatch(/api\.md\s+docs/)
 	})
 
+	test("--filter starts with the sidebar filtered", async () => {
+		const session = await launchHouse(makeFixture(), ["--filter", "api.md"])
+
+		const text = await waitForSnapshot(
+			session,
+			(t) => /api\.md\s+docs/.test(t) && t.includes("> api.md"),
+		)
+
+		expect(text).toMatch(/api\.md\s+docs/)
+		expect(text).toContain("> api.md")
+		expect(text).not.toContain("README.md")
+		expect(text).not.toContain("intro.md")
+	})
+
 	test("tab focuses the reader so j no longer moves the sidebar selection", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "house-pty-tab-"))
 		tempDirs.push(dir)

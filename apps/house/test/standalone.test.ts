@@ -3,7 +3,7 @@ import pkg from "../package.json" with { type: "json" }
 
 const runStandalone = (...args: readonly string[]) => {
 	const result = Bun.spawnSync({
-		cmd: ["bun", "run", "src/standalone.ts", ...args],
+		cmd: ["bun", "run", "src/standalone.ts", "--", ...args],
 		cwd: new URL("..", import.meta.url).pathname,
 		stderr: "pipe",
 		stdout: "pipe",
@@ -29,9 +29,51 @@ describe("standalone entrypoint", () => {
 		const result = runStandalone("--help")
 
 		expect(result.exitCode).toBe(0)
-		expect(result.stdout).toContain("usage:\n  house [query] [options]")
+		expect(result.stdout).toContain("usage:\n  house [options]")
 		expect(result.stdout).toContain("-v, --version  print version and exit")
 		expect(result.stderr).toBe("")
+	})
+
+	test.each([
+		["alone", ["upgrade"], "upgrade"],
+		["naming an existing file", ["package.json"], "package.json"],
+		["before a flag", ["docs", "--wrap"], "docs"],
+		["after a flag's value", ["--root", "src", "docs"], "docs"],
+		["after a boolean flag", ["--wrap", "docs"], "docs"],
+		["after --filter's value", ["--filter", "a", "b"], "b"],
+		["after --serve's value", ["--serve", "a.md", "b.md"], "b.md"],
+		["after --", ["--", "docs"], "docs"],
+		["after -- that looks like a flag", ["--", "--filter", "x"], "--filter"],
+		["that is a lone dash", ["-"], "-"],
+	])("rejects a bare word %s", (_position, argv, word) => {
+		const result = runStandalone(...argv)
+
+		expect(result.exitCode).toBe(2)
+		expect(result.stdout).toBe("")
+		expect(result.stderr).toBe(
+			`house: unknown command "${word}"; to filter files, use --filter "${word}"\n`,
+		)
+	})
+
+	test.each([
+		["--filter", "house: --filter requires text to filter by\n"],
+		["--serve", "house: --serve requires a file path\n"],
+	])("rejects %s without a value", (flag, message) => {
+		for (const argv of [[flag], [flag, "--wrap"]]) {
+			const result = runStandalone(...argv)
+
+			expect(result.exitCode).toBe(2)
+			expect(result.stdout).toBe("")
+			expect(result.stderr).toBe(message)
+		}
+	})
+
+	test.each([[["--serve", ""]], [["--serve="]]])("rejects an empty --serve path: %j", (argv) => {
+		const result = runStandalone(...argv)
+
+		expect(result.exitCode).toBe(2)
+		expect(result.stdout).toBe("")
+		expect(result.stderr).toBe("house: --serve requires a file path\n")
 	})
 
 	test("keeps existing fast-exit validation order", () => {

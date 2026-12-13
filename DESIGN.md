@@ -47,7 +47,7 @@ v1 began as a personal-use MVP to prove the architecture and UX. The current sup
 
 v1 ships when (the original v1 checklist; items marked _historical_ describe what v1 shipped, not the current app):
 
-1. `house` opens a TUI with a sidebar of `.md` / `.markdown` files discovered recursively from the configured discovery root (default cwd), plus any extra extensions configured by the user. `house <path>` seeds the initial sidebar filter query; all non-serve launches use the Browser model from §7.4.
+1. `house` opens a TUI with a sidebar of `.md` / `.markdown` files discovered recursively from the configured discovery root (default cwd), plus any extra extensions configured by the user. `house --filter <text>` seeds the initial sidebar filter query; all non-serve launches use the Browser model from §7.4.
 2. Discovery respects `.gitignore`, skips `node_modules` / `.git` / `.venv` unconditionally, and does not follow symlinks.
 3. Selecting a file renders it in the reader pane with support for: headings, paragraphs, lists (ordered, unordered, nested), blockquotes, GFM tables, inline emphasis (bold, italic, and strike — strike rendered as dim/muted because opentui's syntax-style API has no strikethrough attribute), inline code, links (rendered, not followed), images-as-alt-text, horizontal rules, fenced code blocks, including language-tagged fences.
 4. The keymap in §7.2 works end-to-end, including the help overlay. _(Historical: the command palette, `ctrl+p` / `?`, has since replaced the help overlay.)_
@@ -83,7 +83,7 @@ Everything else in the backlog is an idea with no commitment to ship. Issues are
 
 | Rule         | v1 behavior                                                                                                                               |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Root         | `--root <dir>` if given, else `defaultRoot` config/env (`cwd` or `git`), else `cwd`. The positional path does not set the discovery root. |
+| Root         | `--root <dir>` if given, else `defaultRoot` config/env (`cwd` or `git`), else `cwd`. `--filter` does not set the discovery root. |
 | Recursion    | Unbounded depth from root.                                                                                                                |
 | Extensions   | `.md`, `.markdown`, plus user-configured extras. Extra extensions are opt-in via `--ext`, `extensions = []`, or `HOUSE_EXTENSIONS`.       |
 | Ignore files | `.gitignore` honored. Nested `.gitignore` files honored.                                                                                  |
@@ -203,9 +203,11 @@ There is **no separate file-target mode**. The Browser is the only render target
 
 **Invariant 1 — the sidebar is populated by search, never imperatively.** Sidebar contents are exactly `filter(discoveredPool, query)`. No code path may push entries into the sidebar by any other route. Refactors that need to "show entry X" must reframe as "what `(discoveryRoot, query)` pair selects X". This invariant exists so the sidebar has one source of truth; imperative population would diverge from the active filter under any edit / re-discovery / user input.
 
-**Invariant 2 — the discovery root and the query are independent inputs.** Discovery root is resolved from (highest wins): `--root <dir>` → `defaultRoot` config → built-in `"cwd"`. `defaultRoot` is `"cwd"` (default) or `"git"` (repo root via parent walk, silent cwd fallback when no repo is found). Unknown `defaultRoot` values fail at load like other scalar options. The CLI positional argument never controls discovery root; that surface is reserved for `--root` and config.
+**Invariant 2 — the discovery root and the query are independent inputs.** Discovery root is resolved from (highest wins): `--root <dir>` → `defaultRoot` config → built-in `"cwd"`. `defaultRoot` is `"cwd"` (default) or `"git"` (repo root via parent walk, silent cwd fallback when no repo is found). Unknown `defaultRoot` values fail at load like other scalar options. `--filter` never controls discovery root; that surface is reserved for `--root` and config.
 
-**Invariant 3 — the CLI positional is the initial filter query.** `house README.md` → the package
+**Invariant 3 — bare words are commands; everything else needs a flag.** A bare word is a command-line word that is neither a flag nor a flag's value. It is only ever the name of a command that house defines. Filter text, file paths and any other user input go in a flag's value. Any other bare word is an error (exit code 2) that points to `--filter`, even when a file with that name exists. This lets house add commands without changing what existing command lines mean, and a mistyped command fails instead of silently becoming a filter. house defines no commands yet.
+
+`--filter` sets the initial filter query. `house --filter README.md` → the package
 File Navigator scans the discovery root and receives `"README.md"` as its initial query. Its built-in
 fuzzy search ranks the result, sticky auto-select lands on it, and the reader renders it. Clearing the
 filter (`Ctrl+\`) reveals the full tree; `Esc` closes editing without reverting the typed query. The
@@ -226,9 +228,9 @@ flushes and opens the post-flush selection; `Ctrl+\` flushes an empty query and 
 
 **Empty states.** Post-discovery, with nothing to select, the sidebar shows a single dim row in place of the file list: `no markdown files in <rootDir>` (empty pool) or `no matches for "<query>"` (pool non-empty, zero matches). The reader stays blank. The footer remains the same fixed essential-control row.
 
-**What this replaces.** The previous design had an `App` component for file targets and a `Browser` for directory targets, each with its own keymap. That split is the bug that motivated this work: `s` and `O` silently no-op in `App` because they're `Browser`-scoped. Under the unified model, `App` is deleted, `--serve <path>` takes its own explicit path (the positional is reserved for the query), and `house docs/` walks `defaultRoot` and filter-matches `"docs/"` instead of walking `./docs/` directly.
+**What this replaces.** The previous design had an `App` component for file targets and a `Browser` for directory targets, each with its own keymap. That split is the bug that motivated this work: `s` and `O` silently no-op in `App` because they're `Browser`-scoped. Under the unified model, `App` is deleted, `--serve <path>` takes its own explicit path, and `house --filter docs/` walks `defaultRoot` and filter-matches `"docs/"` instead of walking `./docs/` directly.
 
-**Behavior-change note for `house docs/`.** Same visible result in the common case (the docs files surface at the top of the sidebar), but the mechanics differ — the entire discovery root is scanned, not just `docs/`. No compat shim; this is the cost of the cleaner model.
+**`house --filter docs/` versus `house --root docs`.** Both surface the docs files in the common case, but the mechanics differ: with `--filter`, the entire discovery root is scanned, not just `docs/`.
 
 ### 7.5 Theming
 
