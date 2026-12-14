@@ -14,6 +14,7 @@ import pkg from "../package.json" with { type: "json" }
 import { Browser, type StartupFocus } from "./Browser.tsx"
 import type { FileNavigatorOrder } from "./config/options.ts"
 import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
+import { runCommand } from "./cli/run-command.ts"
 import { formatConfigError, loadConfig } from "./config/load.ts"
 import { parseShowList, SHOW_CATEGORIES, type ShowCategory } from "./discovery/show.ts"
 import { formatDiscoveryRootLabel } from "./discovery/rootLabel.ts"
@@ -224,6 +225,7 @@ const startServeUpdateNotice = (): void => {
 
 export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise<void> {
 	const args = parseAndHandleFastExit(argv)
+	await runCommand(args)
 
 	// Parse --show eagerly so an invalid token fails fast with the CLI-style
 	// "house: ..." message, before any I/O work in loadConfig kicks off.

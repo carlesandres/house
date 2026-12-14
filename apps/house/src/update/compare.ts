@@ -39,3 +39,7 @@ export const isNewer = (candidate: string, current: string): boolean => {
 	}
 	return false
 }
+
+/** True for a plain `1.2.3`, the only kind of version house publishes as `latest`. */
+export const isReleaseVersion = (value: unknown): value is string =>
+	typeof value === "string" && /^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(value)

@@ -21,11 +21,20 @@ export interface FakePackage {
 	readonly tarball?: string
 }
 
+/** What goes wrong. Set a field to break the registry, and remove it to repair it. */
+export interface RegistryFaults {
+	/** Drop every connection, as if the network were down. */
+	offline?: boolean
+	/** Called before each answer; return a response to send that one instead. */
+	intercept?: (method: string, path: string) => Promise<Response | undefined>
+}
+
 export interface FakeNpmRegistry {
 	/** Send a program to this registry, and to nothing else, by adding these to its environment. */
 	readonly env: Readonly<Record<string, string>>
 	/** Requests answered, addresses refused and connections that failed, oldest first. */
 	readonly log: readonly string[]
+	readonly faults: RegistryFaults
 	/** Serves the packages and makes their version the latest one. */
 	readonly publish: (packages: readonly FakePackage[]) => Promise<void>
 	readonly close: () => Promise<void>
@@ -94,6 +103,7 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 	await createCertificates(directory)
 
 	const log: string[] = []
+	const faults: RegistryFaults = {}
 	const latest = new Map<string, string>()
 	const versions = new Map<string, Record<string, unknown>>()
 	const tarballs = new Map<string, string>()
@@ -113,19 +123,23 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 			wantsLatest
 				? published[version]
 				: { name, "dist-tags": { latest: version }, versions: published },
+			// As the real registry does: an install tool may then miss a version newer than its cache.
+			{ headers: { "cache-control": "public, max-age=300" } },
 		)
 	}
 
 	const registry = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
+		// An intercepted answer may wait for as long as the test needs.
+		idleTimeout: 0,
 		tls: {
 			cert: await readFile(resolve(directory, "server.crt"), "utf8"),
 			key: await readFile(resolve(directory, "server.key"), "utf8"),
 		},
-		fetch: (request) => {
+		fetch: async (request) => {
 			const path = decodeURIComponent(new URL(request.url).pathname)
-			const response = answer(path)
+			const response = (await faults.intercept?.(request.method, path)) ?? answer(path)
 			log.push(`${request.method} ${path} -> ${response.status}`)
 			return response
 		},
@@ -149,6 +163,11 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 			log.push(`connection from the client failed: ${error.message}`)
 			client.destroy()
 		})
+		if (faults.offline) {
+			log.push(`dropped ${request.url}`)
+			client.destroy()
+			return
+		}
 		if (request.url !== `${REGISTRY_HOST}:443`) {
 			refuse(request.url ?? "unknown address")
 			client.end("HTTP/1.1 403 Forbidden\r\n\r\n")
@@ -176,6 +195,7 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 			NODE_EXTRA_CA_CERTS: resolve(directory, "ca.crt"),
 		},
 		log,
+		faults,
 		publish: async (packages) => {
 			for (const { manifest, tarball } of packages) {
 				const { name, version } = manifest
