@@ -11,7 +11,7 @@ const LOCK_NB = 4
  * clean up, to mistake for a live one after a crash, or for another user to plant.
  */
 export const lockFolder = (folder: string): (() => void) | null => {
-	const libc = dlopen(process.platform === "darwin" ? "libSystem.B.dylib" : "libc.so.6", {
+	const libc = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
 		flock: { args: ["i32", "i32"], returns: "i32" },
 	})
 	const descriptor = openSync(folder, "r")

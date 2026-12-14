@@ -126,7 +126,13 @@ const readRelease = async (
 	const unexpected = { problem: "npm sent an unexpected answer" }
 	const text = await readCappedText(res, MAX_REGISTRY_BODY_BYTES)
 	if (text === null) return unexpected
-	const body = JSON.parse(text) as unknown
+	let body: unknown
+	try {
+		body = JSON.parse(text)
+	} catch {
+		// The parser's message quotes the answer, which must not reach the terminal.
+		return unexpected
+	}
 	if (typeof body !== "object" || body === null) return unexpected
 	const obj = body as Record<string, unknown>
 	const dist = obj.dist as Record<string, unknown> | undefined

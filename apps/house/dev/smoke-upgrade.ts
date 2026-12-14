@@ -502,6 +502,9 @@ const checkUpgrade = async (
 			await held.promise
 			return undefined
 		}
+		// npm must not need this folder, which often belongs to root (/usr/local/lib).
+		const npmLib = resolve(home.npmPrefix, "lib")
+		await chmod(npmLib, 0o555)
 		const first = upgrade()
 		try {
 			const early = await Promise.race([reached.promise, first])
@@ -512,6 +515,7 @@ const checkUpgrade = async (
 		} finally {
 			held.resolve()
 			await first
+			await chmod(npmLib, 0o755)
 		}
 		expectResult("upgrade", await first, 0, [`house is now ${to.version}.`])
 		await expectRelease(upgraded.root, to)

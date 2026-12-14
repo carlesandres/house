@@ -51,7 +51,7 @@ describe("standalone entrypoint", () => {
 		expect(result.exitCode).toBe(2)
 		expect(result.stdout).toBe("")
 		expect(result.stderr).toBe(
-			`house: unknown command "${word}"; to filter files, use --filter "${word}"\n`,
+			`house: unknown command "${word}"; to filter files, use --filter="${word}"\n`,
 		)
 	})
 
@@ -102,6 +102,7 @@ describe("standalone entrypoint", () => {
 
 	test.each([
 		["before --serve", ["README.md", "--serve"]],
+		["before an empty --serve=", ["README.md", "--serve="]],
 		["after another flag's value", ["--serve", "--port", "0", "README.md"]],
 	])("explains where the --serve file goes when it comes %s", (_position, argv) => {
 		const result = runStandalone(...argv)

@@ -22,13 +22,14 @@ export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 		console.error('house: run "house upgrade" on its own, without options or other words')
 		process.exit(2)
 	}
-	if (args.bareWord !== null && args.serve === null && argv.includes("--serve")) {
+	const serveLacksFile = args.serve === "" || (argv.includes("--serve") && args.serve === null)
+	if (args.bareWord !== null && serveLacksFile) {
 		console.error(`house: --serve needs the file right after it: house --serve "${args.bareWord}"`)
 		process.exit(2)
 	}
 	if (args.bareWord !== null) {
 		console.error(
-			`house: unknown command "${args.bareWord}"; to filter files, use --filter "${args.bareWord}"`,
+			`house: unknown command "${args.bareWord}"; to filter files, use --filter="${args.bareWord}"`,
 		)
 		process.exit(2)
 	}
@@ -36,7 +37,7 @@ export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 		console.error("house: --filter requires text to filter by")
 		process.exit(2)
 	}
-	if (args.serve === "" || (argv.includes("--serve") && args.serve === null)) {
+	if (serveLacksFile) {
 		console.error("house: --serve requires a file path")
 		process.exit(2)
 	}

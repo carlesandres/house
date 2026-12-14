@@ -49,12 +49,13 @@ const readInstalledVersion = async (install: ToolInstall): Promise<string | null
 
 const findReadOnlyFolder = async (install: ToolInstall): Promise<string | null> => {
 	const folders = [
-		install.cwd,
 		install.modules,
 		dirname(install.launcherPackage),
 		install.launcherPackage,
 		install.programPackage,
-		...(install.kind === "npm" ? install.records.map(dirname) : []),
+		// Where the tool keeps its records. npm does not write to the folder above node_modules, which
+		// may well be read-only.
+		...(install.kind === "npm" ? install.records.map(dirname) : [install.cwd]),
 	]
 	for (const folder of folders) {
 		try {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { checkForUpdate, MAX_REGISTRY_BODY_BYTES, TTL_MS } from "../../src/update/check.ts"
+import { checkForUpdate, fetchLatestRelease, MAX_REGISTRY_BODY_BYTES, TTL_MS } from "../../src/update/check.ts"
 import type { UpdateCacheRecord } from "../../src/update/cache.ts"
 
 interface FakeFetchCall {
@@ -318,6 +318,13 @@ describe("checkForUpdate", () => {
 			expect(calls).toHaveLength(1)
 		},
 	)
+
+	test("does not repeat an unreadable answer, which the user's terminal would show", async () => {
+		const { fetch: fakeFetch } = makeFakeFetch({ [registryKey]: () => new Response("\x1b[2Jhostile") })
+		expect(await fetchLatestRelease("@carlesandres/house", { fetchImpl: fakeFetch })).toEqual({
+			problem: "npm sent an unexpected answer",
+		})
+	})
 
 	test("rejects a non-https tarball URL from the registry", async () => {
 		const { fetch: fakeFetch, calls } = makeFakeFetch({
