@@ -5,6 +5,7 @@ import { parseArgv, type ParsedArgs } from "../src/cli/argv.ts"
 const empty: ParsedArgs = {
 	bareWord: null,
 	filter: null,
+	dashFilter: null,
 	root: null,
 	theme: null,
 	tone: null,
@@ -41,6 +42,11 @@ describe("parseArgv — --filter", () => {
 	})
 	test("captures text that starts with a dash through =", () => {
 		expect(parseArgv(["--filter=-draft"])).toEqual(args({ filter: "-draft" }))
+	})
+	test("reports separate text that starts with a dash", () => {
+		expect(parseArgv(["--filter", "-draft"]).dashFilter).toBe("-draft")
+		expect(parseArgv(["--filter", "--wrap"]).dashFilter).toBeNull()
+		expect(parseArgv(["--filter", "--root=docs"]).dashFilter).toBeNull()
 	})
 	test("captures empty string verbatim", () => {
 		expect(parseArgv(["--filter", ""])).toEqual(args({ filter: "" }))

@@ -6,6 +6,13 @@ import { parseArgv, type ParsedArgs, usage } from "./argv.ts"
 export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 	const args = parseArgv(argv)
 
+	// Before --help and --version: in `--filter -hidden`, the parser reads -hidden as -h.
+	if (args.dashFilter !== null) {
+		console.error(
+			`house: to filter by text that starts with a dash, use --filter="${args.dashFilter}"`,
+		)
+		process.exit(2)
+	}
 	if (args.help) {
 		console.log(usage)
 		process.exit(0)

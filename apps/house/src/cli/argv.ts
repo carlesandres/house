@@ -6,6 +6,8 @@ export interface ParsedArgs {
 	readonly bareWord: string | null
 	/** Value of `--filter <text>`, or null. */
 	readonly filter: string | null
+	/** Text starting with a dash that followed `--filter` as a separate word, or null. */
+	readonly dashFilter: string | null
 	/** Value of `--root <dir>`, or null. */
 	readonly root: string | null
 	/** Value of `--theme <id>`, or null. Validated by the boot layer against the registry. */
@@ -124,6 +126,15 @@ const findBareWord = (argv: readonly string[]): string | null => {
 	return null
 }
 
+/** Without `=`, text that starts with a dash is read as a flag and never reaches `--filter`. */
+const findDashFilter = (argv: readonly string[]): string | null => {
+	const next = argv[argv.indexOf("--filter") + 1]
+	if (!argv.includes("--filter") || next === undefined || next === "--") return null
+	const flag = next.split("=", 1)[0]!
+	const isFlag = VALUE_FLAGS.has(flag) || BOOLEAN_FLAGS.has(flag)
+	return looksLikeFlag(next) && !isFlag ? next : null
+}
+
 /**
  * Minimal argv parser.
  *
@@ -144,6 +155,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 	return {
 		bareWord: findBareWord(argv),
 		filter: stringOrNull(opts["filter"]),
+		dashFilter: findDashFilter(argv),
 		root: stringOrNull(opts["root"]),
 		theme: stringOrNull(opts["theme"]),
 		tone: stringOrNull(opts["tone"]),

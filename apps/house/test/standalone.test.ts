@@ -68,6 +68,16 @@ describe("standalone entrypoint", () => {
 		}
 	})
 
+	test.each(["-draft", "-hidden", "--my-notes"])("explains how to filter by %s", (text) => {
+		const result = runStandalone("--filter", text)
+
+		expect(result.exitCode).toBe(2)
+		expect(result.stdout).toBe("")
+		expect(result.stderr).toBe(
+			`house: to filter by text that starts with a dash, use --filter="${text}"\n`,
+		)
+	})
+
 	test.each([[["--serve", ""]], [["--serve="]]])("rejects an empty --serve path: %j", (argv) => {
 		const result = runStandalone(...argv)
 
