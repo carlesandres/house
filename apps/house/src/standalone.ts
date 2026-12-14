@@ -2,10 +2,12 @@
 /** Lightweight CLI entry point for fast exits and compiled binary builds. */
 
 import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
+import { runCommand } from "./cli/run-command.ts"
 
 const argv = Bun.argv.slice(2)
 
-parseAndHandleFastExit(argv)
+// Before the imports below, so a command does not load the TUI.
+await runCommand(parseAndHandleFastExit(argv))
 
 if (process.env.HOUSE_INTERNAL_FILE_NAVIGATOR_SMOKE === "1") {
 	const { runFileNavigatorSmoke } = await import("./file-navigator-smoke.tsx")

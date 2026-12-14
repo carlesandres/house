@@ -69,12 +69,14 @@ If you use [worktrunk](https://worktrunk.dev), `wt switch --create <branch>` set
 
 ### Upgrade smoke test
 
-`smoke:upgrade` checks that upgrading an installed house works with the commands users run today, `npm install -g @carlesandres/house` and `bun add -g @carlesandres/house`. It needs `npm`, Node and `openssl` on `PATH`, and about 1 GB of free space for temporary files. For each tool it:
+`smoke:upgrade` checks that `house upgrade` works for the program users get. It needs `npm`, Node and `openssl` on `PATH`, a user other than root, and about 1 GB of free space for temporary files. It first checks that a standalone copy refuses to upgrade and stays unchanged. Then, for each of npm and Bun, it:
 
 1. installs this checkout's house with both npm and Bun,
 2. publishes version 99.0.0, the same program built with another version number, to a fake npm registry on this machine,
-3. waits for the installed house to report that version, which proves house's own update check works,
-4. upgrades with that one tool, and checks that its `house` now reports 99.0.0 and that no file of the other copy changed.
+3. waits for the installed house to report that version and point to `house upgrade`, which proves house's own update check works,
+4. runs `house upgrade` from the installed copy with one thing broken at a time (registry unreachable, install folder not writable, an install tool that does nothing, a damaged package, ctrl+c during the download), and checks after each that the message is right and the old copy still runs,
+5. runs two upgrades at once, and checks that the second one refuses and the first one succeeds,
+6. checks that this `house` now reports 99.0.0, that another `house upgrade` installs nothing, and that no file of the other copy changed.
 
 `apps/house/dev/fake-npm-registry.ts` is the fake registry: an HTTPS server that answers as `registry.npmjs.org`, and a proxy that sends that one address to the server and refuses all others. The commands find it through the standard `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` variables, so house has no test setting for the registry address or for HTTPS checks; don't add one, because an attacker could use it too. The certificates are created for each run and deleted with it. Every command runs with a temporary home folder and a fixed list of environment variables, so your own house, npm and Bun files are not touched.
 
@@ -219,7 +221,17 @@ preview's origin. `apps/house/test/serve-assets.test.ts` covers each refusal.
 
 ## Update notifier
 
-When a newer published version is available on npm, house shows a one-line Info Notice in the footer at startup and a copy-pasteable upgrade tip on quit. With `--serve` there is no footer, so the same upgrade tip goes to stderr as soon as the check finishes; stdout only carries the URL lines, and the check never holds up shutdown. The registry response is capped at 64 KB: a larger body is abandoned mid-read and treated as no update. The check is opt-out: set `NO_UPDATE_NOTIFIER=1` (any non-empty, non-`0` value works) or pass `--no-update-check`. The check is also skipped under CI (any non-empty `CI` value).
+When a newer published version is available on npm, house shows a one-line Info Notice in the footer at startup and a copy-pasteable upgrade tip on quit. Both point to `house upgrade` when it supports the running copy. To know that, house runs `npm root -g` or `bun pm ls -g` in the background, only when there is a newer version and its path looks like that tool's install. With `--serve` there is no footer, so the same upgrade tip goes to stderr as soon as the check finishes; stdout only carries the URL lines, and the check never holds up shutdown. The registry response is capped at 64 KB: a larger body is abandoned mid-read and treated as no update. The check is opt-out: set `NO_UPDATE_NOTIFIER=1` (any non-empty, non-`0` value works) or pass `--no-update-check`. The check is also skipped under CI (any non-empty `CI` value).
+
+## `house upgrade`
+
+The code is in `apps/house/src/update/`. The rules it follows:
+
+- `install.ts` decides which tool installed the running copy. The path of the running program and the global folder that the tool on `PATH` reports must agree; otherwise house changes nothing. A wrong guess would upgrade a different copy.
+- It asks for the exact version, and tells the tool not to trust its cached package list, which can lack a new version for a few minutes.
+- It runs the tool without a shell, from the tool's own global folder, and with only absolute `PATH` entries, so a downloaded project can't supply the `npm`, the registry or the settings. The version from the registry must be three plain numbers.
+- `lock.ts` locks the global `node_modules` folder itself with `flock`. The system releases it when the process ends, so there is no lock file.
+- `backup.ts` copies the installed files first and puts them back if the tool fails or the check afterwards does. This is needed because npm reports success when it skips a damaged platform package, which leaves no program, and Bun fails halfway, which leaves a mix of versions.
 
 ## Release flow
 

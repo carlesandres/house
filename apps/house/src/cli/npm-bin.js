@@ -79,6 +79,9 @@ export const main = (
 		process.exit(1)
 	}
 
+	// On ctrl+c, the program still has to put the old version back. Wait for it.
+	if (argv[0] === "upgrade") process.on("SIGINT", () => {})
+
 	const captureOutput = shouldCaptureOutput(argv)
 	const result = spawnSync(binaryPath, argv, {
 		stdio: captureOutput ? ["inherit", "pipe", "pipe"] : "inherit",

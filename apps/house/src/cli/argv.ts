@@ -6,6 +6,8 @@ export interface ParsedArgs {
 	readonly bareWord: string | null
 	/** Value of `--filter <text>`, or null. */
 	readonly filter: string | null
+	/** Text starting with a dash that followed `--filter` as a separate word, or null. */
+	readonly dashFilter: string | null
 	/** Value of `--root <dir>`, or null. */
 	readonly root: string | null
 	/** Value of `--theme <id>`, or null. Validated by the boot layer against the registry. */
@@ -91,8 +93,6 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--ext",
 ])
 
-const REMOVED_VALUE_FLAGS: ReadonlySet<string> = new Set(["--sort", "--sidebar"])
-
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 	"--config-path",
 	"--no-update-check",
@@ -112,7 +112,7 @@ const findBareWord = (argv: readonly string[]): string | null => {
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]!
 		if (arg === "--") return argv[i + 1] ?? null
-		if (VALUE_FLAGS.has(arg) || REMOVED_VALUE_FLAGS.has(arg)) {
+		if (VALUE_FLAGS.has(arg)) {
 			const next = argv[i + 1]
 			if (next !== undefined && !looksLikeFlag(next)) i++
 			continue
@@ -122,6 +122,15 @@ const findBareWord = (argv: readonly string[]): string | null => {
 		return arg
 	}
 	return null
+}
+
+/** Without `=`, text that starts with a dash is read as a flag and never reaches `--filter`. */
+const findDashFilter = (argv: readonly string[]): string | null => {
+	const next = argv[argv.indexOf("--filter") + 1]
+	if (!argv.includes("--filter") || next === undefined || next === "--") return null
+	const flag = next.split("=", 1)[0]!
+	const isFlag = VALUE_FLAGS.has(flag) || BOOLEAN_FLAGS.has(flag)
+	return looksLikeFlag(next) && !isFlag ? next : null
 }
 
 /**
@@ -144,6 +153,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 	return {
 		bareWord: findBareWord(argv),
 		filter: stringOrNull(opts["filter"]),
+		dashFilter: findDashFilter(argv),
 		root: stringOrNull(opts["root"]),
 		theme: stringOrNull(opts["theme"]),
 		tone: stringOrNull(opts["tone"]),
@@ -171,6 +181,10 @@ const themeList = themeDefinitions.map((t) => t.id).join(", ")
 export const usage = `usage:
   house [options]
   house --serve <path> [--port N]
+  house upgrade
+
+commands:
+  upgrade        install the newest version with the tool that installed this copy (npm or Bun)
 
 options:
   --filter <text> start with the sidebar filtered by a file name, path, or part of one
@@ -198,6 +212,7 @@ examples:
   house --filter README.md
   house --root docs
   house --serve README.md
+  house upgrade
 
 configuration:
   file: $XDG_CONFIG_HOME/house/config.toml  (default ~/.config/house/config.toml)

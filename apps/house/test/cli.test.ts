@@ -5,6 +5,7 @@ import { parseArgv, type ParsedArgs } from "../src/cli/argv.ts"
 const empty: ParsedArgs = {
 	bareWord: null,
 	filter: null,
+	dashFilter: null,
 	root: null,
 	theme: null,
 	tone: null,
@@ -41,6 +42,11 @@ describe("parseArgv — --filter", () => {
 	})
 	test("captures text that starts with a dash through =", () => {
 		expect(parseArgv(["--filter=-draft"])).toEqual(args({ filter: "-draft" }))
+	})
+	test("reports separate text that starts with a dash", () => {
+		expect(parseArgv(["--filter", "-draft"]).dashFilter).toBe("-draft")
+		expect(parseArgv(["--filter", "--wrap"]).dashFilter).toBeNull()
+		expect(parseArgv(["--filter", "--root=docs"]).dashFilter).toBeNull()
 	})
 	test("captures empty string verbatim", () => {
 		expect(parseArgv(["--filter", ""])).toEqual(args({ filter: "" }))
@@ -210,11 +216,11 @@ describe("parseArgv — --show", () => {
 })
 
 describe("parseArgv — removed flags", () => {
-	test("--sort is NOT a recognised flag", () => {
-		expect(parseArgv(["--sort", "dirs-first"])).toEqual(empty)
+	test("--sort does not swallow the next word", () => {
+		expect(parseArgv(["--sort", "dirs-first"])).toEqual(args({ bareWord: "dirs-first" }))
 	})
-	test("--sidebar is NOT a recognised flag", () => {
-		expect(parseArgv(["--sidebar", "off"])).toEqual(empty)
+	test("--sidebar does not swallow the next word", () => {
+		expect(parseArgv(["--sidebar", "off"])).toEqual(args({ bareWord: "off" }))
 	})
 	test("removed --sidebar does not swallow the following flag", () => {
 		expect(parseArgv(["--sidebar", "--width", "80"])).toEqual(args({ width: "80" }))
