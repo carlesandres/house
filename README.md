@@ -57,14 +57,6 @@ sha256sum --check --ignore-missing SHA256SUMS   # macOS: shasum -a 256 --check -
 gh attestation verify house-darwin-arm64.tar.gz --repo carlesandres/house
 ```
 
-## Upgrade
-
-```bash
-npm i -g @carlesandres/house
-# or:
-bun add -g @carlesandres/house
-```
-
 ## Usage
 
 ```

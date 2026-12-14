@@ -234,7 +234,14 @@ export const upgradeHouse = async (): Promise<number> => {
 		)
 	}
 
-	const unlock = lockFolder(install.modules)
+	let unlock: ReturnType<typeof lockFolder>
+	try {
+		unlock = lockFolder(install.modules)
+	} catch (error) {
+		return fail(`could not lock ${install.modules} (${reasonOf(error)}). Nothing was changed.`, [
+			installCommand(install.kind, version),
+		])
+	}
 	if (unlock === null) {
 		console.error(
 			"house: another upgrade of this copy is running, so this one changed nothing.\n" +
