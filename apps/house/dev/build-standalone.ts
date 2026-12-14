@@ -242,6 +242,13 @@ const buildTarget = async (
 		await rm(tempDir, { force: true, recursive: true })
 	}
 
+	if (target.os === "darwin") {
+		// Bun's own signing isn't enough: 1.3.14 writes a wrong hash into arm64's ad-hoc signature
+		// (oven-sh/bun#39837), and neither it nor 1.4.5 re-signs x64 after changing the file.
+		run(["codesign", "--force", "--sign", "-", outfile])
+		run(["codesign", "--verify", "--strict", "--verbose=2", outfile])
+	}
+
 	const host = hostReleaseTarget()
 	if (host?.id === target.id) {
 		console.log(`smoke ${relative(root, outfile)} --version`)
