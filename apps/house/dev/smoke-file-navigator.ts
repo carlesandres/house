@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 
-import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { access, chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, resolve } from "node:path"
 import { launchTerminal } from "tuistory"
 import pkg from "../package.json" with { type: "json" }
+import { resolveBinaryPath } from "../src/cli/npm-bin.js"
 import { hostReleaseTarget } from "./release-targets.ts"
 
 const mode = Bun.argv[2]
@@ -69,6 +71,11 @@ binary ??= resolve(appRoot, "dist/release", target.id, "house")
 
 try {
 	await access(binary)
+	if (mode === "installed" && target.os === "darwin") {
+		const shim = await realpath(binary)
+		const program = resolveBinaryPath(`${pkg.name}-${target.id}`, createRequire(shim).resolve)
+		run(["codesign", "--verify", "--strict", "--verbose=2", program])
+	}
 	const sanitizedPath = [
 		dirname(binary),
 		...(process.env.PATH ?? "")
