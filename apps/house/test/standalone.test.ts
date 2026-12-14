@@ -78,6 +78,19 @@ describe("standalone entrypoint", () => {
 		)
 	})
 
+	test.each([
+		["before --serve", ["README.md", "--serve"]],
+		["after another flag's value", ["--serve", "--port", "0", "README.md"]],
+	])("explains where the --serve file goes when it comes %s", (_position, argv) => {
+		const result = runStandalone(...argv)
+
+		expect(result.exitCode).toBe(2)
+		expect(result.stdout).toBe("")
+		expect(result.stderr).toBe(
+			'house: --serve needs the file right after it: house --serve "README.md"\n',
+		)
+	})
+
 	test.each([[["--serve", ""]], [["--serve="]]])("rejects an empty --serve path: %j", (argv) => {
 		const result = runStandalone(...argv)
 

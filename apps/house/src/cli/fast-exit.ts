@@ -17,6 +17,10 @@ export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 		console.log(usage)
 		process.exit(0)
 	}
+	if (args.bareWord !== null && args.serve === null && argv.includes("--serve")) {
+		console.error(`house: --serve needs the file right after it: house --serve "${args.bareWord}"`)
+		process.exit(2)
+	}
 	if (args.bareWord !== null) {
 		console.error(
 			`house: unknown command "${args.bareWord}"; to filter files, use --filter "${args.bareWord}"`,
