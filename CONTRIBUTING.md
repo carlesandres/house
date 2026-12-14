@@ -69,7 +69,7 @@ If you use [worktrunk](https://worktrunk.dev), `wt switch --create <branch>` set
 
 ### Upgrade smoke test
 
-`smoke:upgrade` checks that upgrading an installed house works with the commands users run today, `npm install -g @carlesandres/house` and `bun add -g @carlesandres/house`. It needs `npm`, Node and `openssl` on `PATH`. For each tool it:
+`smoke:upgrade` checks that upgrading an installed house works with the commands users run today, `npm install -g @carlesandres/house` and `bun add -g @carlesandres/house`. It needs `npm`, Node and `openssl` on `PATH`, and about 1 GB of free space for temporary files. For each tool it:
 
 1. installs this checkout's house with both npm and Bun,
 2. publishes version 99.0.0, the same program built with another version number, to a fake npm registry on this machine,

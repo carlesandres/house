@@ -24,7 +24,7 @@ export interface FakePackage {
 export interface FakeNpmRegistry {
 	/** Send a program to this registry, and to nothing else, by adding these to its environment. */
 	readonly env: Readonly<Record<string, string>>
-	/** Every request the registry answered and every address the proxy refused, oldest first. */
+	/** Requests answered, addresses refused and connections that failed, oldest first. */
 	readonly log: readonly string[]
 	/** Serves the packages and makes their version the latest one. */
 	readonly publish: (packages: readonly FakePackage[]) => Promise<void>
@@ -145,7 +145,10 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 	})
 	proxy.on("connect", (request, client: Socket, head: Buffer) => {
 		track(client)
-		client.on("error", () => client.destroy())
+		client.on("error", (error) => {
+			log.push(`connection from the client failed: ${error.message}`)
+			client.destroy()
+		})
 		if (request.url !== `${REGISTRY_HOST}:443`) {
 			refuse(request.url ?? "unknown address")
 			client.end("HTTP/1.1 403 Forbidden\r\n\r\n")
@@ -157,7 +160,10 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 			client.pipe(upstream).pipe(client)
 		})
 		track(upstream)
-		upstream.on("error", () => client.destroy())
+		upstream.on("error", (error) => {
+			log.push(`connection to the registry failed: ${error.message}`)
+			client.destroy()
+		})
 		client.on("close", () => upstream.destroy())
 	})
 	await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done))

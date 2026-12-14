@@ -49,6 +49,9 @@ if (!target) throw new Error(`unsupported host ${process.platform}-${process.arc
 
 type Env = Readonly<Record<string, string | undefined>>
 
+/** Stops the command that is running now, so that an interrupted test leaves nothing behind. */
+let stopCommand = (): void => {}
+
 /** Waits without blocking: the fake registry runs in this process and has to keep answering. */
 const run = async (cmd: readonly string[], cwd: string, env: Env): Promise<string> => {
 	const child = Bun.spawn([...cmd], {
@@ -60,6 +63,7 @@ const run = async (cmd: readonly string[], cwd: string, env: Env): Promise<strin
 		timeout: COMMAND_LIMIT_MS,
 		killSignal: "SIGKILL",
 	})
+	stopCommand = () => child.kill("SIGKILL")
 	const [stdout, stderr, exitCode] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
@@ -148,11 +152,12 @@ const packRelease = async (
 		await cp(resolve(appRoot, "dist/npm", staged), source, { recursive: true })
 		if (name === "binary") await cp(binary, resolve(source, "bin", target.binaryName))
 		const manifestPath = resolve(source, "package.json")
-		const manifest = createPublicPackageManifest({
-			...(JSON.parse(await readFile(manifestPath, "utf8")) as { name: string }),
-			version,
-		})
-		await writeFile(manifestPath, JSON.stringify(manifest))
+		let manifest = JSON.parse(await readFile(manifestPath, "utf8")) as FakePackage["manifest"]
+		// Leave this checkout's own packages exactly as staged: they are what the test is about.
+		if (version !== pkg.version) {
+			manifest = createPublicPackageManifest({ ...manifest, version })
+			await writeFile(manifestPath, JSON.stringify(manifest))
+		}
 		const filename = await run(["npm", "pack", "--ignore-scripts"], source, env)
 		return { manifest, tarball: resolve(source, filename) }
 	}
@@ -189,9 +194,6 @@ const snapshot = async (directory: string): Promise<readonly string[]> => {
 	)
 }
 
-/** The running house, so that an interrupted test can stop it. */
-let houseGroup: number | undefined
-
 const killGroup = (leader: number): void => {
 	try {
 		process.kill(-leader, "SIGKILL")
@@ -216,10 +218,10 @@ const expectUpdateNotice = async (
 		detached: true,
 		stdio: ["ignore", "pipe", "pipe"],
 	})
-	houseGroup = child.pid
 	const notice = `house ${to.version} is available (you have ${from.version}).`
 	let output = ""
 	const closed = new Promise<void>((done) => child.once("close", () => done()))
+	if (child.pid !== undefined) stopCommand = killGroup.bind(null, child.pid)
 	let timer: Timer | undefined
 	try {
 		await new Promise<void>((found, fail) => {
@@ -241,7 +243,6 @@ const expectUpdateNotice = async (
 		if (child.pid !== undefined) {
 			killGroup(child.pid)
 			await closed
-			houseGroup = undefined
 		}
 	}
 }
@@ -270,12 +271,8 @@ const checkUpgrade = async (
 	const other = copies[tool === "npm" ? "Bun" : "npm"]
 
 	const expectRelease = async (root: string, release: Release): Promise<void> => {
-		const version = await run([resolve(root, "bin/house"), "--version"], home.work, env)
-		if (version !== release.version) {
-			throw new Error(`${root}/bin/house reports ${version}, expected ${release.version}`)
-		}
-		// --version comes from the native program. Check the npm package that starts it too, and that
-		// the program is the one built here, not the same version from the real registry.
+		// Check the files before running them, so a failure tells a bad install from a program that
+		// does not start. This also rules out the house with this version on the real registry.
 		const requireFromLauncher = createRequire(await realpath(resolve(root, "bin/house")))
 		// Read, not required: require would return what this path held before the upgrade.
 		const launcher = JSON.parse(
@@ -287,6 +284,10 @@ const checkUpgrade = async (
 		const binary = requireFromLauncher.resolve(`${pkg.name}-${target.id}/bin/${target.binaryName}`)
 		if ((await sha256(binary)) !== release.binaryHash) {
 			throw new Error(`${binary} is not the program built for ${release.version}`)
+		}
+		const version = await run([resolve(root, "bin/house"), "--version"], home.work, env)
+		if (version !== release.version) {
+			throw new Error(`${root}/bin/house reports ${version}, expected ${release.version}`)
 		}
 	}
 
@@ -343,7 +344,7 @@ for (const [signal, exitCode] of [
 	["SIGTERM", 143],
 ] as const) {
 	process.on(signal, () => {
-		if (houseGroup !== undefined) killGroup(houseGroup)
+		stopCommand()
 		rmSync(directory, { recursive: true, force: true })
 		process.exit(exitCode)
 	})
