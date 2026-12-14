@@ -318,6 +318,48 @@ const checkStandalone = async (binary: string, directory: string): Promise<void>
 	console.log("upgrade smoke: a standalone copy is unchanged and says how to upgrade by hand")
 }
 
+/** Runs `house upgrade` and presses ctrl+c twice once `started` resolves. */
+const interruptUpgrade = async (
+	house: string,
+	started: Promise<void>,
+	cwd: string,
+	env: Env,
+): Promise<Result> => {
+	// A terminal sends ctrl+c to every process in the group: the launcher, house and the tool.
+	const child = spawn(house, ["upgrade"], {
+		cwd,
+		env: env as NodeJS.ProcessEnv,
+		detached: true,
+		stdio: ["ignore", "pipe", "pipe"],
+		timeout: COMMAND_LIMIT_MS,
+		killSignal: "SIGKILL",
+	})
+	const group = child.pid
+	if (group === undefined) throw new Error(`could not start ${house}`)
+	stopCommand = killGroup.bind(null, group)
+	let stdout = ""
+	let stderr = ""
+	const acknowledged = Promise.withResolvers<void>()
+	child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()))
+	child.stderr.on("data", (chunk: Buffer) => {
+		stderr += chunk.toString()
+		if (stderr.includes("house: stopping")) acknowledged.resolve()
+	})
+	const closed = new Promise<number>((done) => child.once("close", (code) => done(code ?? -1)))
+	const interrupt = (): void => {
+		try {
+			process.kill(-group, "SIGINT")
+		} catch {
+			// Every process in the group has already exited.
+		}
+	}
+	await Promise.race([started, closed])
+	interrupt()
+	await Promise.race([acknowledged.promise, closed])
+	interrupt()
+	return { exitCode: await closed, stdout, stderr }
+}
+
 /** Installs house with both tools, upgrades it with one, and checks both copies. */
 const checkUpgrade = async (
 	tool: "npm" | "Bun",
@@ -437,6 +479,19 @@ const checkUpgrade = async (
 		// Also proves that the tool looked for the new version, although it had just downloaded a
 		// package list without it.
 		if (damagedDownloads === 0) throw new Error(`${tool} did not download ${tarball}`)
+
+		// npm has moved the old copy aside by the time it downloads the program.
+		const downloading = Promise.withResolvers<void>()
+		const interrupted = Promise.withResolvers<void>()
+		registry.faults.intercept = async (method, path) => {
+			if (method !== "GET" || path !== tarball) return undefined
+			downloading.resolve()
+			await interrupted.promise
+			return undefined
+		}
+		const stopped = await interruptUpgrade(house, downloading.promise, home.work, env)
+		interrupted.resolve()
+		await expectFailure("interrupted with ctrl+c", stopped, ["could not upgrade", byHand])
 
 		// Holds the first upgrade at the install tool's first request, until the second one is done.
 		const reached = Promise.withResolvers<void>()

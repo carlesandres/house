@@ -74,7 +74,7 @@ If you use [worktrunk](https://worktrunk.dev), `wt switch --create <branch>` set
 1. installs this checkout's house with both npm and Bun,
 2. publishes version 99.0.0, the same program built with another version number, to a fake npm registry on this machine,
 3. waits for the installed house to report that version and point to `house upgrade`, which proves house's own update check works,
-4. runs `house upgrade` from the installed copy with one thing broken at a time (registry unreachable, install folder not writable, an install tool that does nothing, a damaged package), and checks after each that the message is right and the old copy still runs,
+4. runs `house upgrade` from the installed copy with one thing broken at a time (registry unreachable, install folder not writable, an install tool that does nothing, a damaged package, ctrl+c during the download), and checks after each that the message is right and the old copy still runs,
 5. runs two upgrades at once, and checks that the second one refuses and the first one succeeds,
 6. checks that this `house` now reports 99.0.0, that another `house upgrade` installs nothing, and that no file of the other copy changed.
 

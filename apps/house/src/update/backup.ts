@@ -18,6 +18,15 @@ const fingerprint = async (path: string): Promise<string> => {
 	return `folder ${names.map((name, index) => `${name} (${children[index]})`).join(", ")}`
 }
 
+/**
+ * While npm replaces `house`, it keeps the old folder next to it as `.house-<random>`. One that is
+ * left behind by an interrupted npm makes later installs fail.
+ */
+const leftovers = async (path: string): Promise<readonly string[]> =>
+	(await readdir(dirname(path)).catch(() => []))
+		.filter((name) => name.startsWith(`.${basename(path)}-`))
+		.map((name) => join(dirname(path), name))
+
 const copy = (from: string, to: string): Promise<void> =>
 	cp(from, to, { recursive: true, verbatimSymlinks: true })
 
@@ -34,13 +43,13 @@ export const backUp = async (paths: readonly string[]): Promise<Backup> => {
 	// Readable by this user only, with an unpredictable name.
 	const directory = await mkdtemp(join(tmpdir(), "house-upgrade-"))
 	const remove = (): Promise<void> => rm(directory, { recursive: true, force: true })
-	const saved: { path: string; copied: string; before: string }[] = []
+	const saved: { path: string; copied: string; before: string; hidden: readonly string[] }[] = []
 	try {
 		for (const [index, path] of paths.entries()) {
 			const before = await fingerprint(path)
 			const copied = join(directory, String(index))
 			if (before !== "absent") await copy(path, copied)
-			saved.push({ path, copied, before })
+			saved.push({ path, copied, before, hidden: await leftovers(path) })
 		}
 	} catch (error) {
 		await remove()
@@ -51,7 +60,10 @@ export const backUp = async (paths: readonly string[]): Promise<Backup> => {
 		remove,
 		restore: async () => {
 			let changed = false
-			for (const { path, copied, before } of saved) {
+			for (const { path, copied, before, hidden } of saved) {
+				for (const leftover of await leftovers(path)) {
+					if (!hidden.includes(leftover)) await rm(leftover, { recursive: true, force: true })
+				}
 				if ((await fingerprint(path)) === before) continue
 				changed = true
 				if (before === "absent") {

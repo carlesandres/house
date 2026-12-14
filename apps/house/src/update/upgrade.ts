@@ -3,6 +3,7 @@
 import { constants } from "node:fs"
 import { access, readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import type { Subprocess } from "bun"
 import pkg from "../../package.json" with { type: "json" }
 import { backUp, type Backup } from "./backup.ts"
 import { fetchLatestRelease } from "./check.ts"
@@ -65,29 +66,53 @@ const findReadOnlyFolder = async (install: ToolInstall): Promise<string | null> 
 	return null
 }
 
+/**
+ * Keeps a signal from ending house between the backup and the end of the upgrade, when only house
+ * can put the old files back. The first one lets the tool stop by itself, the second one kills it.
+ */
+const holdSignals = () => {
+	let tool: Subprocess | null = null
+	let stopped = false
+	const stop = (signal: NodeJS.Signals): void => {
+		if (stopped) {
+			tool?.kill("SIGKILL")
+			return
+		}
+		stopped = true
+		console.error("house: stopping the upgrade; press ctrl+c again to stop it right now.")
+		// The terminal sends ctrl+c to the tool too. npm finishes its downloads before it stops.
+		if (signal !== "SIGINT") tool?.kill(signal)
+	}
+	const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const
+	for (const signal of signals) process.on(signal, stop)
+	return {
+		isStopped: () => stopped,
+		setTool: (child: Subprocess) => {
+			tool = child
+		},
+		release: () => {
+			for (const signal of signals) process.off(signal, stop)
+		},
+	}
+}
+
 /** Runs the tool. Returns null when it reports success, or what went wrong. */
-const runTool = async (install: ToolInstall, version: string): Promise<string | null> => {
+const runTool = async (
+	install: ToolInstall,
+	version: string,
+	signals: ReturnType<typeof holdSignals>,
+): Promise<string | null> => {
+	if (signals.isStopped()) return "it was stopped"
 	const child = Bun.spawn([install.tool, ...installArgs(install.kind, version)], {
 		cwd: install.cwd,
 		env: install.env,
 		stdio: ["ignore", "inherit", "inherit"],
 	})
-	// house has to outlive the tool to check its work. ctrl+c already reaches the tool, because the
-	// terminal sends it to both; the other signals reach only house.
-	const ignore = (): void => {}
-	const forward = (signal: NodeJS.Signals): void => child.kill(signal)
-	process.on("SIGINT", ignore)
-	process.on("SIGTERM", forward)
-	process.on("SIGHUP", forward)
-	try {
-		const exitCode = await child.exited
-		if (child.signalCode !== null) return `${install.kind} was stopped by ${child.signalCode}`
-		return exitCode === 0 ? null : `${install.kind} failed with exit code ${exitCode}`
-	} finally {
-		process.off("SIGINT", ignore)
-		process.off("SIGTERM", forward)
-		process.off("SIGHUP", forward)
-	}
+	signals.setTool(child)
+	const exitCode = await child.exited
+	if (signals.isStopped()) return "it was stopped"
+	if (child.signalCode !== null) return `${install.kind} was stopped by ${child.signalCode}`
+	return exitCode === 0 ? null : `${install.kind} failed with exit code ${exitCode}`
 }
 
 /** Checks the files of the running copy, not whichever house comes first on PATH. */
@@ -122,6 +147,20 @@ const installRelease = async (install: ToolInstall, version: string): Promise<nu
 		)
 	}
 
+	const signals = holdSignals()
+	try {
+		return await replaceFiles(install, version, command, signals)
+	} finally {
+		signals.release()
+	}
+}
+
+const replaceFiles = async (
+	install: ToolInstall,
+	version: string,
+	command: string,
+	signals: ReturnType<typeof holdSignals>,
+): Promise<number> => {
 	let backup: Backup
 	try {
 		// npm keeps the platform package inside the main one.
@@ -137,7 +176,7 @@ const installRelease = async (install: ToolInstall, version: string): Promise<nu
 	console.log(`Upgrading house ${pkg.version} to ${version} with ${install.kind}.`)
 	let problem: string | null
 	try {
-		problem = (await runTool(install, version)) ?? (await verify(install, version))
+		problem = (await runTool(install, version, signals)) ?? (await verify(install, version))
 	} catch (error) {
 		problem = reasonOf(error)
 	}
@@ -197,7 +236,8 @@ export const upgradeHouse = async (): Promise<number> => {
 	const unlock = lockFolder(install.modules)
 	if (unlock === null) {
 		console.error(
-			`house: another upgrade of this copy is running, so this one changed nothing. Try again when it has finished.`,
+			"house: another upgrade of this copy is running, so this one changed nothing.\n" +
+				`If you are sure that none is, run: ${installCommand(install.kind, version)}`,
 		)
 		return 1
 	}

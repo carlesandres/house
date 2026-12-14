@@ -36,6 +36,7 @@ test("puts back what changed, and removes what was not there", async () => {
 	await rm(join(dir, "link"))
 	await writeFile(join(dir, "link"), "not a link")
 	await writeFile(join(dir, "lockfile"), "new")
+	await mkdir(join(dir, ".house-LeftByNpm"))
 
 	expect(await backup.restore()).toBe(true)
 	expect(await readFile(join(dir, "house/bin/house"), "utf8")).toBe("old")

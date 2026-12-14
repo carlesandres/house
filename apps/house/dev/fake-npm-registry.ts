@@ -129,6 +129,8 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 	const registry = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
+		// An intercepted answer may wait for as long as the test needs.
+		idleTimeout: 0,
 		tls: {
 			cert: await readFile(resolve(directory, "server.crt"), "utf8"),
 			key: await readFile(resolve(directory, "server.key"), "utf8"),
