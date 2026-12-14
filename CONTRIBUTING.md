@@ -228,7 +228,7 @@ When a newer published version is available on npm, house shows a one-line Info 
 The code is in `apps/house/src/update/`. The rules it follows:
 
 - `install.ts` decides which tool installed the running copy. The path of the running program and the global folder that the tool on `PATH` reports must agree; otherwise house changes nothing. A wrong guess would upgrade a different copy.
-- It asks for the exact version, and tells Bun to ignore its cached package list, which can lack a new version for a few minutes.
+- It asks for the exact version, and tells the tool not to trust its cached package list, which can lack a new version for a few minutes.
 - It runs the tool without a shell, from the tool's own global folder, and with only absolute `PATH` entries, so a downloaded project can't supply the `npm`, the registry or the settings. The version from the registry must be three plain numbers.
 - `lock.ts` locks the global `node_modules` folder itself with `flock`. The system releases it when the process ends, so there is no lock file.
 - `backup.ts` copies the installed files first and puts them back if the tool fails or the check afterwards does. This is needed because npm reports success when it skips a damaged platform package, which leaves no program, and Bun fails halfway, which leaves a mix of versions.

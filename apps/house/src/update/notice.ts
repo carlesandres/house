@@ -17,7 +17,7 @@ export interface UpdateNotice extends UpdateInfo {
 /** Text of the update Info Notice in the footer — must fit a tight viewport. */
 export const formatInfoNotice = (info: UpdateNotice): string =>
 	info.installKind === "npm" || info.installKind === "Bun"
-		? `update available: ${info.latestVersion} (run house upgrade)`
+		? `update ${info.latestVersion}: run house upgrade`
 		: `update available: ${info.latestVersion} (current ${info.currentVersion})`
 
 /** Multi-line block printed to stderr after the renderer tears down. The

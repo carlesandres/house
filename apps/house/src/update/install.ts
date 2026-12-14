@@ -148,13 +148,15 @@ export const detectInstall = async (
 export const installCommand = (kind: ToolInstall["kind"], version: string): string =>
 	`${kind === "npm" ? "npm install" : "bun add"} -g ${pkg.name}@${version}`
 
-/** `installCommand` for the tool itself. No shell is involved, so nothing needs quoting. */
+/**
+ * `installCommand` for the tool itself. No shell is involved, so nothing needs quoting. Both tools
+ * trust the package list they downloaded for a few minutes, and a version published since then is
+ * missing from it, so make them ask again.
+ */
 export const installArgs = (kind: ToolInstall["kind"], version: string): readonly string[] =>
 	kind === "npm"
-		? ["install", "-g", `${pkg.name}@${version}`]
-		: // Bun trusts the package list it downloaded for a few minutes; a version published since then
-			// would be missing from it.
-			["add", "-g", "--no-cache", `${pkg.name}@${version}`]
+		? ["install", "-g", "--prefer-online", `${pkg.name}@${version}`]
+		: ["add", "-g", "--no-cache", `${pkg.name}@${version}`]
 
 /** How to upgrade a copy that `house upgrade` does not support, one command or address per line. */
 export const manualSteps = (kind: "standalone" | "unknown"): readonly string[] =>

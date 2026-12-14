@@ -134,7 +134,12 @@ describe("detectInstall", () => {
 })
 
 test("asks both tools for the exact version", () => {
-	expect(installArgs("npm", "1.2.3")).toEqual(["install", "-g", "@carlesandres/house@1.2.3"])
+	expect(installArgs("npm", "1.2.3")).toEqual([
+		"install",
+		"-g",
+		"--prefer-online",
+		"@carlesandres/house@1.2.3",
+	])
 	expect(installArgs("Bun", "1.2.3")).toEqual([
 		"add",
 		"-g",
@@ -150,7 +155,7 @@ describe("update notices", () => {
 
 	test.each(["npm", "Bun"] as const)("point to house upgrade for an %s install", (installKind) => {
 		expect(formatInfoNotice({ ...info, installKind })).toBe(
-			"update available: 1.2.3 (run house upgrade)",
+			"update 1.2.3: run house upgrade",
 		)
 		expect(formatQuitNotice({ ...info, installKind })).toBe(
 			"\nhouse 1.2.3 is available (you have 1.0.0).\n  house upgrade\n",

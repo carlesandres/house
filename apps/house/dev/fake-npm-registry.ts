@@ -123,6 +123,8 @@ export const startFakeNpmRegistry = async (directory: string): Promise<FakeNpmRe
 			wantsLatest
 				? published[version]
 				: { name, "dist-tags": { latest: version }, versions: published },
+			// As the real registry does: an install tool may then miss a version newer than its cache.
+			{ headers: { "cache-control": "public, max-age=300" } },
 		)
 	}
 
