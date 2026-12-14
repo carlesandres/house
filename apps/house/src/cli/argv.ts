@@ -181,6 +181,10 @@ const themeList = themeDefinitions.map((t) => t.id).join(", ")
 export const usage = `usage:
   house [options]
   house --serve <path> [--port N]
+  house upgrade
+
+commands:
+  upgrade        install the newest version with the tool that installed this copy (npm or Bun)
 
 options:
   --filter <text> start with the sidebar filtered by a file name, path, or part of one
@@ -208,6 +212,7 @@ examples:
   house --filter README.md
   house --root docs
   house --serve README.md
+  house upgrade
 
 configuration:
   file: $XDG_CONFIG_HOME/house/config.toml  (default ~/.config/house/config.toml)

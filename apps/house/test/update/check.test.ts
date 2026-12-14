@@ -299,6 +299,26 @@ describe("checkForUpdate", () => {
 		expect(info).toBeNull()
 	})
 
+	test.each(["99.0.0; rm -rf /", "99.0.0-\x1b[2J", "--global", "99.0", "1e3.0.0", "latest"])(
+		"rejects the version %j from the registry and from the cache",
+		async (version) => {
+			const { fetch: fakeFetch, calls } = makeFakeFetch({
+				"GET https://registry.npmjs.org/@carlesandres/house/latest": () =>
+					okJson({ version, dist: { tarball: "https://cdn.example/house.tgz" } }),
+			})
+			const info = await checkForUpdate({
+				pkgName: "@carlesandres/house",
+				currentVersion: "0.4.0",
+				env: {},
+				fetchImpl: fakeFetch,
+				cacheRead: async () => ({ checkedAt: Date.now(), latestVersion: version, tarballOk: true }),
+				cacheWrite: async () => {},
+			})
+			expect(info).toBeNull()
+			expect(calls).toHaveLength(1)
+		},
+	)
+
 	test("rejects a non-https tarball URL from the registry", async () => {
 		const { fetch: fakeFetch, calls } = makeFakeFetch({
 			"GET https://registry.npmjs.org/@carlesandres/house/latest": () =>

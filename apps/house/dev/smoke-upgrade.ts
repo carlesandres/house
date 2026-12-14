@@ -2,8 +2,8 @@
 
 /**
  * Upgrade smoke test: installs this checkout's house with npm and with Bun, publishes a higher
- * version to a fake npm registry on this machine, upgrades with the commands users run, and
- * checks the installed programs. See "Upgrade smoke test" in CONTRIBUTING.md.
+ * version to a fake npm registry on this machine, runs `house upgrade` with and without things going
+ * wrong, and checks the installed programs. See "Upgrade smoke test" in CONTRIBUTING.md.
  */
 
 import { spawn } from "node:child_process"
@@ -20,11 +20,12 @@ import {
 	readlink,
 	realpath,
 	rm,
+	symlink,
 	writeFile,
 } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { delimiter, resolve } from "node:path"
+import { delimiter, dirname, resolve } from "node:path"
 import pkg from "../package.json" with { type: "json" }
 import { startFakeNpmRegistry, type FakePackage } from "./fake-npm-registry.ts"
 import { createPublicPackageManifest } from "./public-package-manifest.ts"
@@ -52,8 +53,14 @@ type Env = Readonly<Record<string, string | undefined>>
 /** Stops the command that is running now, so that an interrupted test leaves nothing behind. */
 let stopCommand = (): void => {}
 
+interface Result {
+	readonly exitCode: number
+	readonly stdout: string
+	readonly stderr: string
+}
+
 /** Waits without blocking: the fake registry runs in this process and has to keep answering. */
-const run = async (cmd: readonly string[], cwd: string, env: Env): Promise<string> => {
+const attempt = async (cmd: readonly string[], cwd: string, env: Env): Promise<Result> => {
 	const child = Bun.spawn([...cmd], {
 		cwd,
 		env,
@@ -69,10 +76,30 @@ const run = async (cmd: readonly string[], cwd: string, env: Env): Promise<strin
 		new Response(child.stderr).text(),
 		child.exited,
 	])
+	return { exitCode, stdout, stderr }
+}
+
+const run = async (cmd: readonly string[], cwd: string, env: Env): Promise<string> => {
+	const { exitCode, stdout, stderr } = await attempt(cmd, cwd, env)
 	if (exitCode !== 0) {
 		throw new Error(`command failed (${exitCode}): ${cmd.join(" ")}\n${stdout}${stderr}`)
 	}
 	return stdout.trim()
+}
+
+const expectResult = (
+	what: string,
+	result: Result,
+	exitCode: number,
+	texts: readonly string[],
+): void => {
+	const output = `${result.stdout}${result.stderr}`
+	const missing = texts.filter((text) => !output.includes(text))
+	if (result.exitCode === exitCode && missing.length === 0) return
+	throw new Error(
+		`${what}: expected exit code ${exitCode}, got ${result.exitCode}` +
+			`${missing.map((text) => `\nmissing: ${text}`).join("")}\noutput:\n${output}`,
+	)
 }
 
 const build = async (script: string, ...args: string[]): Promise<void> => {
@@ -109,6 +136,8 @@ const createHome = async (home: string) => {
 	// global install would change files outside this home.
 	await mkdir(resolve(bunInstall, "install/global"), { recursive: true })
 	await writeFile(resolve(bunInstall, "install/global/package.json"), "{}\n")
+	// house looks for `bun` on PATH; give it the Bun that runs this test.
+	await symlink(process.execPath, resolve(launchers, "bun"))
 	// `house --serve` opens the preview; keep it from starting a real browser.
 	for (const name of ["open", "xdg-open"]) {
 		await writeFile(resolve(launchers, name), "#!/bin/sh\nexit 0\n")
@@ -130,6 +159,8 @@ const createHome = async (home: string) => {
 			NPM_CONFIG_PREFIX: npmPrefix,
 			NPM_CONFIG_USERCONFIG: resolve(home, ".npmrc"),
 			NPM_CONFIG_GLOBALCONFIG: resolve(home, "global-npmrc"),
+			// npm downloads a damaged package again after waiting 10 and 60 seconds.
+			NPM_CONFIG_FETCH_RETRIES: "0",
 		},
 	}
 }
@@ -218,7 +249,7 @@ const expectUpdateNotice = async (
 		detached: true,
 		stdio: ["ignore", "pipe", "pipe"],
 	})
-	const notice = `house ${to.version} is available (you have ${from.version}).`
+	const notice = `house ${to.version} is available (you have ${from.version}).\n  house upgrade\n`
 	let output = ""
 	const closed = new Promise<void>((done) => child.once("close", () => done()))
 	if (child.pid !== undefined) stopCommand = killGroup.bind(null, child.pid)
@@ -245,6 +276,46 @@ const expectUpdateNotice = async (
 			await closed
 		}
 	}
+}
+
+/** A PATH whose npm or Bun writes down the installs it is asked for, and reports success. */
+const createIdleTool = async (tool: "npm" | "Bun", directory: string, path: string) => {
+	const name = tool === "npm" ? "npm" : "bun"
+	const log = resolve(directory, "installs.log")
+	await mkdir(directory)
+	await writeFile(log, "")
+	await writeFile(
+		resolve(directory, name),
+		`#!/bin/sh
+case "$1" in
+install | add) echo "$*" >>"${log}" ;;
+*) exec "${Bun.which(name, { PATH: path })}" "$@" ;;
+esac
+`,
+	)
+	await chmod(resolve(directory, name), 0o755)
+	return {
+		path: [directory, path].join(delimiter),
+		installs: () => readFile(log, "utf8"),
+	}
+}
+
+/** A downloaded house must refuse, say where to get the new one, and leave its files alone. */
+const checkStandalone = async (binary: string, directory: string): Promise<void> => {
+	const home = await createHome(resolve(directory, "home"))
+	const folder = resolve(directory, "download")
+	await mkdir(folder)
+	await cp(binary, resolve(folder, "house"))
+	const before = await snapshot(folder)
+	const result = await attempt([resolve(folder, "house"), "upgrade"], home.work, home.env)
+	expectResult("standalone copy", result, 1, [
+		"standalone download",
+		"https://github.com/carlesandres/house/releases/latest",
+	])
+	if ((await snapshot(folder)).join("\n") !== before.join("\n")) {
+		throw new Error("house upgrade changed a standalone copy")
+	}
+	console.log("upgrade smoke: a standalone copy is unchanged and says how to upgrade by hand")
 }
 
 /** Installs house with both tools, upgrades it with one, and checks both copies. */
@@ -300,12 +371,101 @@ const checkUpgrade = async (
 
 		await registry.publish(to.packages)
 		await expectUpdateNotice(resolve(upgraded.root, "bin/house"), from, to, home.work, env)
-		// Bun reuses the package list it downloaded for the install above for a few minutes, so an
-		// upgrade right after it would find nothing new. Users upgrade later than that.
-		await rm(resolve(home.bunInstall, "install/cache"), { recursive: true })
 		const otherBefore = await snapshot(other.root)
-		await run(upgraded.install, home.work, env)
+		const house = resolve(upgraded.root, "bin/house")
+		const upgrade = (overrides: Env = {}): Promise<Result> =>
+			attempt([house, "upgrade"], home.work, { ...env, ...overrides })
+		const byHand =
+			tool === "npm"
+				? `npm install -g ${pkg.name}@${to.version}`
+				: `bun add -g ${pkg.name}@${to.version}`
+		const expectFailure = async (
+			what: string,
+			result: Result,
+			texts: readonly string[],
+		): Promise<void> => {
+			expectResult(what, result, 1, texts)
+			await expectRelease(upgraded.root, from)
+			console.log(`upgrade smoke: ${tool}: ${what}: the old house still runs`)
+		}
+
+		registry.faults.offline = true
+		await expectFailure("registry unreachable", await upgrade(), [
+			"could not check npm for a new version",
+			byHand.replace(to.version, "latest"),
+		])
+		delete registry.faults.offline
+
+		const modules = resolve(
+			upgraded.root,
+			tool === "npm" ? "lib/node_modules" : "install/global/node_modules",
+		)
+		const readOnly = dirname(resolve(modules, pkg.name))
+		await chmod(readOnly, 0o555)
+		try {
+			await expectFailure("install folder not writable", await upgrade(), [
+				`you don't have permission to change ${readOnly}`,
+				byHand,
+			])
+		} finally {
+			await chmod(readOnly, 0o755)
+		}
+
+		const idle = await createIdleTool(tool, resolve(directory, "idle"), env.PATH)
+		await expectFailure("install tool changes nothing", await upgrade({ PATH: idle.path }), [
+			`${tool} reported success, but this copy is not ${to.version}`,
+			byHand,
+		])
+		const installs = await idle.installs()
+		if (!installs.endsWith(` ${pkg.name}@${to.version}\n`)) {
+			throw new Error(`house did not ask ${tool} for version ${to.version}: ${installs}`)
+		}
+
+		// The program, not the launcher: npm skips a damaged optional package and reports success.
+		const tarball = `/${pkg.name}-${target.id}/-/house-${target.id}-${to.version}.tgz`
+		let damagedDownloads = 0
+		registry.faults.intercept = async (method, path) => {
+			if (method !== "GET" || path !== tarball) return undefined
+			damagedDownloads += 1
+			return new Response("damaged")
+		}
+		await expectFailure("damaged package", await upgrade(), [
+			"could not upgrade",
+			`house ${from.version} was put back`,
+			byHand,
+		])
+		// Also proves that the tool looked for the new version, although it had just downloaded a
+		// package list without it.
+		if (damagedDownloads === 0) throw new Error(`${tool} did not download ${tarball}`)
+
+		// Holds the first upgrade at the install tool's first request, until the second one is done.
+		const reached = Promise.withResolvers<void>()
+		const held = Promise.withResolvers<void>()
+		registry.faults.intercept = async (method, path) => {
+			if (method !== "GET" || path.endsWith("/latest")) return undefined
+			reached.resolve()
+			await held.promise
+			return undefined
+		}
+		const first = upgrade()
+		try {
+			const early = await Promise.race([reached.promise, first])
+			if (early) expectResult("first of two upgrades ended early", early, 0, ["<a request>"])
+			await expectFailure("two upgrades at once", await upgrade(), [
+				"another upgrade of this copy is running",
+			])
+		} finally {
+			held.resolve()
+			await first
+		}
+		expectResult("upgrade", await first, 0, [`house is now ${to.version}.`])
 		await expectRelease(upgraded.root, to)
+		delete registry.faults.intercept
+
+		expectResult("second upgrade", await upgrade({ PATH: idle.path }), 0, ["already up to date"])
+		if ((await idle.installs()) !== installs) {
+			throw new Error(`house ran ${tool} although it was up to date`)
+		}
 
 		const otherAfter = await snapshot(other.root)
 		const changes = [
@@ -368,6 +528,9 @@ try {
 		env,
 	)
 	await registry.close()
+	const standalone = resolve(directory, "standalone")
+	await checkStandalone(binary(`dist/npm/binaries/${target.id}/bin`), standalone)
+	await rm(standalone, { recursive: true })
 	for (const tool of ["npm", "Bun"] as const) {
 		const toolDirectory = resolve(directory, tool)
 		await checkUpgrade(tool, from, to, toolDirectory)

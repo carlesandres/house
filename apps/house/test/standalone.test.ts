@@ -35,7 +35,7 @@ describe("standalone entrypoint", () => {
 	})
 
 	test.each([
-		["alone", ["upgrade"], "upgrade"],
+		["alone", ["update"], "update"],
 		["naming an existing file", ["package.json"], "package.json"],
 		["before a flag", ["docs", "--wrap"], "docs"],
 		["after a flag's value", ["--root", "src", "docs"], "docs"],
@@ -53,6 +53,28 @@ describe("standalone entrypoint", () => {
 		expect(result.stderr).toBe(
 			`house: unknown command "${word}"; to filter files, use --filter "${word}"\n`,
 		)
+	})
+
+	test.each([[["upgrade", "now"]], [["upgrade", "--wrap"]], [["--wrap", "upgrade"]]])(
+		"runs upgrade only on its own: %j",
+		(argv) => {
+			const result = runStandalone(...argv)
+
+			expect(result.exitCode).toBe(2)
+			expect(result.stdout).toBe("")
+			expect(result.stderr).toBe(
+				'house: run "house upgrade" on its own, without options or other words\n',
+			)
+		},
+	)
+
+	test("upgrade changes nothing when house runs from source", () => {
+		const result = runStandalone("upgrade")
+
+		expect(result.exitCode).toBe(1)
+		expect(result.stdout).toBe("")
+		expect(result.stderr).toContain("so nothing was changed")
+		expect(result.stderr).toContain("  npm install -g @carlesandres/house@latest\n")
 	})
 
 	test.each([

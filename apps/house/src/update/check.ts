@@ -12,7 +12,7 @@
  * should never see an error from a feature whose job is to whisper.
  */
 
-import { isNewer } from "./compare.ts"
+import { isNewer, isReleaseVersion } from "./compare.ts"
 import { readCache, writeCache, type UpdateCacheRecord } from "./cache.ts"
 
 export const TTL_MS = 60 * 60 * 1000
@@ -68,10 +68,13 @@ const fetchWithTimeout = async <T>(
 	url: string,
 	init: RequestInit,
 	consume: (res: Response) => Promise<T>,
-	fetchImpl: typeof fetch = fetch,
+	{
+		fetchImpl = fetch,
+		timeoutMs = FETCH_TIMEOUT_MS,
+	}: { readonly fetchImpl?: typeof fetch; readonly timeoutMs?: number },
 ): Promise<T> => {
 	const ctrl = new AbortController()
-	const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS)
+	const timer = setTimeout(() => ctrl.abort(), timeoutMs)
 	try {
 		const res = await fetchImpl(url, { ...init, signal: ctrl.signal })
 		return await consume(res)
@@ -110,6 +113,63 @@ export const readCappedText = async (res: Response, maxBytes: number): Promise<s
 	return text + decoder.decode()
 }
 
+export type LatestRelease =
+	| { readonly version: string; readonly tarballOk: boolean }
+	| { readonly problem: string }
+
+const readRelease = async (
+	res: Response,
+): Promise<
+	{ readonly version: string; readonly tarball: string } | { readonly problem: string }
+> => {
+	if (!res.ok) return { problem: `npm answered with status ${res.status}` }
+	const unexpected = { problem: "npm sent an unexpected answer" }
+	const text = await readCappedText(res, MAX_REGISTRY_BODY_BYTES)
+	if (text === null) return unexpected
+	const body = JSON.parse(text) as unknown
+	if (typeof body !== "object" || body === null) return unexpected
+	const obj = body as Record<string, unknown>
+	const dist = obj.dist as Record<string, unknown> | undefined
+	const tarball = dist?.tarball
+	// The version is printed and becomes part of an install command, so accept numbers only.
+	if (!isReleaseVersion(obj.version) || typeof tarball !== "string") return unexpected
+	// The registry returns a CDN URL we're about to HEAD without further validation. Pin to https
+	// so a compromised or proxied registry can't redirect us to file://, http://, or another
+	// scheme we'd issue a request against.
+	if (!URL.canParse(tarball) || new URL(tarball).protocol !== "https:") return unexpected
+	return { version: obj.version, tarball }
+}
+
+/** Asks npm for the latest version, and whether its package can be downloaded yet. */
+export const fetchLatestRelease = async (
+	pkgName: string,
+	options: { readonly fetchImpl?: typeof fetch; readonly timeoutMs?: number } = {},
+): Promise<LatestRelease> => {
+	let release: Awaited<ReturnType<typeof readRelease>>
+	try {
+		release = await fetchWithTimeout(
+			REGISTRY_URL(pkgName),
+			{ headers: { accept: "application/json" } },
+			readRelease,
+			options,
+		)
+	} catch (error) {
+		if (!(error instanceof Error)) return { problem: String(error) }
+		return { problem: error.name === "AbortError" ? "npm took too long to answer" : error.message }
+	}
+	if ("problem" in release) return release
+
+	// Verify the artifact is actually downloadable. This is the step that
+	// makes "only announced when the artifact is available" hold.
+	const tarballOk = await fetchWithTimeout(
+		release.tarball,
+		{ method: "HEAD" },
+		async (res) => res.ok,
+		options,
+	).catch(() => false)
+	return { version: release.version, tarballOk }
+}
+
 /**
  * Run the probe and return upgrade info if one applies. `null` covers
  * every "no nag" case: opt-out, recent cache hit on the same version, no
@@ -126,7 +186,11 @@ export const checkForUpdate = async (opts: CheckOptions): Promise<UpdateInfo | n
 	const cacheWrite = opts.cacheWrite ?? ((r: UpdateCacheRecord) => writeCache(r))
 
 	const cached = await cacheRead()
-	const fresh = cached !== null && cached.tarballOk && now() - cached.checkedAt < TTL_MS
+	const fresh =
+		cached !== null &&
+		isReleaseVersion(cached.latestVersion) &&
+		cached.tarballOk &&
+		now() - cached.checkedAt < TTL_MS
 	if (fresh) {
 		return isNewer(cached.latestVersion, opts.currentVersion)
 			? {
@@ -137,57 +201,9 @@ export const checkForUpdate = async (opts: CheckOptions): Promise<UpdateInfo | n
 			: null
 	}
 
-	// Probe the registry.
-	let latestVersion: string
-	let tarballUrl: string
-	try {
-		const parsed = await fetchWithTimeout(
-			REGISTRY_URL(opts.pkgName),
-			{ headers: { accept: "application/json" } },
-			async (res) => {
-				if (!res.ok) return null
-				const text = await readCappedText(res, MAX_REGISTRY_BODY_BYTES)
-				if (text === null) return null
-				const body = JSON.parse(text) as unknown
-				if (typeof body !== "object" || body === null) return null
-				const obj = body as Record<string, unknown>
-				const version = obj.version
-				const dist = obj.dist as Record<string, unknown> | undefined
-				const tarball = dist?.tarball
-				if (typeof version !== "string" || typeof tarball !== "string") return null
-				// The registry returns a CDN URL we're about to HEAD without
-				// further validation. Pin to https so a compromised or proxied
-				// registry can't redirect us to file://, http://, or another
-				// scheme we'd issue a request against.
-				try {
-					if (new URL(tarball).protocol !== "https:") return null
-				} catch {
-					return null
-				}
-				return { version, tarball }
-			},
-			opts.fetchImpl,
-		)
-		if (!parsed) return null
-		latestVersion = parsed.version
-		tarballUrl = parsed.tarball
-	} catch {
-		return null
-	}
-
-	// Verify the artifact is actually downloadable. This is the step that
-	// makes "only announced when the artifact is available" hold.
-	let tarballOk = false
-	try {
-		tarballOk = await fetchWithTimeout(
-			tarballUrl,
-			{ method: "HEAD" },
-			async (res) => res.ok,
-			opts.fetchImpl,
-		)
-	} catch {
-		tarballOk = false
-	}
+	const latest = await fetchLatestRelease(opts.pkgName, opts)
+	if ("problem" in latest) return null
+	const { version: latestVersion, tarballOk } = latest
 
 	await cacheWrite({ checkedAt: now(), latestVersion, tarballOk })
 

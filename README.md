@@ -34,6 +34,16 @@ bun add -g @carlesandres/house
 house installs from npm or from the standalone archives below. A Homebrew tap
 ([#51](https://github.com/carlesandres/house/issues/51)) follows after the public launch.
 
+### Upgrade
+
+```bash
+house upgrade
+```
+
+This works for a global npm or Bun install. house finds out which of the two installed the copy you are running, installs the newest version with it, and checks that this copy really changed. If the upgrade fails, it puts the old version back and prints the command to run by hand. It never uses `sudo`.
+
+When house can't tell how it was installed, or is a standalone archive, it changes nothing and prints how to upgrade by hand.
+
 ### Standalone archives
 
 Each [GitHub Release](https://github.com/carlesandres/house/releases) also has a
@@ -59,13 +69,14 @@ bun add -g @carlesandres/house
 
 ```
 house [options]
+house upgrade
 ```
 
 By default, `house` opens the browser over the configured discovery root: the current directory, or the git root when `defaultRoot = "git"` is configured. Use `--root <dir>` to browse a specific directory.
 
 Use `--filter <text>` to start with the sidebar filtered. The text can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `--root <dir>` for that.
 
-Filter text and file paths always need a flag. Words without one are reserved for commands, so `house README.md` is an error.
+Filter text and file paths always need a flag. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error. If the text starts with a dash, write `--filter="-draft"`.
 
 Examples:
 

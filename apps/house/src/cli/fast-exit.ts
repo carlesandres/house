@@ -17,6 +17,11 @@ export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 		console.log(usage)
 		process.exit(0)
 	}
+	if (args.bareWord === "upgrade") {
+		if (argv.length === 1) return args
+		console.error('house: run "house upgrade" on its own, without options or other words')
+		process.exit(2)
+	}
 	if (args.bareWord !== null && args.serve === null && argv.includes("--serve")) {
 		console.error(`house: --serve needs the file right after it: house --serve "${args.bareWord}"`)
 		process.exit(2)
