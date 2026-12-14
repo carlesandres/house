@@ -93,8 +93,6 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--ext",
 ])
 
-const REMOVED_VALUE_FLAGS: ReadonlySet<string> = new Set(["--sort", "--sidebar"])
-
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 	"--config-path",
 	"--no-update-check",
@@ -114,7 +112,7 @@ const findBareWord = (argv: readonly string[]): string | null => {
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]!
 		if (arg === "--") return argv[i + 1] ?? null
-		if (VALUE_FLAGS.has(arg) || REMOVED_VALUE_FLAGS.has(arg)) {
+		if (VALUE_FLAGS.has(arg)) {
 			const next = argv[i + 1]
 			if (next !== undefined && !looksLikeFlag(next)) i++
 			continue

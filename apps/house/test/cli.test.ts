@@ -216,11 +216,11 @@ describe("parseArgv — --show", () => {
 })
 
 describe("parseArgv — removed flags", () => {
-	test("--sort is NOT a recognised flag", () => {
-		expect(parseArgv(["--sort", "dirs-first"])).toEqual(empty)
+	test("--sort does not swallow the next word", () => {
+		expect(parseArgv(["--sort", "dirs-first"])).toEqual(args({ bareWord: "dirs-first" }))
 	})
-	test("--sidebar is NOT a recognised flag", () => {
-		expect(parseArgv(["--sidebar", "off"])).toEqual(empty)
+	test("--sidebar does not swallow the next word", () => {
+		expect(parseArgv(["--sidebar", "off"])).toEqual(args({ bareWord: "off" }))
 	})
 	test("removed --sidebar does not swallow the following flag", () => {
 		expect(parseArgv(["--sidebar", "--width", "80"])).toEqual(args({ width: "80" }))
