@@ -34,7 +34,8 @@ bun run --cwd apps/house bench:file-navigator
 bun run build:standalone
 bun run --cwd apps/house smoke:preview:artifact standalone
 bun run --cwd apps/house smoke:file-navigator:standalone
-bun run --cwd apps/house smoke:file-navigator:installed
+bun run --cwd apps/house smoke:file-navigator:installed # also runs the upgrade smoke test
+bun run --cwd apps/house smoke:upgrade # build house and test real npm and Bun upgrades of it
 bun run npm:pack        # stage the app package and show exactly what would ship to npm
 bun run verify:github   # exercise release APIs against vercel-labs/emulate
 ```
@@ -60,11 +61,24 @@ compile a workspace-only substitute. Installed mode packs the staged main and ho
 into a temporary npm prefix unless CI supplies its already-installed `house` path. Artifact execution
 removes Bun from `PATH` and exercises the embedded static Parcel binding through filesystem mutations.
 
-CI runs both File Navigator smokes on every PR on all four release targets (darwin-arm64, darwin-x64, linux-arm64, linux-x64), each on its native runner, and on pushes to `main`. These `smoke <target>` jobs are required on every PR, including the version PR. The rest of CI, including the preview smokes, runs on linux-x64 only.
+CI runs both File Navigator smokes and the upgrade smoke test on every PR on all four release targets (darwin-arm64, darwin-x64, linux-arm64, linux-x64), each on its native runner, and on pushes to `main`. These `smoke <target>` jobs are required on every PR, including the version PR. The rest of CI, including the preview smokes, runs on linux-x64 only.
 
 Versioned Git hooks live in `.githooks/`. `pnpm install` activates them (the `prepare` script in `package.json` sets `core.hooksPath`). The pre-commit hook runs `format:check` and `lint` so the cheap CI gates don't bite you on PR review. The pre-push hook fetches `origin/main` and blocks stale branch pushes; it is only a safeguard and does not merge, rebase, or run tests. If a hook blocks, prefer fixing the underlying issue over bypassing it.
 
 If you use [worktrunk](https://worktrunk.dev), `wt switch --create <branch>` sets up the new worktree through the hooks in `.config/wt.toml`: it copies the git-ignored local files listed in `.worktreeinclude` (such as `.env`) from the main worktree, then runs `pnpm install --frozen-lockfile`.
+
+### Upgrade smoke test
+
+`smoke:upgrade` checks that upgrading an installed house works with the commands users run today, `npm install -g @carlesandres/house` and `bun add -g @carlesandres/house`. It needs `npm`, Node and `openssl` on `PATH`, and about 1 GB of free space for temporary files. For each tool it:
+
+1. installs this checkout's house with both npm and Bun,
+2. publishes version 99.0.0, the same program built with another version number, to a fake npm registry on this machine,
+3. waits for the installed house to report that version, which proves house's own update check works,
+4. upgrades with that one tool, and checks that its `house` now reports 99.0.0 and that no file of the other copy changed.
+
+`apps/house/dev/fake-npm-registry.ts` is the fake registry: an HTTPS server that answers as `registry.npmjs.org`, and a proxy that sends that one address to the server and refuses all others. The commands find it through the standard `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` variables, so house has no test setting for the registry address or for HTTPS checks; don't add one, because an attacker could use it too. The certificates are created for each run and deleted with it. Every command runs with a temporary home folder and a fixed list of environment variables, so your own house, npm and Bun files are not touched.
+
+In CI the test is the last part of `smoke:file-navigator:installed`, where it tests the packages the job has already built.
 
 ## Project layout
 
