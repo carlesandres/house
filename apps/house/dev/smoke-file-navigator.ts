@@ -174,6 +174,12 @@ try {
 	if (!smoke.success || !smokeStdout.includes("file-navigator smoke: mutation coverage passed")) {
 		throw new Error(`file-navigator smoke: ${mode} artifact failed: exit=${smoke.exitCode}`)
 	}
+
+	// Only when this script packed dist/npm itself: the caller that passes an installed house has
+	// no packages here to upgrade between. CI's `smoke <target>` jobs get the upgrade test this way.
+	if (installRoot) {
+		run([process.execPath, "run", resolve(import.meta.dir, "smoke-upgrade.ts"), "prebuilt"])
+	}
 } finally {
 	if (installRoot) await rm(installRoot, { recursive: true, force: true })
 }
