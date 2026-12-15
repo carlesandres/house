@@ -18,7 +18,7 @@ pnpm installs dependencies, and Bun runs the app, scripts and tests.
 
 ```bash
 pnpm install
-bun run dev [path]      # watch + run from source; positional seeds filter, use --root <dir> to browse a directory
+bun run dev             # watch + run from source; add --filter <text> or --root <dir> as needed
 bun test                # House app tests (root bunfig.toml scope)
 bun run test            # all workspace tests through Turbo
 bun run test:preview    # Chromium smoke for static fallback, contents, Mermaid, and responsive layout
@@ -34,7 +34,8 @@ bun run --cwd apps/house bench:file-navigator
 bun run build:standalone
 bun run --cwd apps/house smoke:preview:artifact standalone
 bun run --cwd apps/house smoke:file-navigator:standalone
-bun run --cwd apps/house smoke:file-navigator:installed
+bun run --cwd apps/house smoke:file-navigator:installed # also runs the upgrade smoke test
+bun run --cwd apps/house smoke:upgrade # build house and test real npm and Bun upgrades of it
 bun run npm:pack        # stage the app package and show exactly what would ship to npm
 bun run verify:github   # exercise release APIs against vercel-labs/emulate
 ```
@@ -60,11 +61,26 @@ compile a workspace-only substitute. Installed mode packs the staged main and ho
 into a temporary npm prefix unless CI supplies its already-installed `house` path. Artifact execution
 removes Bun from `PATH` and exercises the embedded static Parcel binding through filesystem mutations.
 
-CI runs both File Navigator smokes on every PR on all four release targets (darwin-arm64, darwin-x64, linux-arm64, linux-x64), each on its native runner, and on pushes to `main`. These `smoke <target>` jobs are required on every PR, including the version PR. The rest of CI, including the preview smokes, runs on linux-x64 only.
+CI runs both File Navigator smokes and the upgrade smoke test on every PR on all four release targets (darwin-arm64, darwin-x64, linux-arm64, linux-x64), each on its native runner, and on pushes to `main`. These `smoke <target>` jobs are required on every PR, including the version PR. The rest of CI, including the preview smokes, runs on linux-x64 only.
 
 Versioned Git hooks live in `.githooks/`. `pnpm install` activates them (the `prepare` script in `package.json` sets `core.hooksPath`). The pre-commit hook runs `format:check` and `lint` so the cheap CI gates don't bite you on PR review. The pre-push hook fetches `origin/main` and blocks stale branch pushes; it is only a safeguard and does not merge, rebase, or run tests. If a hook blocks, prefer fixing the underlying issue over bypassing it.
 
 If you use [worktrunk](https://worktrunk.dev), `wt switch --create <branch>` sets up the new worktree through the hooks in `.config/wt.toml`: it copies the git-ignored local files listed in `.worktreeinclude` (such as `.env`) from the main worktree, then runs `pnpm install --frozen-lockfile`.
+
+### Upgrade smoke test
+
+`smoke:upgrade` checks that `house upgrade` works for the program users get. It needs `npm`, Node and `openssl` on `PATH`, a user other than root, and about 1 GB of free space for temporary files. It first checks that a standalone copy refuses to upgrade and stays unchanged. Then, for each of npm and Bun, it:
+
+1. installs this checkout's house with both npm and Bun,
+2. publishes version 99.0.0, the same program built with another version number, to a fake npm registry on this machine,
+3. waits for the installed house to report that version and point to `house upgrade`, which proves house's own update check works,
+4. runs `house upgrade` from the installed copy with one thing broken at a time (registry unreachable, install folder not writable, an install tool that does nothing, a damaged package, ctrl+c during the download), and checks after each that the message is right and the old copy still runs,
+5. runs two upgrades at once, and checks that the second one refuses and the first one succeeds,
+6. checks that this `house` now reports 99.0.0, that another `house upgrade` installs nothing, and that no file of the other copy changed.
+
+`apps/house/dev/fake-npm-registry.ts` is the fake registry: an HTTPS server that answers as `registry.npmjs.org`, and a proxy that sends that one address to the server and refuses all others. The commands find it through the standard `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` variables, so house has no test setting for the registry address or for HTTPS checks; don't add one, because an attacker could use it too. The certificates are created for each run and deleted with it. Every command runs with a temporary home folder and a fixed list of environment variables, so your own house, npm and Bun files are not touched.
+
+In CI the test is the last part of `smoke:file-navigator:installed`, where it tests the packages the job has already built.
 
 ## Project layout
 
@@ -205,7 +221,17 @@ preview's origin. `apps/house/test/serve-assets.test.ts` covers each refusal.
 
 ## Update notifier
 
-When a newer published version is available on npm, house shows a one-line Info Notice in the footer at startup and a copy-pasteable upgrade tip on quit. With `--serve` there is no footer, so the same upgrade tip goes to stderr as soon as the check finishes; stdout only carries the URL lines, and the check never holds up shutdown. The registry response is capped at 64 KB: a larger body is abandoned mid-read and treated as no update. The check is opt-out: set `NO_UPDATE_NOTIFIER=1` (any non-empty, non-`0` value works) or pass `--no-update-check`. The check is also skipped under CI (any non-empty `CI` value).
+When a newer published version is available on npm, house shows a one-line Info Notice in the footer at startup and a copy-pasteable upgrade tip on quit. Both point to `house upgrade` when it supports the running copy. To know that, house runs `npm root -g` or `bun pm ls -g` in the background, only when there is a newer version and its path looks like that tool's install. With `--serve` there is no footer, so the same upgrade tip goes to stderr as soon as the check finishes; stdout only carries the URL lines, and the check never holds up shutdown. The registry response is capped at 64 KB: a larger body is abandoned mid-read and treated as no update. The check is opt-out: set `NO_UPDATE_NOTIFIER=1` (any non-empty, non-`0` value works) or pass `--no-update-check`. The check is also skipped under CI (any non-empty `CI` value).
+
+## `house upgrade`
+
+The code is in `apps/house/src/update/`. The rules it follows:
+
+- `install.ts` decides which tool installed the running copy. The path of the running program and the global folder that the tool on `PATH` reports must agree; otherwise house changes nothing. A wrong guess would upgrade a different copy.
+- It asks for the exact version, and tells the tool not to trust its cached package list, which can lack a new version for a few minutes.
+- It runs the tool without a shell, from the tool's own global folder, and with only absolute `PATH` entries, so a downloaded project can't supply the `npm`, the registry or the settings. The version from the registry must be three plain numbers.
+- `lock.ts` locks the global `node_modules` folder itself with `flock`. The system releases it when the process ends, so there is no lock file.
+- `backup.ts` copies the installed files first and puts them back if the tool fails or the check afterwards does. This is needed because npm reports success when it skips a damaged platform package, which leaves no program, and Bun fails halfway, which leaves a mix of versions.
 
 ## Release flow
 

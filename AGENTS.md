@@ -49,7 +49,7 @@ Write tests as if the machine is slow. Don't assume a scan, a timer or a render 
 
 ```bash
 pnpm install            # dependencies; Bun still runs every script below
-bun run dev [path]      # watch + run from source; positional seeds filter, use --root <dir> to browse a directory
+bun run dev             # watch + run from source; add --filter <text> or --root <dir> as needed
 bun test                # house test suite, scoped by the root bunfig.toml
 bun run typecheck
 bun run lint
@@ -158,7 +158,7 @@ CI is the release gate: typecheck, lint, format check, dependency audit of shipp
 package staging, Node 22.0.0 and 26 install smokes, and on the version PR only, a dry run of `publish.yml`'s `npm publish` steps (`publish-dry-run`). Use `bun run npm:pack`, not root `npm pack`, to
 inspect the staged public package.
 
-Where each target is tested: the suite above, the preview smokes and the Node 22.0.0 and 26 install smokes run on linux-x64. The `target-smoke` jobs build the standalone binary on darwin-arm64, darwin-x64, linux-arm64 and linux-x64, each on its native runner, and run the TUI startup and File Navigator mutation smoke on it and on the installed npm tarballs. They run on every PR, and any failure fails all of the version PR's required statuses, so it cannot merge. `publish.yml`'s `build-binary` runs the standalone smoke again on the exact binaries it publishes.
+Where each target is tested: the suite above, the preview smokes and the Node 22.0.0 and 26 install smokes run on linux-x64. The `target-smoke` jobs build the standalone binary on darwin-arm64, darwin-x64, linux-arm64 and linux-x64, each on its native runner, and run the TUI startup and File Navigator mutation smoke on it and on the installed npm tarballs, then the upgrade smoke test ("Upgrade smoke test" in `CONTRIBUTING.md`). They run on every PR, and any failure fails all of the version PR's required statuses, so it cannot merge. `publish.yml`'s `build-binary` runs the standalone smoke again on the exact binaries it publishes.
 
 ### 3. Approve and watch publishing
 

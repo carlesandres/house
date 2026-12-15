@@ -481,6 +481,10 @@ describe("release", () => {
 			"bun run build:npm-main",
 			"bun run --cwd apps/house smoke:file-navigator:installed",
 		])
+		// The installed smoke is also what runs the upgrade smoke test in these jobs.
+		expect(repoFile("apps/house/dev/smoke-file-navigator.ts")).toContain(
+			'run([process.execPath, "run", resolve(import.meta.dir, "smoke-upgrade.ts"), "prebuilt"])',
+		)
 		const status = ci.jobs["release-status"]!
 		expect(status.needs).toContain("target-smoke")
 		expect(status.steps[0]!.env!.TARGET_RESULT).toBe("${{ needs.target-smoke.result }}")

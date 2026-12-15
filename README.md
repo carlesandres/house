@@ -34,6 +34,16 @@ bun add -g @carlesandres/house
 house installs from npm or from the standalone archives below. A Homebrew tap
 ([#51](https://github.com/carlesandres/house/issues/51)) follows after the public launch.
 
+### Upgrade
+
+```bash
+house upgrade
+```
+
+This works for a global npm or Bun install. house finds out which of the two installed the copy you are running, installs the newest version with it, and checks that this copy really changed. If the upgrade fails, it puts the old version back and prints the command to run by hand. It never uses `sudo`.
+
+When house can't tell how it was installed, or is a standalone archive, it changes nothing and prints how to upgrade by hand.
+
 ### Standalone archives
 
 Each [GitHub Release](https://github.com/carlesandres/house/releases) also has a
@@ -47,32 +57,27 @@ sha256sum --check --ignore-missing SHA256SUMS   # macOS: shasum -a 256 --check -
 gh attestation verify house-darwin-arm64.tar.gz --repo carlesandres/house
 ```
 
-## Upgrade
-
-```bash
-npm i -g @carlesandres/house
-# or:
-bun add -g @carlesandres/house
-```
-
 ## Usage
 
 ```
-house [query] [options]
+house [options]
+house upgrade
 ```
 
 By default, `house` opens the browser over the configured discovery root: the current directory, or the git root when `defaultRoot = "git"` is configured. Use `--root <dir>` to browse a specific directory.
 
-`[query]` seeds the initial sidebar filter query. It can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `--root <dir>` for that.
+Use `--filter <text>` to start with the sidebar filtered. The text can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `--root <dir>` for that.
+
+Filter text and file paths always need a flag. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error. If the text starts with a dash, write `--filter="-draft"`.
 
 Examples:
 
 ```bash
-house                  # browse the configured discovery root
-house README.md        # browse with README.md preloaded as the sidebar filter
-house --root docs      # browse docs/ as the discovery root
-house --order tree     # files-before-directories instead of recency
-house --serve README.md
+house                     # browse the configured discovery root
+house --filter README.md  # browse with README.md preloaded as the sidebar filter
+house --root docs         # browse docs/ as the discovery root
+house --order tree        # files-before-directories instead of recency
+house --serve README.md   # preview README.md in the browser
 ```
 
 Press `O` in the TUI, choose **Open in browser** from the command palette, or use `--serve` to
@@ -89,6 +94,7 @@ other file types, are never served.
 
 | Flag                 | Default           | Description                                                                                                  |
 | -------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| `--filter <text>`    | none              | Start with the sidebar filtered by a filename, path, or part of one                                          |
 | `--theme <name>`     | `opencode`        | Starting theme (see list below)                                                                              |
 | `--tone dark\|light` | `dark`            | Starting tone                                                                                                |
 | `--width <N>`        | `80`              | Reader wrap width used when wrapping is enabled                                                              |
@@ -100,7 +106,7 @@ other file types, are never served.
 | `--root <dir>`       | current directory | Discovery root to walk; overrides `defaultRoot` config/env                                                   |
 | `--focus <mode>`     | `sidebar`         | Startup focus: `sidebar`, `reader`, or `filter`. `filter` opens the sidebar filter prompt immediately.       |
 | `--order <mode>`     | `recently-modified` | File Navigator browse order when the filter is empty: `tree` or `recently-modified`.                      |
-| `--serve`            | off               | Serve the positional path as HTML in the browser (skips TUI)                                                 |
+| `--serve <path>`     | off               | Serve a file as HTML in the browser (skips TUI)                                                              |
 | `--port <N>`         | OS-assigned       | Port for `--serve`                                                                                           |
 | `--ext <list>`       | none              | Include extra file extensions (comma-separated)                                                               |
 | `--no-update-check`  | off               | Suppress the "newer version available" check, in the TUI and with `--serve` (also via `NO_UPDATE_NOTIFIER=1`) |

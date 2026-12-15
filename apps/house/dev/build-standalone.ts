@@ -18,7 +18,10 @@ import { buildPreviewAssets, serializePreviewAssets } from "../src/serve/build-a
 
 const root = resolve(import.meta.dir, "..")
 const repoRoot = resolve(root, "../..")
-const releaseDir = resolve(root, "dist/release")
+/** Set by --test-version. Kept out of dist/release, so a test build can't be packaged or released. */
+const testVersion = Bun.argv[3] === "--test-version" ? Bun.argv[4] : undefined
+const version = testVersion ?? pkg.version
+const releaseDir = resolve(root, testVersion === undefined ? "dist/release" : "dist/test-release")
 const require = createRequire(import.meta.url)
 
 /**
@@ -30,12 +33,15 @@ const require = createRequire(import.meta.url)
  */
 const TREE_SITTER_WORKER_VIRTUAL = "opentui-tree-sitter-worker.js"
 
-const usage = `usage: bun run dev/build-standalone.ts [target-id]
+const usage = `usage: bun run dev/build-standalone.ts [target-id [--test-version <version>]]
 
 target-id: ${releaseTargets.map((target) => target.id).join(", ")}
 
 Omit target-id to build the host target. Each target requires its matching
-@opentui/core and Parcel native packages to be installed.`
+@opentui/core and Parcel native packages to be installed.
+
+--test-version builds the same program with another version, into dist/test-release. The upgrade
+smoke test uses it as the version to upgrade to.`
 
 const fail = (message: string): never => {
 	console.error(`build-standalone: ${message}`)
@@ -175,6 +181,16 @@ const shikiScannerBundler: BunPlugin = {
 	},
 }
 
+const versionOverride: BunPlugin = {
+	name: "override-version",
+	setup(build) {
+		build.onLoad({ filter: /[\\/]package\.json$/ }, ({ path }) => {
+			if (path !== resolve(root, "package.json")) return
+			return { contents: JSON.stringify({ ...pkg, version }), loader: "json" }
+		})
+	},
+}
+
 const buildTarget = async (
 	target: ReleaseTarget,
 	treeSitterWorker: string,
@@ -219,7 +235,11 @@ const buildTarget = async (
 			files: {
 				[TREE_SITTER_WORKER_VIRTUAL]: treeSitterWorker,
 			},
-			plugins: [treeSitterDependencyResolver, shikiScannerBundler],
+			plugins: [
+				treeSitterDependencyResolver,
+				shikiScannerBundler,
+				...(testVersion === undefined ? [] : [versionOverride]),
+			],
 			define: {
 				// Inserted as source; must be a quoted string literal.
 				OTUI_TREE_SITTER_WORKER_PATH: JSON.stringify(bunfsWorkerPath(TREE_SITTER_WORKER_VIRTUAL)),
@@ -242,13 +262,20 @@ const buildTarget = async (
 		await rm(tempDir, { force: true, recursive: true })
 	}
 
+	if (target.os === "darwin") {
+		// Bun's own signing isn't enough: 1.3.14 writes a wrong hash into arm64's ad-hoc signature
+		// (oven-sh/bun#39837), and neither it nor 1.4.5 re-signs x64 after changing the file.
+		run(["codesign", "--force", "--sign", "-", outfile])
+		run(["codesign", "--verify", "--strict", "--verbose=2", outfile])
+	}
+
 	const host = hostReleaseTarget()
 	if (host?.id === target.id) {
 		console.log(`smoke ${relative(root, outfile)} --version`)
 		const smoke = Bun.spawnSync({ cmd: [outfile, "--version"], stderr: "pipe", stdout: "pipe" })
 		const stdout = new TextDecoder().decode(smoke.stdout).trim()
 		const stderr = new TextDecoder().decode(smoke.stderr).trim()
-		if (!smoke.success || stdout !== pkg.version) {
+		if (!smoke.success || stdout !== version) {
 			fail(
 				`smoke failed for ${target.id}: exit=${smoke.exitCode} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
 			)
@@ -260,7 +287,7 @@ const buildTarget = async (
 }
 
 const arg = Bun.argv[2]
-if (Bun.argv.length > 3 || arg === "--help" || arg === "-h") {
+if (Bun.argv.length > (testVersion === undefined ? 3 : 5) || arg === "--help" || arg === "-h") {
 	console.log(usage)
 	process.exit(arg === "--help" || arg === "-h" ? 0 : 1)
 }

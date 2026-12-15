@@ -129,7 +129,7 @@ describe("house --serve update notice", () => {
 		const root = await setup({ freshCache: true })
 		const run = startServe(root)
 		await waitFor(() => run.stderr().includes(NOTICE), "the update notice on stderr")
-		expect(run.stderr()).toContain("npm i -g @carlesandres/house")
+		expect(run.stderr()).toContain("npm install -g @carlesandres/house@latest")
 		run.child.kill("SIGTERM")
 		expect(await run.finished()).toBe(0)
 		expect(run.stdout()).toContain("house serving doc.md at http://")

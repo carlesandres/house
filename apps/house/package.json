@@ -57,6 +57,7 @@
 		"start": "bun run src/index.tsx",
 		"smoke:file-navigator:standalone": "bun run dev/smoke-file-navigator.ts standalone",
 		"smoke:file-navigator:installed": "bun run dev/smoke-file-navigator.ts installed",
+		"smoke:upgrade": "bun run dev/smoke-upgrade.ts",
 		"test": "bun test",
 		"test:preview": "bun run dev/smoke-preview.ts",
 		"smoke:preview:artifact": "bun run dev/smoke-preview-artifact.ts",
