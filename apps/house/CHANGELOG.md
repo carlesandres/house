@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+
+### Minor Changes
+
+- Filter text and file paths now always need a flag, because words without one are reserved for future commands: use `house --filter README.md` instead of `house README.md`, and put the file directly after `--serve`, as in `house --serve README.md --port 3000`.
+- `house upgrade` installs the newest version with the tool that installed your copy, npm or Bun, and checks the result, so you no longer have to pick the right command. If anything goes wrong, it puts the old version back and prints the command to run by hand.
+
+### Patch Changes
+
+- Command line mistakes now get a fitting hint: `house --filter -draft` says how to filter by text that starts with a dash, `house README.md --serve` says where the file goes, and the word after a removed option such as `--sort` is reported instead of ignored.
+- The macOS programs now have a valid code signature, the seal macOS uses to check that a file has not been altered, so macOS 27 and later should not stop `house` for having a broken one.
+
 ## 0.12.0
 
 ### Minor Changes
