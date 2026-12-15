@@ -183,7 +183,9 @@ The publish workflow:
 3. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
    four entries into `SHA256SUMS` in target order, and attests each archive's build provenance,
    failing before anything is published if an archive is missing, duplicated or mismatched,
-4. publishes the platform packages before the main package,
+4. publishes the four platform packages, waits up to 45 minutes until npm serves each of them
+   (`npm view` resolves it at the version and its tarball downloads), and only then publishes the
+   main package, so the main package is never published before its platform packages download,
 5. uploads the four standalone archives and `SHA256SUMS` to the GitHub Release and checks they
    are all there, and
 6. in `verify-published`, waits for npm to serve all five packages and checks each shows
@@ -191,15 +193,19 @@ The publish workflow:
    downloads the archives, checks them against `SHA256SUMS` and runs `gh attestation verify` on
    each.
 
-A green `publish` job means npm accepted every package and the archives are attached. npm
-then takes a while to serve them (the main package's tarball has taken up to 23 minutes), so
-`verify-published` waits up to 45 minutes. It fails if a package is still not served then, or
-if the house installed from npm does not start.
+A green `publish` job means npm accepted every package, serves all four platform packages, and
+the archives are attached. npm takes a while to serve a package (the main package's tarball has
+taken up to 23 minutes), so `verify-published` also waits up to 45 minutes, for all five. It
+fails if a package is still not served then, or if the house installed from npm does not start.
 
 Only the `publish` job has `id-token: write`, so only it can get a token npm accepts. It checks
 out no code, installs no dependencies and runs no repo scripts: it downloads the packages the
 earlier jobs built, checks their names and that their version is the one in
 `apps/house/package.json` at the run's commit, and runs `npm publish --ignore-scripts` on them.
+Its wait for the platform packages only reads the registry with `npm view` and `curl`, polling the
+same way as `verify-published`; a test keeps the two loops identical. The job's 70-minute timeout
+covers that 45-minute wait, so the step's own message, not the timeout, reports a package npm
+never serves.
 It builds `SHA256SUMS` with shell and coreutils only, and attests with the official
 `actions/attest-build-provenance`, which is why it alone also has `attestations: write`.
 Keep that split when editing the workflow; build steps belong in `verify` or `build-binary`.
@@ -270,8 +276,19 @@ version, so it also covers a failed dispatch. A release job that fails because a
 `main`, or because a tag has no GitHub Release, means someone created that tag outside the flow:
 investigate before publishing anything, then delete the stray tag and rerun.
 
-The publish steps skip package versions that already exist. For a tagged release,
-dispatch from the tag so the four archives are rebuilt and attached:
+A rerun of the `publish` job continues where it stopped. It skips package versions that `npm view`
+already lists. npm can accept a package in one attempt and still not list it in the next, so the
+check misses it and npm rejects the second `npm publish` with "You cannot publish over the
+previously published versions": the publish steps treat that npm error as already published and
+go on. Any other publish error still fails the job. npm gives the same error for a version that
+was unpublished; then the wait fails, and rerunning does not help: a new version is needed.
+
+If the `publish` job fails at "Wait for npm to serve the platform packages", the main package has
+not been published. The error names the platform packages npm still does not serve. Check them
+with the `npm view` commands in step 4, and once each shows the version and its tarball downloads,
+rerun the failed jobs (`gh run rerun <run-id> --failed`) and approve the `npm` environment again.
+
+For a tagged release, dispatch from the tag so the four archives are rebuilt and attached:
 
 ```bash
 gh workflow run publish.yml --ref vX.Y.Z
