@@ -121,8 +121,8 @@ describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 					linked().some(([u, t]) => u === url && t === text),
 				),
 		})
-		// Some URLs get more than one span (the reference URL is also a bare URL on its definition
-		// line), so check each expected span is among them.
+		// A URL can get more than one span (a link can be redrawn), so check each expected span is
+		// among them.
 		expect(linked()).toEqual(expect.arrayContaining(Object.entries(EXPECTED)))
 
 		// With hyperlinks, OpenTUI drops the `(url)` suffix after the link text.
