@@ -80,8 +80,8 @@ jobs:
           if-no-files-found: error
 
   # Builds OpenTUI's native library without FFmpeg (ADR 0005) like ci.yml's opentui-native job, but
-  # always fresh: a release never embeds a cached library. OpenTUI's build code runs only here, and
-  # build-binary checks the tar against the hash this job outputs before embedding it.
+  # always fresh: a release never embeds a cached library. OpenTUI's build code runs here, not in
+  # build-binary, which checks the tar against the hash this job outputs before embedding it.
   opentui-native:
     name: opentui-native ${{ matrix.target }}
     needs: verify

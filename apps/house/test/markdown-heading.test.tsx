@@ -2,8 +2,9 @@
  * Heading rendering in the reader.
  *
  * Since OpenTUI 0.9 the `<markdown>` renderer parses natively and, with `conceal` on as the reader
- * sets it, draws a heading's text without its `#` marker. House's look comes from the theme's
- * `markup.heading.*` styles instead: heading colour, bold, and an underline on level 1.
+ * sets it, always draws a heading's text without its `#` marker (on 0.6 the marker showed in some
+ * terminals). House's look comes from the theme's `markup.heading.*` styles: heading colour, bold,
+ * and an underline on level 1.
  */
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { act, useMemo } from "react"

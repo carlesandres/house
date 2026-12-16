@@ -112,9 +112,11 @@ jobs:
           fi
 
   # Builds OpenTUI's native library without FFmpeg (ADR 0005), one target per native runner, from
-  # the inputs pinned in apps/house/dev/opentui-native.env. OpenTUI's build code runs only in this
-  # job: the jobs that embed the library check its tar against the hash this job outputs. The cache
-  # key is OpenTUI version + Zig version + target, so a PR rebuilds only when one of them changes.
+  # the inputs pinned in apps/house/dev/opentui-native.env. OpenTUI's build code runs in this job,
+  # not in the jobs that hold house's other build steps, and those jobs check the tar against the
+  # hash this job outputs, so no other job can swap it. That guards against tampering between jobs,
+  # not against a malicious OpenTUI release: the pinned commit is the defence there. The cache key
+  # is OpenTUI version + Zig version + target, plus the build scripts' hash.
   # publish.yml's opentui-native job builds the same way, without the cache; release.test.ts keeps
   # the two in step.
   opentui-native:
@@ -152,9 +154,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/opentui-native-out
+          # The scripts' hash rebuilds the library when its build recipe changes, so CI never
+          # tests a cached library that publish.yml's fresh build would no longer produce.
           key: >-
             opentui-native-${{ steps.pins.outputs.opentui }}-zig-${{ steps.pins.outputs.zig }}-${{
-            matrix.target }}
+            matrix.target }}-${{ hashFiles('apps/house/dev/opentui-native.env',
+            'apps/house/dev/ci-build-opentui-native.sh', 'apps/house/dev/build-opentui-native.sh') }}
       - name: Build OpenTUI native library without FFmpeg
         if: steps.cache.outputs.cache-hit != 'true'
         env:

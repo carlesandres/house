@@ -90,7 +90,9 @@ describe("OpenTUI native library", () => {
 		const cache = ciNative.steps.find((step) => step.uses?.startsWith("actions/cache@"))!
 		expect(cache.uses).toMatch(/^actions\/cache@[0-9a-f]{40}$/)
 		expect(cache.with!.key!.replace(/\s+/g, "")).toBe(
-			"opentui-native-${{steps.pins.outputs.opentui}}-zig-${{steps.pins.outputs.zig}}-${{matrix.target}}",
+			"opentui-native-${{steps.pins.outputs.opentui}}-zig-${{steps.pins.outputs.zig}}-${{matrix.target}}" +
+				"-${{hashFiles('apps/house/dev/opentui-native.env','apps/house/dev/ci-build-opentui-native.sh'," +
+				"'apps/house/dev/build-opentui-native.sh')}}",
 		)
 		expect(cache.with!["restore-keys"]).toBeUndefined()
 		const build = (job: Job) =>
