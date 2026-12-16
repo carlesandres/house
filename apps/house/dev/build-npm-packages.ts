@@ -3,6 +3,7 @@
 import { chmod, copyFile, mkdir, rm, writeFile } from "node:fs/promises"
 import { basename, relative, resolve } from "node:path"
 import pkg from "../package.json" with { type: "json" }
+import { THIRD_PARTY_NOTICES } from "./opentui-native.ts"
 import { findReleaseTarget, releaseTargets, type ReleaseTarget } from "./release-targets.ts"
 
 const root = resolve(import.meta.dir, "..")
@@ -45,7 +46,7 @@ const packageJsonFor = (target: ReleaseTarget): Record<string, unknown> => ({
 	os: [target.os],
 	cpu: [target.arch],
 	...(target.libc === undefined ? {} : { libc: [target.libc] }),
-	files: ["bin", "LICENSE"],
+	files: ["bin", "LICENSE", THIRD_PARTY_NOTICES],
 	publishConfig: pkg.publishConfig,
 })
 
@@ -67,6 +68,11 @@ const writePackage = async (target: ReleaseTarget): Promise<void> => {
 	await copyFile(sourceBinary, targetBinary)
 	await chmod(targetBinary, 0o755)
 	await copyFile(licensePath, resolve(packageDir, basename(licensePath)))
+	// build:standalone writes the notices of the OpenTUI native library embedded in the binary.
+	await copyFile(
+		resolve(releaseDir, target.id, THIRD_PARTY_NOTICES),
+		resolve(packageDir, THIRD_PARTY_NOTICES),
+	)
 	await writeFile(
 		resolve(packageDir, "package.json"),
 		`${JSON.stringify(packageJsonFor(target), null, "\t")}\n`,

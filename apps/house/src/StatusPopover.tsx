@@ -104,11 +104,9 @@ export const StatusPopover = ({
 						flexDirection: "column",
 					}}
 				>
-					<text content="" />
 					{linesToRender.map((line, i) => (
 						<text key={i} content={line} wrapMode="none" style={{ fg: colors.text }} />
 					))}
-					<text content="" />
 				</box>
 			)}
 		</>
@@ -156,11 +154,9 @@ export const StatusPopoverPanel = ({
 				flexDirection: "column",
 			}}
 		>
-			<text content="" />
 			{linesToRender.map((line, i) => (
 				<text key={i} content={line} wrapMode="none" style={{ fg: colors.text }} />
 			))}
-			<text content="" />
 		</box>
 	)
 }

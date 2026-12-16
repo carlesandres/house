@@ -67,6 +67,17 @@ Versioned Git hooks live in `.githooks/`. `pnpm install` activates them (the `pr
 
 If you use [worktrunk](https://worktrunk.dev), `wt switch --create <branch>` sets up the new worktree through the hooks in `.config/wt.toml`: it copies the git-ignored local files listed in `.worktreeinclude` (such as `.env`) from the main worktree, then runs `pnpm install --frozen-lockfile`.
 
+### OpenTUI's native library
+
+House's binaries embed an OpenTUI native library built without FFmpeg (`docs/adr/0005-build-opentui-native-without-ffmpeg.md`), so `build:standalone` needs one, and every command above that builds or smokes the standalone binary does too. `bun run dev` and the tests use the stock library from npm and need nothing extra. To build it on your machine:
+
+1. Install the Zig version in `apps/house/dev/opentui-native.env` (`ZIG_VERSION`) and put it on `PATH`. On Linux, you also need `llvm-objcopy` or `objcopy`.
+2. Clone OpenTUI at the pinned release: `git clone --depth 1 --branch v<OPENTUI_VERSION> https://github.com/anomalyco/opentui.git`, and check that `git rev-parse HEAD` prints `OPENTUI_COMMIT`.
+3. Build your machine's target: `sh apps/house/dev/build-opentui-native.sh <opentui-clone> <out-dir> <target-id>`. macOS targets build only on a Mac.
+4. Point the build at it: `HOUSE_OPENTUI_LIB_DIR=<out-dir> bun run build:standalone`.
+
+`apps/house/dev/ci-build-opentui-native.sh <target-id> <out-tar>` does steps 1–3 and checks every pin, as CI does; set `RUNNER_TEMP` to a scratch directory to run it outside CI. To upgrade OpenTUI, update `opentui-native.env` with the new version, the commit its tag points to, and, if its `packages/native/build.zig.zon` asks for a new Zig, that version and its four checksums from https://ziglang.org/download/index.json.
+
 ### Upgrade smoke test
 
 `smoke:upgrade` checks that `house upgrade` works for the program users get. It needs `npm`, Node and `openssl` on `PATH`, a user other than root, and about 1 GB of free space for temporary files. It first checks that a standalone copy refuses to upgrade and stays unchanged. Then, for each of npm and Bun, it:

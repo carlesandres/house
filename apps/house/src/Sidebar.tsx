@@ -38,6 +38,8 @@ export interface SidebarProps {
 	readonly onFilterEditingReady?: (ready: boolean) => void
 }
 
+const HORIZONTAL_PADDING = 1
+
 /** Maps House product copy, dimensions, and theme tokens into the shared navigator. */
 export const Sidebar = ({
 	root,
@@ -111,7 +113,16 @@ export const Sidebar = ({
 				? {}
 				: {
 						renderEmpty: () => (
-							<box style={{ width: "100%", alignItems: "center", paddingTop: 1 }}>
+							// The navigator pads only the left edge, so pad the right edge too to centre the
+							// message in the pane instead of leaving an odd cell to layout rounding.
+							<box
+								style={{
+									width: "100%",
+									alignItems: "center",
+									paddingTop: 1,
+									paddingRight: HORIZONTAL_PADDING,
+								}}
+							>
 								<text
 									content={`${emptyState.label}: "${emptyState.value}"`}
 									style={{ fg: colors.textMuted }}
@@ -126,7 +137,7 @@ export const Sidebar = ({
 				panelColor: colors.backgroundPanel,
 				selectedColor: colors.backgroundElement,
 				selectedTextColor: colors.selectedListItemText,
-				horizontalPadding: 1,
+				horizontalPadding: HORIZONTAL_PADDING,
 			}}
 		/>
 	)

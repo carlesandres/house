@@ -137,7 +137,8 @@ describe.skipIf(!RUN)("sidebar selection background (PTY)", () => {
 		})
 
 		expect(frame).toContain("⌂ house · a.md")
-		expect(frame).toContain("# a")
+		// The reader shows a.md's heading; OpenTUI 0.9 draws it without its "#" marker.
+		expect(frame).toMatch(/│ a$/m)
 		expect(frame).not.toContain("⌂ house · b.md")
 	})
 
@@ -165,7 +166,8 @@ describe.skipIf(!RUN)("sidebar selection background (PTY)", () => {
 		const frame = await session.text({ immediate: true, trimEnd: true })
 		expect(frame).not.toMatch(/>\s*j\b/)
 		expect(frame).toContain("⌂ house · a.md")
-		expect(frame).toContain("# a")
+		// The reader shows a.md's heading; OpenTUI 0.9 draws it without its "#" marker.
+		expect(frame).toMatch(/│ a$/m)
 		expect(frame).not.toContain("No files match: j")
 
 		await session.press("tab")

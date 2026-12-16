@@ -324,7 +324,13 @@ describe("release", () => {
 			.split(/^ {2}(?=[a-z-]+:\n)/m)
 			.slice(1)
 		const names = jobs.map((job) => job.slice(0, job.indexOf(":")))
-		expect(names).toEqual(["verify", "build-binary", "publish", "verify-published"])
+		expect(names).toEqual([
+			"verify",
+			"opentui-native",
+			"build-binary",
+			"publish",
+			"verify-published",
+		])
 		const tokenJobs = jobs.filter((job) => job.includes("id-token: write"))
 		expect(tokenJobs.map((job) => job.slice(0, job.indexOf(":")))).toEqual(["publish"])
 		const attestJobs = jobs.filter((job) => job.includes("attestations: write"))
@@ -443,7 +449,7 @@ describe("release", () => {
 		expect(ci).toContain("version-pr-scope:")
 		expect(ci).toContain("github.event.pull_request.head.repo.full_name == github.repository)")
 		expect(ci).toContain('[ "$(git rev-list --count "${base}..HEAD")" != 1 ]')
-		expect(ci).toContain("needs: version-pr-scope\n    if: ${{ !cancelled() }}")
+		expect(ci).toContain("needs: [version-pr-scope, opentui-native]\n    if: ${{ !cancelled() }}")
 		expect(ci).toContain("if: needs.version-pr-scope.result == 'failure'")
 		expect(ci).toContain(
 			"needs: [version-pr-scope, check, npm-install-smoke, target-smoke, publish-dry-run]",
@@ -470,11 +476,14 @@ describe("release", () => {
 		expect(matrix.map((entry) => entry.target)).toEqual(releaseTargets.map((target) => target.id))
 		expect(matrix).toEqual(publish.jobs["build-binary"]!.strategy.matrix.include)
 		expect(smoke["runs-on"]).toBe("${{ matrix.runner }}")
-		expect(smoke.if).toBeUndefined()
+		// Runs when opentui-native fails, so the required check fails instead of passing as skipped.
+		expect(smoke.if).toBe("${{ !cancelled() }}")
 		expect(smoke["continue-on-error"]).toBeUndefined()
 		expect(smoke.steps.filter((step) => "continue-on-error" in step)).toEqual([])
 		expect(smoke.steps.map((step) => step.run).filter(Boolean)).toEqual([
 			"pnpm install --frozen-lockfile",
+			'sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \\\n' +
+				'  "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"\n',
 			"bun run build:standalone ${{ matrix.target }}",
 			"bun run --cwd apps/house smoke:file-navigator:standalone",
 			"bun run build:npm-packages ${{ matrix.target }}",

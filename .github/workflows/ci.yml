@@ -111,8 +111,76 @@ jobs:
             exit 1
           fi
 
+  # Builds OpenTUI's native library without FFmpeg (ADR 0005), one target per native runner, from
+  # the inputs pinned in apps/house/dev/opentui-native.env. OpenTUI's build code runs only in this
+  # job: the jobs that embed the library check its tar against the hash this job outputs. The cache
+  # key is OpenTUI version + Zig version + target, so a PR rebuilds only when one of them changes.
+  # publish.yml's opentui-native job builds the same way, without the cache; release.test.ts keeps
+  # the two in step.
+  opentui-native:
+    name: opentui-native ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: linux-x64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    outputs:
+      sha256-darwin-arm64: ${{ steps.hash.outputs.sha256-darwin-arm64 }}
+      sha256-darwin-x64: ${{ steps.hash.outputs.sha256-darwin-x64 }}
+      sha256-linux-arm64: ${{ steps.hash.outputs.sha256-linux-arm64 }}
+      sha256-linux-x64: ${{ steps.hash.outputs.sha256-linux-x64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the pinned OpenTUI and Zig versions
+        id: pins
+        run: |
+          sed -n -e 's/^OPENTUI_VERSION=/opentui=/p' -e 's/^ZIG_VERSION=/zig=/p' \
+            apps/house/dev/opentui-native.env >> "${GITHUB_OUTPUT}"
+      - name: Restore the library built for these versions
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/opentui-native-out
+          key: >-
+            opentui-native-${{ steps.pins.outputs.opentui }}-zig-${{ steps.pins.outputs.zig }}-${{
+            matrix.target }}
+      - name: Build OpenTUI native library without FFmpeg
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          sh apps/house/dev/ci-build-opentui-native.sh "${TARGET}" \
+            "${RUNNER_TEMP}/opentui-native-out/opentui-native-${TARGET}.tar"
+      - name: Output the library's hash
+        id: hash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          sum="$(shasum -a 256 "${RUNNER_TEMP}/opentui-native-out/opentui-native-${TARGET}.tar")"
+          echo "sha256-${TARGET}=${sum%% *}" >> "${GITHUB_OUTPUT}"
+          echo "opentui-native-${TARGET}.tar: ${sum%% *}"
+      - name: Upload the library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opentui-native-${{ matrix.target }}
+          path: ${{ runner.temp }}/opentui-native-out/opentui-native-${{ matrix.target }}.tar
+          if-no-files-found: error
+          retention-days: 7
+
   check:
-    needs: version-pr-scope
+    needs: [version-pr-scope, opentui-native]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -143,6 +211,18 @@ jobs:
       - run: bun run test:preview
       - run: bun run test:pty
       - run: bun run verify:github
+      - name: Download the OpenTUI native library
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opentui-native-linux-x64
+          path: ${{ runner.temp }}/opentui-native-download
+      - name: Check the OpenTUI native library's hash and unpack it
+        env:
+          OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs.sha256-linux-x64 }}
+          TARGET: linux-x64
+        run: |
+          sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
+            "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - run: bun run build:standalone
       - run: bun run --cwd apps/house smoke:preview:artifact standalone
       - run: bun run --cwd apps/house smoke:file-navigator:standalone
@@ -158,6 +238,9 @@ jobs:
           if-no-files-found: error
 
   npm-install-smoke:
+    needs: opentui-native
+    # Runs, and fails, when opentui-native fails: a skipped job would pass as a required check.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -177,6 +260,18 @@ jobs:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
+      - name: Download the OpenTUI native library
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opentui-native-linux-x64
+          path: ${{ runner.temp }}/opentui-native-download
+      - name: Check the OpenTUI native library's hash and unpack it
+        env:
+          OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs.sha256-linux-x64 }}
+          TARGET: linux-x64
+        run: |
+          sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
+            "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - name: Build npm tarball
         run: |
           bun run build:standalone linux-x64
@@ -215,6 +310,9 @@ jobs:
   # platform fails the version pull request instead of the release.
   target-smoke:
     name: smoke ${{ matrix.target }}
+    needs: opentui-native
+    # Runs, and fails, when opentui-native fails: a skipped job would pass as a required check.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -241,6 +339,18 @@ jobs:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
+      - name: Download the OpenTUI native library
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opentui-native-${{ matrix.target }}
+          path: ${{ runner.temp }}/opentui-native-download
+      - name: Check the OpenTUI native library's hash and unpack it
+        env:
+          OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs[format('sha256-{0}', matrix.target)] }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
+            "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - run: bun run build:standalone ${{ matrix.target }}
       - name: Run TUI startup and File Navigator mutation smoke on the standalone binary
         run: bun run --cwd apps/house smoke:file-navigator:standalone
