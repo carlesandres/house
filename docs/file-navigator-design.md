@@ -171,7 +171,13 @@ symlinks. Callers may provide a neutral policy with these independent concerns:
 - `includeFile` determines whether a regular file belongs in the collection.
 - `includeDirectory` prunes scanner traversal and collection membership. Native watcher topology may
   be broader when the selected backend cannot represent the policy physically.
-- `ignoreFiles` names nested ignore-policy files whose rules apply at their directory and below.
+- `respectGitignore` leaves out what git ignores. Inside a git repo the scanner asks git for the list
+  (`git ls-files --cached --stage` and `git ls-files --others --exclude-standard`, run at once), so it
+  matches git exactly. Outside a repo, when git is missing or refuses the repo, or when the opened
+  folder is itself ignored, the folder is walked with no ignore rules; the walk asks git again for
+  any folder holding `.git`. Untracked repos and submodules inside a repo are listed by git run
+  inside them. Git runs with `-c core.fsmonitor=false` and is found on `PATH`, never inside the
+  opened folder.
 - `followSymlinks` explicitly opts into following symbolic links and defaults to `false`.
 
 When nested symlink following is enabled, targets may live outside the root's physical directory. The
@@ -183,7 +189,7 @@ Changing an active ignore-policy file causes an authoritative refresh. One gener
 scanner is authoritative in live and static modes, so both produce the same collection.
 
 House supplies Markdown extensions, hidden-file behavior, hard-skipped directories, and
-`ignoreFiles: [".gitignore"]`; none are library defaults.
+`respectGitignore: true`; none are library defaults.
 
 ### File identity and rename
 

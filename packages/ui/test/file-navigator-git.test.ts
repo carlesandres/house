@@ -1,0 +1,337 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { delimiter, dirname, join } from "node:path"
+import { tmpdir } from "node:os"
+import { scanFiles } from "../src/file-navigator/core/scanner.ts"
+import type { DiscoveryPolicy } from "../src/file-navigator/core/types.ts"
+
+// These tests run the real git. The scanner must find it on PATH like it does for users.
+const realGit = Bun.which("git")
+if (!realGit) throw new Error("these tests need git on PATH")
+
+const saved = {
+	GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+	GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+}
+let sandbox = ""
+let globalIgnore = ""
+
+// Isolate git from the machine's own configuration, and give it a global ignore file to honor.
+beforeAll(async () => {
+	sandbox = await realpath(await mkdtemp(join(tmpdir(), "house-file-navigator-git-")))
+	globalIgnore = join(sandbox, "global-ignore")
+	await writeFile(globalIgnore, "global-ignored.md\n")
+	await writeFile(join(sandbox, "gitconfig"), `[core]\n\texcludesFile = ${globalIgnore}\n`)
+	process.env.GIT_CONFIG_GLOBAL = join(sandbox, "gitconfig")
+	process.env.GIT_CONFIG_NOSYSTEM = "1"
+})
+afterAll(async () => {
+	for (const [name, value] of Object.entries(saved)) {
+		if (value === undefined) delete process.env[name]
+		else process.env[name] = value
+	}
+	await rm(sandbox, { recursive: true, force: true })
+})
+
+const git = (cwd: string, ...args: string[]): string => {
+	const result = Bun.spawnSync(
+		[realGit, "-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args],
+		{ cwd, env: { ...process.env }, stdout: "pipe", stderr: "pipe" },
+	)
+	if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`)
+	return result.stdout.toString()
+}
+
+const withEnv = async <T>(
+	values: Record<string, string | undefined>,
+	run: () => Promise<T>,
+): Promise<T> => {
+	const before = Object.fromEntries(Object.keys(values).map((name) => [name, process.env[name]]))
+	const apply = (next: Record<string, string | undefined>): void => {
+		for (const [name, value] of Object.entries(next)) {
+			if (value === undefined) delete process.env[name]
+			else process.env[name] = value
+		}
+	}
+	apply(values)
+	try {
+		return await run()
+	} finally {
+		apply(before)
+	}
+}
+
+const write = async (root: string, files: Record<string, string>): Promise<void> => {
+	for (const [path, content] of Object.entries(files)) {
+		await mkdir(dirname(join(root, path)), { recursive: true })
+		await writeFile(join(root, path), content)
+	}
+}
+
+let fixtures = 0
+const freshFolder = async (): Promise<string> => {
+	const folder = join(sandbox, `fixture-${++fixtures}`)
+	await mkdir(folder)
+	return folder
+}
+
+const markdown: DiscoveryPolicy = {
+	revision: 1,
+	respectGitignore: true,
+	includeFile: (path) => path.endsWith(".md"),
+	includeDirectory: (path) => !path.endsWith("/.git"),
+}
+const listed = async (root: string, policy: DiscoveryPolicy = markdown): Promise<string[]> =>
+	(await scanFiles(root, policy)).files.map((file) => file.relativePath)
+
+// The files git itself lists in `directory`: tracked, plus untracked and not ignored, restricted
+// to Markdown files that exist (git still lists a tracked file deleted from disk).
+const gitListed = (directory: string): string[] =>
+	git(directory, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+		.split("\0")
+		.filter((path) => path.endsWith(".md") && existsSync(join(directory, path)))
+		.sort()
+
+/**
+ * A repo exercising every ignore source git reads, plus the cases where git's answer differs from
+ * a plain walk: tracked files that match an ignore rule, deleted tracked files, an untracked repo
+ * inside the repo, and a submodule.
+ */
+const makeRepo = async (): Promise<string> => {
+	const root = await freshFolder()
+	git(root, "init", "-q")
+	git(root, "config", "core.ignorecase", "true")
+	await write(root, {
+		".gitignore": ["*.draft.md", "logs", "Private/", "tracked-ignored.md", ""].join("\n"),
+		"readme.md": "",
+		"plain.draft.md": "",
+		"tracked-ignored.md": "",
+		"deleted.md": "",
+		"global-ignored.md": "",
+		"excluded.md": "",
+		// HOU-54: a nested `.gitignore` re-includes a file and a folder that the root's rules exclude.
+		"sub/.gitignore": "!keep.draft.md\n!logs\n",
+		"sub/keep.draft.md": "",
+		"sub/drop.draft.md": "",
+		"sub/logs/kept.md": "",
+		"logs/dropped.md": "",
+		// `core.ignorecase`: `Private/` matches `private/`.
+		"private/secret.md": "",
+		"docs/guide.md": "",
+		"docs/notes.draft.md": "",
+		"docs/nested/deep.md": "",
+		"inner/inner.md": "",
+		"inner/build.md": "",
+		"inner/.gitignore": "build.md\n",
+	})
+	await writeFile(join(root, ".git", "info", "exclude"), "excluded.md\n")
+	git(join(root, "inner"), "init", "-q")
+	git(root, "add", ".gitignore", "readme.md", "deleted.md", "sub", "docs")
+	git(root, "add", "-f", "tracked-ignored.md")
+	git(root, "commit", "-qm", "fixture")
+	await rm(join(root, "deleted.md"))
+	return root
+}
+
+const REPO_FILES = [
+	"docs/guide.md",
+	"docs/nested/deep.md",
+	"inner/inner.md",
+	"readme.md",
+	"sub/keep.draft.md",
+	"sub/logs/kept.md",
+	"tracked-ignored.md",
+]
+
+describe("File Navigator scanner inside git", () => {
+	test("lists exactly what git lists", async () => {
+		const root = await makeRepo()
+		const files = await listed(root)
+		expect(files).toEqual(REPO_FILES)
+		// Git lists the untracked repo as `inner/`, so compare its files with git run inside it.
+		const fromGit = [
+			...gitListed(root),
+			...gitListed(join(root, "inner")).map((path) => `inner/${path}`),
+		].sort()
+		expect(files).toEqual(fromGit)
+	})
+
+	test("applies the ignore files above an opened subfolder", async () => {
+		const root = await makeRepo()
+		expect(await listed(join(root, "docs"))).toEqual(["guide.md", "nested/deep.md"])
+		expect(await listed(join(root, "docs"))).toEqual(gitListed(join(root, "docs")))
+	})
+
+	test("asks git inside a submodule", async () => {
+		const library = await freshFolder()
+		git(library, "init", "-q")
+		await write(library, { ".gitignore": "*.draft.md\n", "lib.md": "", "lib.draft.md": "" })
+		git(library, "add", "-f", ".")
+		git(library, "commit", "-qm", "library")
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "top.md": "" })
+		git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "lib")
+		await write(root, { "lib/untracked.draft.md": "", "lib/untracked.md": "" })
+		expect(await listed(root)).toEqual([
+			"lib/lib.draft.md",
+			"lib/lib.md",
+			"lib/untracked.md",
+			"top.md",
+		])
+	})
+
+	test("asks git for each repo found while walking a folder outside git", async () => {
+		const container = await freshFolder()
+		await write(container, { "loose.md": "", "loose.draft.md": "", ".gitignore": "loose.md\n" })
+		const repo = join(container, "project")
+		await mkdir(repo)
+		git(repo, "init", "-q")
+		await write(repo, { ".gitignore": "*.draft.md\n", "a.md": "", "b.draft.md": "" })
+		// Outside a repo git applies no ignore rules, so neither does the walk.
+		expect(await listed(container)).toEqual(["loose.draft.md", "loose.md", "project/a.md"])
+	})
+
+	test("walks a folder that its repo ignores, instead of showing it empty", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { ".gitignore": "*\n!.gitignore\n", "notes/a.md": "", "notes/b.md": "" })
+		expect(gitListed(join(root, "notes"))).toEqual([])
+		expect(await listed(join(root, "notes"))).toEqual(["a.md", "b.md"])
+	})
+
+	test("walks with no ignore rules when the policy doesn't respect them", async () => {
+		const root = await makeRepo()
+		const all = await listed(root, { ...markdown, respectGitignore: false })
+		expect(all).toContain("plain.draft.md")
+		expect(all).toContain("logs/dropped.md")
+		expect(all).toContain("inner/build.md")
+	})
+
+	test("lists only the opened folder's own files when not recursive", async () => {
+		const root = await makeRepo()
+		expect(await listed(root, { ...markdown, recursive: false })).toEqual([
+			"readme.md",
+			"tracked-ignored.md",
+		])
+	})
+
+	test("skips symbolic links unless the policy follows them", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "target.md": "", "outside/far.md": "" })
+		await symlink(join(root, "target.md"), join(root, "tracked-link.md"))
+		await symlink(join(root, "target.md"), join(root, "untracked-link.md"))
+		git(root, "add", "target.md", "tracked-link.md")
+		git(root, "commit", "-qm", "links")
+		expect(await listed(root)).toEqual(["outside/far.md", "target.md"])
+		expect(await listed(root, { ...markdown, followSymlinks: true })).toEqual([
+			"outside/far.md",
+			"target.md",
+			"tracked-link.md",
+			"untracked-link.md",
+		])
+	})
+
+	test("reports a folder git cannot read", async () => {
+		if (process.getuid?.() === 0) return // root reads every folder
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "a.md": "", "locked/b.md": "" })
+		await chmod(join(root, "locked"), 0o000)
+		try {
+			const diagnostics: string[] = []
+			const result = await scanFiles(root, markdown, {
+				onDiagnostic: (error) => diagnostics.push(error.message),
+			})
+			expect(result.files.map((file) => file.relativePath)).toEqual(["a.md"])
+			expect(diagnostics).toEqual(["skipped directory: locked"])
+		} finally {
+			await chmod(join(root, "locked"), 0o755)
+		}
+	})
+
+	test("stops git when the scan is aborted", async () => {
+		const root = await makeRepo()
+		const controller = new AbortController()
+		await expect(
+			scanFiles(root, markdown, {
+				batchSize: 1,
+				signal: controller.signal,
+				onBatch: () => controller.abort(),
+			}),
+		).rejects.toMatchObject({ name: "AbortError" })
+	})
+})
+
+describe("File Navigator scanner falls back to a walk", () => {
+	const ignoredByRepo = async (): Promise<string> => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { ".gitignore": "ignored.md\n", "kept.md": "", "ignored.md": "" })
+		return root
+	}
+
+	test("when git is not on PATH", async () => {
+		const root = await ignoredByRepo()
+		const empty = await freshFolder()
+		await withEnv({ PATH: empty }, async () => {
+			expect(await listed(root)).toEqual(["ignored.md", "kept.md"])
+		})
+	})
+
+	test("when git refuses the repo's ownership (safe.directory)", async () => {
+		const root = await ignoredByRepo()
+		await withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, async () => {
+			expect(await listed(root)).toEqual(["ignored.md", "kept.md"])
+		})
+	})
+})
+
+describe("File Navigator scanner runs git safely", () => {
+	test("never runs the program a repo sets as core.fsmonitor", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { ".gitignore": "ignored.md\n", "kept.md": "", "ignored.md": "" })
+		git(root, "add", ".")
+		git(root, "commit", "-qm", "fixture")
+		const marker = join(sandbox, `fsmonitor-ran-${fixtures}`)
+		const hook = join(root, "hook.sh")
+		await writeFile(hook, `#!/bin/sh\ntouch '${marker}'\n`)
+		await chmod(hook, 0o755)
+		git(root, "config", "core.fsmonitor", hook)
+		// Control: git without house's override does run it, so the check below means something.
+		git(root, "ls-files")
+		expect(existsSync(marker)).toBe(true)
+		await rm(marker)
+		// Git listed the files (the ignored one is missing), and the program never ran.
+		expect(await listed(root)).toEqual(["kept.md"])
+		expect(existsSync(marker)).toBe(false)
+	})
+
+	test("never runs a git program from the opened folder", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { ".gitignore": "ignored.md\n", "kept.md": "", "ignored.md": "" })
+		const marker = join(sandbox, `fake-git-ran-${fixtures}`)
+		for (const folder of [root, join(root, "bin")]) {
+			await mkdir(folder, { recursive: true })
+			await writeFile(join(folder, "git"), `#!/bin/sh\ntouch '${marker}'\nexit 1\n`)
+			await chmod(join(folder, "git"), 0o755)
+		}
+		const previous = process.cwd()
+		process.chdir(root)
+		try {
+			// `.`, an empty entry and `bin` all resolve against the working directory, which is the
+			// opened folder here; `root` and `root/bin` are inside it. The real git comes last.
+			const PATH = [".", "", "bin", root, join(root, "bin"), dirname(realGit)].join(delimiter)
+			await withEnv({ PATH }, async () => {
+				expect(await listed(root)).toEqual(["kept.md"])
+			})
+		} finally {
+			process.chdir(previous)
+		}
+		expect(existsSync(marker)).toBe(false)
+	})
+})

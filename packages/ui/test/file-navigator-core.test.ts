@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { FileNavigatorCore } from "../src/file-navigator/core/engine.ts"
-import { filterPresentIgnoreFiles, scanFiles } from "../src/file-navigator/core/scanner.ts"
+import { scanFiles } from "../src/file-navigator/core/scanner.ts"
 import {
 	fuzzySearch,
 	projectFiles,
@@ -99,33 +99,6 @@ describe("File Navigator core scanner", () => {
 			const shallow = await scanFiles(root, policy({ recursive: false }))
 			expect(shallow.files.map((file) => file.relativePath)).toEqual(["root.txt"])
 		})
-	})
-
-	test("applies nested ignore levels, negation, and mixed-case matching", async () => {
-		await withRoot(async (root) => {
-			await mkdir(join(root, "Docs"))
-			await writeFile(join(root, ".gitignore"), "*.TMP\n")
-			await writeFile(join(root, "Docs", ".gitignore"), "!Keep.tmp\n")
-			await writeFile(join(root, "Docs", "Keep.tmp"), "keep")
-			await writeFile(join(root, "Docs", "Drop.tmp"), "drop")
-			const result = await scanFiles(root, policy({ ignoreFiles: [".gitignore"] }))
-			expect(result.files.map((file) => file.relativePath)).toEqual(["Docs/Keep.tmp"])
-			const pruned = await scanFiles(
-				root,
-				policy({
-					ignoreFiles: [".gitignore"],
-					includeDirectory: (path: string) => !path.endsWith("Docs"),
-				}),
-			)
-			expect(pruned.files).toHaveLength(0)
-		})
-	})
-
-	test("keeps case-variant ignore files eligible for case-insensitive filesystems", () => {
-		expect(filterPresentIgnoreFiles([".gitignore"], new Set([".GITIGNORE"]))).toEqual([
-			".gitignore",
-		])
-		expect(filterPresentIgnoreFiles([".gitignore"], new Set(["README.md"]))).toEqual([])
 	})
 
 	test("notifies extra watch roots before scanning followed symlink targets", async () => {

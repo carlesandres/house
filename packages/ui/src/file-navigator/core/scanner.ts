@@ -1,12 +1,8 @@
 import { basename, extname, join, relative, resolve, sep } from "node:path"
-import { readFile, readdir, realpath, stat } from "node:fs/promises"
-import ignore, { type Ignore } from "ignore"
+import { lstat, readdir, realpath, stat } from "node:fs/promises"
+import { startGitListing, type GitEntry } from "./git.ts"
 import type { DiscoveryPolicy, FileMetadata, FileRecord, ScanOptions, ScanResult } from "./types.ts"
 
-interface IgnoreLevel {
-	readonly directory: string
-	readonly matcher: Ignore
-}
 interface Topology {
 	readonly files: Map<string, FileRecord>
 	readonly directories: Map<string, Set<string>>
@@ -31,16 +27,6 @@ const readStat = async (path: string): Promise<FileMetadata> => {
 	return { size: value.size, mtimeMs: value.mtimeMs }
 }
 
-export const filterPresentIgnoreFiles = (
-	ignoreFiles: readonly string[],
-	present: ReadonlySet<string>,
-): readonly string[] => {
-	const folded = new Set([...present].map((filename) => filename.toLowerCase()))
-	return ignoreFiles.filter(
-		(filename) => present.has(filename) || folded.has(filename.toLowerCase()),
-	)
-}
-
 const frozenRecord = (path: string, root: string, metadata: FileMetadata): FileRecord =>
 	Object.freeze({
 		absolutePath: path,
@@ -50,41 +36,6 @@ const frozenRecord = (path: string, root: string, metadata: FileMetadata): FileR
 		size: metadata.size,
 		mtimeMs: metadata.mtimeMs,
 	})
-
-const ignored = (path: string, directory: boolean, levels: readonly IgnoreLevel[]): boolean => {
-	let result = false
-	for (const level of levels) {
-		const candidate = slash(relative(level.directory, path))
-		if (!candidate || candidate === ".." || candidate.startsWith("../")) continue
-		const match = level.matcher.test(directory ? `${candidate}/` : candidate)
-		if (match.ignored) result = true
-		if (match.unignored) result = false
-	}
-	return result
-}
-
-const loadLevels = async (
-	physical: string,
-	lexical: string,
-	ignoreFiles: readonly string[],
-	parent: readonly IgnoreLevel[],
-): Promise<readonly IgnoreLevel[]> => {
-	let levels = parent
-	for (const filename of ignoreFiles) {
-		try {
-			levels = [
-				...levels,
-				{
-					directory: lexical,
-					matcher: ignore().add(await readFile(join(physical, filename), "utf8")),
-				},
-			]
-		} catch (error) {
-			if (!missing(error)) throw error
-		}
-	}
-	return levels
-}
 
 const abort = (signal?: AbortSignal): void => {
 	if (signal?.aborted) throw new DOMException("scan aborted", "AbortError")
@@ -99,6 +50,14 @@ export const physicalWatchRoot = async (input: string): Promise<string> => {
 	return realpath(root)
 }
 
+/**
+ * Lists the files under `input` that the policy includes.
+ *
+ * With `respectGitignore`, a folder inside a git repo is listed by asking git, so the list holds
+ * exactly the files git shows: tracked files, plus untracked files that no ignore rule excludes.
+ * Folders outside any repo, and repos git can't or won't list, are walked with no ignore rules,
+ * and the walk asks git again for any repo it finds inside them. See `git.ts`.
+ */
 export const scanFiles = async (
 	input: string,
 	policyInput: DiscoveryPolicy,
@@ -108,11 +67,10 @@ export const scanFiles = async (
 	const policy = {
 		recursive: policyInput.recursive ?? true,
 		followSymlinks: policyInput.followSymlinks ?? false,
-		ignoreFiles: policyInput.ignoreFiles ?? [],
+		respectGitignore: policyInput.respectGitignore ?? false,
 		includeFile: policyInput.includeFile ?? (() => true),
 		includeDirectory: policyInput.includeDirectory ?? (() => true),
 	}
-	const controlFiles = new Set(policy.ignoreFiles)
 	const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE
 	const physicalRoot = await physicalWatchRoot(input)
 	const topology: Topology = { files: new Map(), directories: new Map() }
@@ -124,17 +82,17 @@ export const scanFiles = async (
 		const next = batches.splice(0, batches.length)
 		return options.onBatch?.(Object.freeze(next), complete, withdrawn)
 	}
-	const record = async (
-		path: string,
-		lexical: string,
-		isFile: boolean,
-		levels: readonly IgnoreLevel[],
-	): Promise<FileRecord | null> => {
+	const skipped = (lexicalPath: string): void =>
+		options.onDiagnostic?.(new Error(`skipped directory: ${basename(lexicalPath)}`))
+	const register = (physical: string, lexical: string): void => {
+		const known = topology.directories.get(physical)
+		if (known) known.add(lexical)
+		else topology.directories.set(physical, new Set([lexical]))
+	}
+	const record = async (path: string, lexical: string): Promise<FileRecord | null> => {
 		abort(options.signal)
-		if (ignored(lexical, false, levels)) return null
-		const allowed = (isFile ? policy.includeFile : policy.includeDirectory)(lexical)
+		const allowed = policy.includeFile(lexical)
 		if (thenable(allowed) ? !(await allowed) : !allowed) return null
-		if (!isFile) return null
 		const value = metadata(path)
 		const next = frozenRecord(lexical, root, thenable(value) ? await value : value)
 		return inside(root, next.absolutePath) ? next : null
@@ -173,28 +131,161 @@ export const scanFiles = async (
 			if (thenable(value)) await value
 		}
 	}
+	/** Queues a regular file if the policy includes it, publishing a batch when one is full. */
+	const offerFile = async (path: string, lexical: string): Promise<void> => {
+		try {
+			const allowed = policy.includeFile(lexical)
+			if (thenable(allowed) ? await allowed : allowed) eligible.push({ path, lexical })
+		} catch (error) {
+			await flushEligible()
+			throw error
+		}
+		if (eligible.length >= batchSize) await flushEligible()
+	}
 	const watchExternal = async (target: string): Promise<void> => {
 		if (inside(physicalRoot, target) || extraRoots.some((path) => inside(path, target))) return
 		extraRoots.push(target)
 		const notified = options.onWatchRoot?.(target)
 		if (thenable(notified)) await notified
 	}
+	/** Handles a directory, or a symbolic link to anything, found inside the root. */
+	const enter = async (
+		physicalPath: string,
+		lexicalPath: string,
+		isSymlink: boolean,
+		ancestry: Set<string>,
+	): Promise<void> => {
+		try {
+			if (isSymlink && !policy.followSymlinks) return
+			const target = isSymlink ? await realpath(physicalPath) : physicalPath
+			const targetStat = await stat(target)
+			if (targetStat.isDirectory()) {
+				if (ancestry.has(target)) return
+				if ((targetStat.mode & 0o777) === 0) {
+					skipped(lexicalPath)
+					return
+				}
+				try {
+					if (isSymlink) await watchExternal(target)
+					ancestry.add(target)
+					try {
+						await walk(target, lexicalPath, ancestry)
+					} finally {
+						ancestry.delete(target)
+					}
+				} catch (error) {
+					if (missing(error)) return
+					skipped(lexicalPath)
+				}
+			} else if (targetStat.isFile() && isSymlink) {
+				const value = add(await record(target, lexicalPath))
+				if (thenable(value)) await value
+			}
+		} catch (error) {
+			if (missing(error)) return
+			skipped(lexicalPath)
+		}
+	}
+	/**
+	 * Lists a folder that is inside a git repo by asking git. Returns `false`, having listed
+	 * nothing, when git can't list it; the caller then walks the folder.
+	 */
+	const listWithGit = async (
+		physical: string,
+		lexical: string,
+		ancestry: Set<string>,
+	): Promise<boolean> => {
+		abort(options.signal)
+		const listing = await startGitListing(physical, [root, physicalRoot])
+		if (!listing) return false
+		const cancel = (): void => listing.cancel()
+		options.signal?.addEventListener("abort", cancel)
+		try {
+			register(physical, lexical)
+			// Relative folder path -> whether the policy includes it and every folder above it.
+			const folders = new Map<string, boolean | Promise<boolean>>([["", true]])
+			const folderIncluded = (folder: string): boolean | Promise<boolean> => {
+				const known = folders.get(folder)
+				if (known !== undefined) return known
+				const slashAt = folder.lastIndexOf("/")
+				const decide = (parentIncluded: boolean): boolean | Promise<boolean> => {
+					if (!parentIncluded) return false
+					const settle = (value: boolean): boolean => {
+						if (value) register(join(physical, folder), join(lexical, folder))
+						folders.set(folder, value)
+						return value
+					}
+					const own = policy.includeDirectory(join(lexical, folder))
+					return thenable(own) ? own.then(settle) : settle(own)
+				}
+				const parent = folderIncluded(slashAt < 0 ? "" : folder.slice(0, slashAt))
+				const result = thenable(parent) ? parent.then(decide) : decide(parent)
+				folders.set(folder, result)
+				return result
+			}
+			const included = async (folder: string): Promise<boolean> => {
+				const value = folderIncluded(folder)
+				return thenable(value) ? await value : value
+			}
+			const list = async (entries: readonly GitEntry[]): Promise<void> => {
+				for (const entry of entries) {
+					abort(options.signal)
+					const slashAt = entry.path.lastIndexOf("/")
+					if (!policy.recursive && (slashAt >= 0 || entry.kind === "repository")) continue
+					if (!(await included(slashAt < 0 ? "" : entry.path.slice(0, slashAt)))) continue
+					const physicalPath = join(physical, entry.path)
+					const lexicalPath = join(lexical, entry.path)
+					if (entry.kind === "file") await offerFile(physicalPath, lexicalPath)
+					else if (entry.kind === "symlink") await enter(physicalPath, lexicalPath, true, ancestry)
+					// A submodule or a repo inside this one: the walk finds its `.git` and asks git there.
+					else if (entry.kind === "repository")
+						await enter(physicalPath, lexicalPath, false, ancestry)
+					else {
+						// Untracked: only a symbolic link needs different handling, and git doesn't say
+						// which paths are links, so look only when the answer can change the result.
+						if (!policy.followSymlinks) {
+							const allowed = policy.includeFile(lexicalPath)
+							if (!(thenable(allowed) ? await allowed : allowed)) continue
+						}
+						let isSymlink: boolean
+						try {
+							isSymlink = (await lstat(physicalPath)).isSymbolicLink()
+						} catch (error) {
+							skipMissing(error)
+							continue
+						}
+						if (isSymlink) await enter(physicalPath, lexicalPath, true, ancestry)
+						else await offerFile(physicalPath, lexicalPath)
+					}
+				}
+			}
+			await list(await listing.tracked)
+			const untracked = await listing.untracked
+			await list(untracked.entries)
+			for (const folder of untracked.unreadable)
+				if (await included(folder)) skipped(join(lexical, folder))
+			return true
+		} finally {
+			options.signal?.removeEventListener("abort", cancel)
+		}
+	}
+	/**
+	 * Lists a folder by reading it. With `respectGitignore`, a folder holding `.git` is a repo:
+	 * git lists it instead, unless git already refused it (`gitRefused`).
+	 */
 	const walk = async (
 		physical: string,
 		lexical: string,
 		ancestry: Set<string>,
-		parents: readonly IgnoreLevel[],
 		isRoot = false,
+		gitRefused = false,
 	): Promise<void> => {
 		abort(options.signal)
 		if (!isRoot) {
 			const allowed = policy.includeDirectory(lexical)
 			if (thenable(allowed) ? !(await allowed) : !allowed) return
 		}
-		topology.directories.set(
-			physical,
-			new Set([...(topology.directories.get(physical) ?? []), lexical]),
-		)
+		register(physical, lexical)
 		const beforeRead = options.barrier?.("before-read", lexical)
 		if (thenable(beforeRead)) await beforeRead
 		const entries = (await readdir(physical, { withFileTypes: true })).sort((a, b) =>
@@ -202,79 +293,38 @@ export const scanFiles = async (
 		)
 		const afterRead = options.barrier?.("after-read", lexical)
 		if (thenable(afterRead)) await afterRead
-		const present = new Set<string>()
+		if (
+			policy.respectGitignore &&
+			!gitRefused &&
+			entries.some((entry) => entry.name === ".git") &&
+			(await listWithGit(physical, lexical, ancestry))
+		)
+			return
 		const files = [] as typeof entries
 		const directories = [] as typeof entries
-		for (const entry of entries) {
-			present.add(entry.name)
-			;(entry.isDirectory() || entry.isSymbolicLink() ? directories : files).push(entry)
-		}
-		const levels = await loadLevels(
-			physical,
-			lexical,
-			filterPresentIgnoreFiles(policy.ignoreFiles, present),
-			parents,
-		)
-		for (const entry of files) {
-			if (options.topologyOnly) continue
-			const path = join(physical, entry.name)
-			const lexicalPath = join(lexical, entry.name)
-			try {
-				if (controlFiles.has(entry.name) || ignored(lexicalPath, false, levels)) continue
-				const allowed = policy.includeFile(lexicalPath)
-				if (thenable(allowed) ? await allowed : allowed)
-					eligible.push({ path, lexical: lexicalPath })
-			} catch (error) {
-				await flushEligible()
-				throw error
-			}
-			if (eligible.length < batchSize) continue
-			await flushEligible()
-		}
+		for (const entry of entries)
+			(entry.isDirectory() || entry.isSymbolicLink() ? directories : files).push(entry)
+		for (const entry of files)
+			await offerFile(join(physical, entry.name), join(lexical, entry.name))
 		if (!policy.recursive) return
 		for (const entry of directories) {
 			abort(options.signal)
-			if (controlFiles.has(entry.name)) continue
-			const physicalPath = join(physical, entry.name)
-			const lexicalPath = join(lexical, entry.name)
-			try {
-				if (entry.isSymbolicLink() && !policy.followSymlinks) continue
-				const target = entry.isSymbolicLink() ? await realpath(physicalPath) : physicalPath
-				const targetStat = await stat(target)
-				if (targetStat.isDirectory()) {
-					if (ignored(lexicalPath, true, levels) || ancestry.has(target)) continue
-					if ((targetStat.mode & 0o777) === 0) {
-						options.onDiagnostic?.(new Error(`skipped directory: ${basename(lexicalPath)}`))
-						continue
-					}
-					try {
-						if (entry.isSymbolicLink()) await watchExternal(target)
-						ancestry.add(target)
-						try {
-							await walk(target, lexicalPath, ancestry, levels)
-						} finally {
-							ancestry.delete(target)
-						}
-					} catch (error) {
-						if (missing(error)) continue
-						options.onDiagnostic?.(new Error(`skipped directory: ${basename(lexicalPath)}`))
-					}
-				} else if (targetStat.isFile() && !entry.isDirectory()) {
-					if (!options.topologyOnly) {
-						const value = add(await record(target, lexicalPath, true, levels))
-						if (thenable(value)) await value
-					}
-				}
-			} catch (error) {
-				if (missing(error)) continue
-				options.onDiagnostic?.(new Error(`skipped directory: ${basename(lexicalPath)}`))
-			}
+			await enter(
+				join(physical, entry.name),
+				join(lexical, entry.name),
+				entry.isSymbolicLink(),
+				ancestry,
+			)
 		}
 	}
 	try {
 		const includeRoot = policy.includeDirectory(root)
-		if (thenable(includeRoot) ? await includeRoot : includeRoot)
-			await walk(physicalRoot, root, new Set([physicalRoot]), [], true)
+		if (thenable(includeRoot) ? await includeRoot : includeRoot) {
+			const ancestry = new Set([physicalRoot])
+			// The root may sit anywhere inside a repo, so ask git before looking for `.git`.
+			const listed = policy.respectGitignore && (await listWithGit(physicalRoot, root, ancestry))
+			if (!listed) await walk(physicalRoot, root, ancestry, true, policy.respectGitignore)
+		}
 		await flushEligible()
 		const complete = publish(true)
 		if (thenable(complete)) await complete
