@@ -210,7 +210,7 @@ export const scanFiles = async (
 		ancestry: Set<string>,
 	): Promise<boolean> => {
 		abort(options.signal)
-		const listing = await startGitListing(physical, [root, physicalRoot])
+		const listing = await startGitListing(physical)
 		if (!listing) return false
 		const cancel = (): void => listing.cancel()
 		options.signal?.addEventListener("abort", cancel)

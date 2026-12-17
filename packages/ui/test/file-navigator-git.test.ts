@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { delimiter, dirname, join } from "node:path"
-import { tmpdir } from "node:os"
+import { devNull, tmpdir } from "node:os"
 import { scanFiles } from "../src/file-navigator/core/scanner.ts"
 import type { DiscoveryPolicy } from "../src/file-navigator/core/types.ts"
 
@@ -379,7 +379,7 @@ describe("File Navigator scanner runs git safely", () => {
 		expect(existsSync(marker)).toBe(false)
 	})
 
-	test("never runs a git program from the opened folder", async () => {
+	test("never runs a git reached through a relative or empty PATH entry", async () => {
 		const root = await freshFolder()
 		git(root, "init", "-q")
 		await write(root, { ".gitignore": "ignored.md\n", "kept.md": "", "ignored.md": "" })
@@ -393,8 +393,8 @@ describe("File Navigator scanner runs git safely", () => {
 		process.chdir(root)
 		try {
 			// `.`, an empty entry and `bin` all resolve against the working directory, which is the
-			// opened folder here; `root` and `root/bin` are inside it. The real git comes last.
-			const PATH = [".", "", "bin", root, join(root, "bin"), dirname(realGit)].join(delimiter)
+			// opened folder here. The real git comes last.
+			const PATH = [".", "", "bin", dirname(realGit)].join(delimiter)
 			await withEnv({ PATH }, async () => {
 				expect(await listed(root)).toEqual(["kept.md"])
 			})
@@ -402,5 +402,100 @@ describe("File Navigator scanner runs git safely", () => {
 			process.chdir(previous)
 		}
 		expect(existsSync(marker)).toBe(false)
+	})
+
+	/** Writes a `git` into `folder` that logs its arguments and environment, then runs the real one. */
+	const loggingGit = async (folder: string, log: string): Promise<void> => {
+		await mkdir(folder, { recursive: true })
+		await writeFile(
+			join(folder, "git"),
+			[
+				"#!/bin/sh",
+				`{ printf '%s\\n' "$*"; printf 'env %s|%s\\n' "\${GIT_ALLOW_PROTOCOL-unset}" "\${GIT_NO_LAZY_FETCH-unset}"; } >> '${log}'`,
+				`exec '${realGit}' "$@"`,
+				"",
+			].join("\n"),
+		)
+		await chmod(join(folder, "git"), 0o755)
+	}
+
+	test("uses a git inside the opened folder on an absolute PATH entry, like house ~ with ~/.local/bin", async () => {
+		const home = await freshFolder()
+		const project = join(home, "project")
+		await mkdir(project)
+		git(project, "init", "-q")
+		await write(project, { ".gitignore": "ignored.md\n", "kept.md": "", "ignored.md": "" })
+		const log = join(sandbox, `home-git-${fixtures}.log`)
+		await loggingGit(join(home, ".local", "bin"), log)
+		// Only the git inside the opened folder is on PATH, so the listing below can only come from it.
+		await withEnv({ PATH: join(home, ".local", "bin") }, async () => {
+			expect(await listed(home)).toEqual(["project/kept.md"])
+		})
+		expect(await Bun.file(log).text()).toContain("ls-files")
+	})
+
+	test("locks down every git call", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { ".gitignore": "ignored.md\n", "kept.md": "", "ignored.md": "" })
+		git(root, "config", "filter.lfs.clean", "false")
+		git(root, "config", "filter.lfs.process", "false")
+		git(root, "config", "filter.lfs.required", "true")
+		const tools = await freshFolder()
+		const log = join(sandbox, `locked-git-${fixtures}.log`)
+		await loggingGit(tools, log)
+		await withEnv({ PATH: tools }, async () => {
+			expect(await listed(root)).toEqual(["kept.md"])
+		})
+		const lines = (await Bun.file(log).text()).trim().split("\n")
+		const calls = lines.filter((line) => !line.startsWith("env "))
+		const environments = lines.filter((line) => line.startsWith("env "))
+		expect(calls.length).toBe(5)
+		for (const call of calls) {
+			expect(call).toContain(`-c core.fsmonitor=false -c core.hooksPath=${devNull}`)
+		}
+		expect(environments).toEqual(calls.map(() => "env |1"))
+		const listings = calls.filter((call) => call.includes(" ls-files "))
+		expect(listings.length).toBe(2)
+		for (const call of listings) {
+			expect(call).toContain(
+				"-c filter.lfs.clean= -c filter.lfs.process= -c filter.lfs.required=false ls-files",
+			)
+		}
+	})
+
+	test("never runs a clean or process filter that a repo configures", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, {
+			".gitattributes": "* filter=evil\n",
+			".gitignore": "ignored.md\n",
+			"kept.md": "",
+			"ignored.md": "",
+		})
+		git(root, "add", ".")
+		git(root, "commit", "-qm", "fixture")
+		const marker = join(sandbox, `filter-ran-${fixtures}`)
+		const filter = join(root, "filter.sh")
+		await writeFile(filter, `#!/bin/sh\ntouch '${marker}'\ncat\n`)
+		await chmod(filter, 0o755)
+		git(root, "config", "filter.evil.clean", filter)
+		// Make git compare the tracked file's contents with its index entry.
+		await writeFile(join(root, "kept.md"), "changed")
+		// Control: `git status` does run it, so the check below means something.
+		git(root, "status", "--porcelain")
+		expect(existsSync(marker)).toBe(true)
+		await rm(marker)
+		expect(await listed(root)).toEqual(["kept.md"])
+		expect(existsSync(marker)).toBe(false)
+	})
+
+	test("walks when a configured filter can't be turned off", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { ".gitignore": "ignored.md\n", "kept.md": "", "ignored.md": "" })
+		// `-c name=value` splits at the first `=`, so this filter can't be overridden.
+		git(root, "config", "filter.a=b.clean", "false")
+		expect(await listed(root)).toEqual(["ignored.md", "kept.md"])
 	})
 })

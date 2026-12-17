@@ -1,5 +1,5 @@
-import { delimiter, isAbsolute, relative, sep } from "node:path"
-import { realpath } from "node:fs/promises"
+import { devNull } from "node:os"
+import { delimiter, isAbsolute } from "node:path"
 
 /**
  * What git says about a listed path:
@@ -30,54 +30,62 @@ export interface GitListing {
 	readonly cancel: () => void
 }
 
-const inside = (root: string, path: string): boolean => {
-	const candidate = relative(root, path)
-	return (
-		candidate === "" ||
-		(!candidate.startsWith(`..${sep}`) && candidate !== ".." && !isAbsolute(candidate))
-	)
+/**
+ * Finds the user's git on `PATH` with `Bun.which`, from absolute `PATH` folders only. Any absolute
+ * folder counts, including one inside the opened folder, such as `~/.local/bin` for `house ~`.
+ * A relative entry (`.`, `bin`) names a folder relative to the working directory, which is often
+ * the opened folder, so a cloned folder could supply its own `git`: those entries are dropped, and
+ * so are empty ones, which a shell reads as `.`. `Bun.which` then sees only absolute folders: its
+ * `PATH` option replaces the environment's, and it joins each entry with `git` as given, using
+ * its `cwd` option only for names that contain `/` (Bun 1.3.14, `src/which/which.zig`).
+ */
+export const findGit = (): string | null => {
+	const PATH = (process.env.PATH ?? "").split(delimiter).filter(isAbsolute).join(delimiter)
+	return PATH === "" ? null : Bun.which("git", { PATH })
 }
 
 /**
- * Finds the user's git on `PATH`, never inside the opened folder, so a cloned folder can't supply
- * its own `git`. Relative `PATH` entries (`.`, an empty entry, `bin`) resolve against the working
- * directory, which is often the opened folder, so they are dropped, as are entries inside the
- * opened folder. A git that resolves, through symbolic links, into the opened folder is skipped
- * and the search goes on along `PATH`.
+ * How long one git command may run before house stops it. It bounds a git that hangs, for example
+ * on a stalled network file system; a listing that times out is treated like one that failed.
+ * Git lists a 100,000-file tree in about 0.1 s, so this leaves room for very large or cold trees.
  */
-export const findGit = async (opened: readonly string[]): Promise<string | null> => {
-	const within = (path: string): boolean => opened.some((root) => inside(root, path))
-	const entries = (process.env.PATH ?? "")
-		.split(delimiter)
-		.filter((entry) => isAbsolute(entry) && !within(entry))
-	for (const entry of entries) {
-		const found = Bun.which("git", { PATH: entry })
-		if (!found || within(found)) continue
-		try {
-			if (!within(await realpath(found))) return found
-		} catch {
-			// A dangling link: keep looking.
-		}
-	}
-	return null
-}
+export const GIT_TIMEOUT_MS = 30_000
 
 // Variables that point git at a specific repository. House lists the opened folder, so git must
 // find the repository from there, as it would in a shell started in that folder.
 const REPOSITORY_VARIABLES = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]
 
 const gitEnvironment = (): Record<string, string | undefined> => {
-	// `GIT_NO_LAZY_FETCH` stops a partial clone from fetching a missing object, which could run
-	// a program the repo's config names (`core.sshCommand`). Git before 2.44 ignores it; `ls-files`
-	// doesn't read file contents, so those versions are unlikely to fetch anyway.
+	// A cloned folder is untrusted and git reads its `.git/config`, so git must not reach the
+	// network or start a transport helper, either of which can run a program that config names
+	// (`core.sshCommand`, `remote.<name>.vcs`). `GIT_NO_LAZY_FETCH` stops a partial clone from
+	// fetching a missing object (git 2.44 and newer; `ls-files` doesn't read file contents, so
+	// older versions are unlikely to fetch anyway), and an empty `GIT_ALLOW_PROTOCOL` allows no
+	// transport at all. `LC_ALL=C` keeps git's warnings in English so house can parse them.
 	const env: Record<string, string | undefined> = {
 		...process.env,
 		LC_ALL: "C",
 		GIT_NO_LAZY_FETCH: "1",
+		GIT_ALLOW_PROTOCOL: "",
 	}
 	for (const name of REPOSITORY_VARIABLES) delete env[name]
 	return env
 }
+
+/**
+ * Options on every git call. A repo's own `.git/config` could otherwise make git run a program:
+ * `core.fsmonitor` names one git runs to learn what changed, and hooks run from
+ * `core.hooksPath`. `--no-optional-locks` stops git from rewriting the index while house only
+ * reads it, which would also wake the file watcher.
+ */
+const LOCKED_DOWN = [
+	"--no-pager",
+	"--no-optional-locks",
+	"-c",
+	"core.fsmonitor=false",
+	"-c",
+	`core.hooksPath=${devNull}`,
+]
 
 interface Run {
 	readonly done: Promise<{
@@ -89,18 +97,24 @@ interface Run {
 }
 
 const run = (git: string, directory: string, args: readonly string[]): Run => {
-	// `core.fsmonitor` names a program git runs to learn what changed. A repo's own `.git/config`
-	// can set it, so a cloned folder could make git run anything; `-c` overrides it on every call.
-	// `--no-optional-locks` stops git from rewriting the index while house only reads it.
-	const child = Bun.spawn(
-		[git, "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", ...args],
-		{ cwd: directory, env: gitEnvironment(), stdin: "ignore", stdout: "pipe", stderr: "pipe" },
-	)
+	const child = Bun.spawn([git, ...LOCKED_DOWN, ...args], {
+		cwd: directory,
+		env: gitEnvironment(),
+		stdin: "ignore",
+		stdout: "pipe",
+		stderr: "pipe",
+		timeout: GIT_TIMEOUT_MS,
+	})
 	const done = Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
 		child.exited,
-	]).then(([stdout, stderr, code]) => ({ code, stdout, stderr }))
+	]).then(([stdout, stderr, code]) =>
+		// Stopped by the timeout or by `kill`: never trust what it printed.
+		child.signalCode === null
+			? { code, stdout, stderr }
+			: { code: -1, stdout: "", stderr: `git was stopped (${child.signalCode})` },
+	)
 	const kill = (): void => {
 		if (child.exitCode === null && child.signalCode === null) child.kill()
 	}
@@ -111,6 +125,24 @@ const fields = (stdout: string): string[] => {
 	const values = stdout.split("\0")
 	if (values.at(-1) === "") values.pop()
 	return values
+}
+
+// Clean and smudge filters are programs that a repo's config names and its `.gitattributes`
+// applies to files. `ls-files` lists paths without reading file contents, so it runs neither;
+// overriding them anyway keeps that true if the listing ever compares contents. Git has no
+// option that turns off every filter, so house asks git which ones are configured.
+const FILTER_KEYS = "^filter\\..*\\.(clean|smudge|process|required)$"
+// A name holding `=` or a line break can't be overridden with `-c name=value`.
+const FILTER_NAME = /^filter\.[^=\r\n]*\.(clean|smudge|process|required)$/
+
+/** `-c` options that empty every configured filter, or `null` if that isn't possible. */
+const filterOverrides = (query: { code: number; stdout: string }): string[] | null => {
+	// `git config --get-regexp` exits 1 when nothing matches.
+	if (query.code === 1 && query.stdout === "") return []
+	if (query.code !== 0) return null
+	const names = fields(query.stdout)
+	if (!names.every((name) => FILTER_NAME.test(name))) return null
+	return names.flatMap((name) => ["-c", `${name}=${name.endsWith(".required") ? "false" : ""}`])
 }
 
 // `--stage` lines are `<mode> <object> <stage>\t<path>`. A file with a merge conflict has one line
@@ -142,49 +174,55 @@ const parseUntracked = (stdout: string): GitEntry[] =>
 const UNREADABLE = /^warning: could not open directory '(.*)': /gm
 
 /**
- * Starts listing `physicalDirectory` with git. `opened` holds the opened folder's lexical and
- * physical paths, where git must never be looked up. It runs
+ * Starts listing `physicalDirectory` with git. It runs
  * `ls-files --cached --stage` for tracked files and
  * `ls-files --others --exclude-standard` for untracked ones that no `.gitignore`, `.git/info/exclude`
  * or global ignore file excludes. Both run at once, so tracked files can be shown before git has
- * walked the folder for untracked ones.
+ * walked the folder for untracked ones. They start once git has said which filters to turn off.
  *
  * Resolves to `null`, and the caller walks the folder instead, when git is missing or can't be
  * started, the folder is not in a repo, git refuses the repo (for example its `safe.directory`
- * ownership check), or the folder sits below the repo's top and is itself ignored: inside an
- * ignored folder git lists only tracked files, so a folder ignored by a parent's `*` would look
- * empty. A repo's top folder is never ignored, even when a `*` rule matches `.` there.
+ * ownership check), a configured filter can't be turned off, a command times out, or the folder
+ * sits below the repo's top and is itself ignored: inside an ignored folder git lists only tracked
+ * files, so a folder ignored by a parent's `*` would look empty. A repo's top folder is never
+ * ignored, even when a `*` rule matches `.` there.
  */
-export const startGitListing = async (
-	physicalDirectory: string,
-	opened: readonly string[],
-): Promise<GitListing | null> => {
-	const git = await findGit(opened)
+export const startGitListing = async (physicalDirectory: string): Promise<GitListing | null> => {
+	const git = findGit()
 	if (!git) return null
 	const started: Run[] = []
 	const cancel = (): void => {
 		for (const child of started) child.kill()
 	}
-	let prefix: Run, ignored: Run, tracked: Run, untracked: Run
-	try {
-		const start = (args: readonly string[]): Run => {
+	const start = (args: readonly string[]): Run | null => {
+		try {
 			const child = run(git, physicalDirectory, args)
 			started.push(child)
 			return child
+		} catch {
+			// Git vanished after the lookup, or the folder can't be entered: walk instead.
+			cancel()
+			return null
 		}
-		prefix = start(["rev-parse", "--show-prefix"])
-		ignored = start(["check-ignore", "-q", "--", "."])
-		tracked = start(["ls-files", "-z", "--cached", "--stage"])
-		untracked = start(["ls-files", "-z", "--others", "--exclude-standard"])
-	} catch {
-		// Git vanished after the lookup, or the folder can't be entered: walk instead.
+	}
+	const prefix = start(["rev-parse", "--show-prefix"])
+	const ignored = prefix && start(["check-ignore", "-q", "--", "."])
+	const filters = ignored && start(["config", "--null", "--name-only", "--get-regexp", FILTER_KEYS])
+	if (!prefix || !ignored || !filters) return null
+	const overrides = filterOverrides(await filters.done)
+	const tracked = overrides && start([...overrides, "ls-files", "-z", "--cached", "--stage"])
+	const untracked =
+		tracked && start([...overrides, "ls-files", "-z", "--others", "--exclude-standard"])
+	if (!untracked) {
 		cancel()
 		return null
 	}
 	const [top, check, list] = await Promise.all([prefix.done, ignored.done, tracked.done])
-	// `check-ignore` exits 0 when the path is ignored, 1 when it is not, 128 on errors.
+	// `check-ignore` exits 0 when the path is ignored, 1 when it is not, 128 on errors; a stopped
+	// command reports -1.
+	const checked = check.code === 0 || check.code === 1
 	const ignoredBelowTop = check.code === 0 && top.stdout.trim() !== ""
-	if (top.code !== 0 || check.code > 1 || ignoredBelowTop || list.code !== 0) {
+	if (top.code !== 0 || !checked || ignoredBelowTop || list.code !== 0) {
 		cancel()
 		await untracked.done.catch(() => {})
 		return null

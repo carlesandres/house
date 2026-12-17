@@ -176,8 +176,10 @@ symlinks. Callers may provide a neutral policy with these independent concerns:
   matches git exactly. Outside a repo, when git is missing or refuses the repo, or when the opened
   folder is itself ignored, the folder is walked with no ignore rules; the walk asks git again for
   any folder holding `.git`. Untracked repos and submodules inside a repo are listed by git run
-  inside them. Git runs with `-c core.fsmonitor=false` and is found on `PATH`, never inside the
-  opened folder.
+  inside them. Git is found with `Bun.which` in absolute `PATH` folders only, and every call is
+  locked down as modem-dev/hunk does: `core.fsmonitor=false`, `core.hooksPath=/dev/null`, every
+  configured clean, smudge or process filter emptied, `GIT_ALLOW_PROTOCOL=""`,
+  `GIT_NO_LAZY_FETCH=1`, and a 30-second timeout. See `core/git.ts`.
 - `followSymlinks` explicitly opts into following symbolic links and defaults to `false`.
 
 When nested symlink following is enabled, targets may live outside the root's physical directory. The
