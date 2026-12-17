@@ -172,7 +172,9 @@ version PR's ("chore: version packages"); that subject check catches accidental 
 determined committer. Before tagging, it finds the merged version PR (GitHub's pull requests for the
 commit, or the `(#N)` in the squash subject), fetches its head and refuses unless the commit's git
 tree equals that head's tree, so it never releases a combination CI did not test. If another PR
-merged after the version PR's CI ran, the trees differ and the job fails with one line saying so. It fails if an existing tag for the version points anywhere but the `main`
+merged after the version PR's CI ran, the trees differ and the job fails with one line saying so.
+The check proves only that the trees match; that CI passed on that head comes from `main`'s
+required checks. It fails if an existing tag for the version points anywhere but the `main`
 commit that set the version. `publish.yml` refuses a run whose commit is not on `main`. No
 `release.yml` job has `id-token`, so none can publish to npm itself. Only the `version` job
 installs dependencies and runs the Changesets CLI, and its token has no `actions` permission, so
