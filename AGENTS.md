@@ -37,7 +37,7 @@ For deeper output validation (styled spans, async highlight pipelines, intermedi
 
 If `bun dev` and `bun run dev` seem to differ, check for stale watcher processes before changing renderer code. Both resolve to the `dev` script, but orphaned `bun --watch src/index.tsx ...` processes can keep showing old behavior. Use `ps ... | rg 'bun (run )?dev|bun --watch src/index.tsx|src/index.tsx'` and `lsof -a -p <pid> -d cwd` to verify.
 
-For fenced code blocks, rely on opentui's built-in `<markdown>` renderer and keep `apps/house/test/markdown-codeblock.test.tsx` covering tagged fences. Do not replace the markdown renderer or reintroduce a broad `renderNode` override unless DESIGN.md §12's custom-renderer trigger has fired. TUI boot must call `ensureMarkdownHighlighter()` before creating the renderer; do not start the reader if tree-sitter cannot initialize.
+For fenced code blocks, rely on opentui's built-in `<markdown>` renderer and keep `apps/house/test/markdown-codeblock.test.tsx` covering tagged fences. Do not replace the markdown renderer or reintroduce a broad `renderNode` override unless DESIGN.md §12's custom-renderer trigger has fired.
 
 Write tests as if the machine is slow. Don't assume a scan, a timer or a render finishes within a set time: wait for the result you're about to assert, with a polling wait such as `waitFor`, and let the wait's limit only decide when to give up. A fixed sleep is allowed only to show that something does *not* happen. `renderer.idle()` covers rendering only, not file-system scans. When reviewing tests, treat a sleep or `idle()` followed by an assertion on scanned or debounced results as a bug, even if the test passes.
 

@@ -646,12 +646,16 @@ export const Browser = ({
 		onNavigatorIdleRef.current?.()
 	}, [liveSnapshot.scanning])
 
+	// The update probe resolves whenever the network answers, so the nudge waits until no Notice is
+	// showing and never replaces feedback for a key the user just pressed; it also prints on quit.
+	const noticeShowing = notice !== null
 	useEffect(() => {
 		if (!updateNotice) return
 		if (updateNoticeSeenRef.current === updateNotice) return
+		if (noticeShowing) return
 		updateNoticeSeenRef.current = updateNotice
 		notify.info(updateNotice, { displayMs: updateNoticeDisplayMs })
-	}, [updateNotice, updateNoticeDisplayMs])
+	}, [noticeShowing, updateNotice, updateNoticeDisplayMs])
 
 	const rememberAppearance = (op: Promise<void>) => {
 		void op.catch((err) => {

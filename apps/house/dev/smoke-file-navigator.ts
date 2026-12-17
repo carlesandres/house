@@ -8,6 +8,7 @@ import { launchTerminal } from "tuistory"
 import pkg from "../package.json" with { type: "json" }
 import { resolveBinaryPath } from "../src/cli/npm-bin.js"
 import { hostReleaseTarget } from "./release-targets.ts"
+import { checkCodeHighlighting } from "./smoke-code-highlighting.ts"
 
 const mode = Bun.argv[2]
 if (mode !== "standalone" && mode !== "installed") {
@@ -112,10 +113,10 @@ try {
 		const noopBrowserLauncher = resolve(launcherDirectory, process.platform === "darwin" ? "open" : "xdg-open")
 		await writeFile(noopBrowserLauncher, "#!/bin/sh\nexit 0\n")
 		await chmod(noopBrowserLauncher, 0o755)
-		// The binary writes nothing to the PTY until it has loaded the TUI code, passed the
-		// markdown highlighter check and created the renderer (`runTui` in src/index.tsx). By default
-		// launchTerminal first waits for any output with its own 5 s limit, which a slow runner
-		// can miss, so skip that and wait only for the reader to draw the file name.
+		// The binary writes nothing to the PTY until it has loaded the TUI code and created the
+		// renderer (`runTui` in src/index.tsx). By default launchTerminal first waits for any
+		// output with its own 5 s limit, which a slow runner can miss, so skip that and wait only
+		// for the reader to draw the file name.
 		// waitForText returns early with the exit code if the process exits first.
 		const session = await launchTerminal({
 			command: binary,
@@ -167,6 +168,8 @@ try {
 	} finally {
 		await rm(startupDirectory, { recursive: true, force: true })
 	}
+
+	await checkCodeHighlighting(mode, binary, artifactEnv)
 
 	const smoke = Bun.spawnSync({
 		cmd: [binary],

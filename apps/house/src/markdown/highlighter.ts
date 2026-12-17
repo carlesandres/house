@@ -1,14 +1,12 @@
 /**
- * Fail-closed markdown highlighter gate.
- *
- * OpenTUI's `<markdown>` silently renders raw source when TreeSitterClient
- * cannot initialize (opentui#1201). House treats that as a broken install:
- * the TUI must not start unless the bundled markdown/typescript parsers
- * actually highlight, and package builds must not succeed unless the wasm
- * path OpenTUI imports also resolves.
+ * Build-time check of the Tree-sitter assets OpenTUI needs to colour fenced
+ * code blocks: package builds must not succeed unless the wasm path OpenTUI
+ * imports resolves. House runs no Tree-sitter check at runtime (HOU-300):
+ * since OpenTUI 0.9.0, `<markdown>` parses Markdown natively, and code blocks
+ * show plain when Tree-sitter fails. `dev/smoke-code-highlighting.ts` checks both
+ * cases on the built binary.
  */
 import { createRequire } from "node:module"
-import { getTreeSitterClient } from "@opentui/core"
 import housePkg from "../../package.json" with { type: "json" }
 
 /** Specifier OpenTUI imports from the tree-sitter worker. */
@@ -66,39 +64,5 @@ export const assertHighlighterAssets = (options: HighlighterAssetOptions = {}): 
 		throw highlighterUnavailable(
 			`web-tree-sitter ${houseWebTreeSitter} does not match @opentui/core peer ${opentuiPeerWebTreeSitter}`,
 		)
-	}
-}
-
-const SMOKE_HIGHLIGHTS = [
-	{ label: "markdown", content: "# Title\n", filetype: "markdown" },
-	{ label: "typescript", content: "const x = 1\n", filetype: "typescript" },
-] as const
-
-/**
- * Initialize OpenTUI's TreeSitterClient and prove bundled parsers work.
- * Call this before creating the CLI renderer so a broken highlighter cannot
- * take over the terminal and render raw markdown. It does not call
- * `assertHighlighterAssets`: a compiled binary embeds the wasm and has no
- * node_modules to resolve it from, so that check runs at build time only.
- */
-export const ensureMarkdownHighlighter = async (): Promise<void> => {
-	const client = getTreeSitterClient()
-	try {
-		await client.initialize()
-	} catch (error) {
-		const detail = error instanceof Error ? error.message : String(error)
-		throw highlighterUnavailable(`tree-sitter failed to initialize: ${detail}`)
-	}
-	if (!client.isInitialized()) {
-		throw highlighterUnavailable("tree-sitter initialized without becoming ready")
-	}
-	for (const sample of SMOKE_HIGHLIGHTS) {
-		const result = await client.highlightOnce(sample.content, sample.filetype)
-		if (result.error) {
-			throw highlighterUnavailable(`${sample.label} highlight failed: ${result.error}`)
-		}
-		if (result.highlights === undefined || result.highlights.length === 0) {
-			throw highlighterUnavailable(`${sample.label} highlight returned no tokens`)
-		}
 	}
 }

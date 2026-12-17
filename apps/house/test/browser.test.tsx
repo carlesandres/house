@@ -5279,6 +5279,58 @@ describe("Browser — updateNotice", () => {
 		expect(frame).not.toContain(TEXT)
 		expect(frame).toContain("q quit")
 	})
+	test("an update that arrives while another Notice shows waits until that Notice clears", async () => {
+		// The probe resolves whenever the network answers, which can be after the user pressed a key.
+		let deliverUpdate!: (text: string) => void
+		let releaseNotices!: () => void
+		const UpdateArrivesLater = () => {
+			const [updateNotice, setUpdateNotice] = React.useState<string | null>(null)
+			// Notices stay up until released, so a slow machine can't clear the theme Notice early.
+			const [holdNotices, setHoldNotices] = React.useState(true)
+			deliverUpdate = setUpdateNotice
+			releaseNotices = () => setHoldNotices(false)
+			return (
+				<Browser
+					root={makeFiles(["a.md"])}
+					readFile={makeReader({ "a.md": "x" })}
+					onQuit={() => {}}
+					watch={false}
+					order="tree"
+					renderedPathDebounceMs={0}
+					disableNoticeAutoClear={holdNotices}
+					updateNotice={updateNotice}
+				/>
+			)
+		}
+		await act(async () => {
+			setup = await renderBrowser(<UpdateArrivesLater />, VIEWPORT)
+		})
+		await act(async () => {
+			setup!.mockInput.pressKey("t")
+		})
+		expect(await waitForFrameContaining("theme:")).not.toContain(TEXT)
+
+		await act(async () => {
+			deliverUpdate(TEXT)
+		})
+		// A fixed wait only to show the update does not replace the theme Notice.
+		await settleBrowser()
+		const held = setup!.captureCharFrame()
+		expect(held).toContain("theme:")
+		expect(held).not.toContain(TEXT)
+
+		// Released, the theme Notice clears on its own timer and the update then shows.
+		await act(async () => {
+			releaseNotices()
+		})
+		let frame = held
+		for (let i = 0; i < 60 && !frame.includes(TEXT); i++) {
+			await settleBrowser()
+			frame = setup!.captureCharFrame()
+		}
+		expect(frame).toContain(TEXT)
+		expect(frame).not.toContain("theme:")
+	}, 15_000)
 })
 
 describe("Browser — discovery policy (DESIGN §6)", () => {
