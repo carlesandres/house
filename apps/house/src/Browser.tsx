@@ -669,16 +669,16 @@ export const Browser = ({
 		})
 	}, [])
 
-	// An error Notice (such as the highlighter's) holds the update nudge back until it clears, so
-	// the automatic nudge never hides why something failed; the nudge also prints on quit.
-	const errorNoticeShowing = notice?.kind === "error"
+	// The update nudge waits until no Notice is showing, so it never replaces one (such as the
+	// highlighter's error, or feedback for a key the user just pressed); it also prints on quit.
+	const noticeShowing = notice !== null
 	useEffect(() => {
 		if (!updateNotice) return
 		if (updateNoticeSeenRef.current === updateNotice) return
-		if (errorNoticeShowing) return
+		if (noticeShowing) return
 		updateNoticeSeenRef.current = updateNotice
 		notify.info(updateNotice, { displayMs: updateNoticeDisplayMs })
-	}, [errorNoticeShowing, updateNotice, updateNoticeDisplayMs])
+	}, [noticeShowing, updateNotice, updateNoticeDisplayMs])
 
 	const rememberAppearance = (op: Promise<void>) => {
 		void op.catch((err) => {
