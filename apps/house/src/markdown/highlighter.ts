@@ -105,6 +105,9 @@ export const checkMarkdownHighlighter = async (): Promise<void> => {
 	}
 }
 
-/** The error Notice for a failed `checkMarkdownHighlighter`. */
-export const markdownHighlighterNotice = (error: unknown): string =>
-	`code highlighting unavailable: ${error instanceof Error ? error.message : String(error)}`
+/** The one-line error Notice for a failed `checkMarkdownHighlighter`. OpenTUI's worker can report
+ *  a whole stack, so only its first line is kept. */
+export const markdownHighlighterNotice = (error: unknown): string => {
+	const detail = error instanceof Error ? error.message : String(error)
+	return `code highlighting unavailable: ${detail.split("\n", 1)[0]!.trim()}`
+}

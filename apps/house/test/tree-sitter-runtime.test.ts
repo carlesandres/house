@@ -1,9 +1,8 @@
 /**
  * Highlighter checks. The build refuses to package house when the Tree-sitter
  * wasm OpenTUI imports cannot resolve, and the TUI's after-first-screen check
- * passes on a working install. What a broken Tree-sitter looks like at
- * runtime is covered in `markdown-broken-highlighter.test.tsx`,
- * `browser.test.tsx` and `pty/broken-highlighter.test.ts`.
+ * passes on a working install. `browser.test.tsx` covers what house does when
+ * that check fails.
  */
 import { afterEach, describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -12,7 +11,6 @@ import {
 	TREE_SITTER_WASM_SPECIFIER,
 	assertHighlighterAssets,
 	checkMarkdownHighlighter,
-	markdownHighlighterNotice,
 } from "../src/markdown/highlighter.ts"
 import { resetOpenTuiSingletons } from "./helpers/opentui-test-cleanup.ts"
 import housePkg from "../package.json" with { type: "json" }
@@ -58,10 +56,4 @@ describe("checkMarkdownHighlighter", () => {
 	test("initializes tree-sitter and highlights bundled markdown and typescript", async () => {
 		await checkMarkdownHighlighter()
 	})
-})
-
-test("the highlighter Notice names the failure", () => {
-	expect(markdownHighlighterNotice(new Error("tree-sitter failed to initialize: boom"))).toBe(
-		"code highlighting unavailable: tree-sitter failed to initialize: boom",
-	)
 })

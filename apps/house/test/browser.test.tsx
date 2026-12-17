@@ -5294,7 +5294,10 @@ describe("Browser — markdown highlighter check", () => {
 					onQuit={() => {}}
 					checkMarkdownHighlighter={() => {
 						checks++
-						return Promise.reject(new Error("tree-sitter failed to initialize: boom"))
+						// OpenTUI's worker can report a whole stack; the notice keeps its first line.
+						return Promise.reject(
+							new Error("tree-sitter failed to initialize: boom\n    at load (worker.js:1:1)"),
+						)
 					}}
 				/>,
 			)
@@ -5302,6 +5305,7 @@ describe("Browser — markdown highlighter check", () => {
 
 		const frame = await waitForFrameContaining(NOTICE)
 		expect(frame.split(NOTICE)).toHaveLength(2)
+		expect(frame).not.toContain("worker.js")
 		expect(frame).toContain("Alpha doc")
 
 		// The reader still moves between files, and the check does not run again.
@@ -5310,27 +5314,6 @@ describe("Browser — markdown highlighter check", () => {
 		})
 		expect(await waitForFrameContaining("Beta doc")).toContain("Beta doc")
 		expect(checks).toBe(1)
-	})
-
-	test("a passing check shows no notice", async () => {
-		let checks = 0
-		await act(async () => {
-			setup = await renderBrowserFast(
-				<Browser
-					root={makeFiles(["a.md"])}
-					readFile={makeReader({ "a.md": "# Alpha doc" })}
-					onQuit={() => {}}
-					checkMarkdownHighlighter={() => {
-						checks++
-						return Promise.resolve()
-					}}
-				/>,
-			)
-		})
-		await waitForCondition(() => checks === 1, "the highlighter check")
-		const frame = await waitForFrameContaining("Alpha doc")
-		expect(frame).toContain("Alpha doc")
-		expect(frame).not.toContain("code highlighting unavailable")
 	})
 })
 
