@@ -654,7 +654,9 @@ describe("File Navigator scanner runs git safely", () => {
 	test("rejects as aborted when an abort stops git's untracked listing of the opened repo", async () => {
 		const root = await freshFolder()
 		git(root, "init", "-q")
-		await write(root, { "kept.md": "" })
+		await write(root, { "docs/a.md": "" })
+		git(root, "add", ".")
+		git(root, "commit", "-qm", "fixture")
 		const tools = await freshFolder()
 		const listing = join(tools, "listing")
 		const sleep = Bun.which("sleep")
@@ -662,18 +664,33 @@ describe("File Navigator scanner runs git safely", () => {
 			join(tools, "git"),
 			[
 				"#!/bin/sh",
-				`case "$*" in *--others*) : > '${listing}'; exec '${sleep}' 60 ;; esac`,
+				`case "$*" in *--others*) echo $$ > '${listing}'; exec '${sleep}' 60 ;; esac`,
 				`exec '${realGit}' "$@"`,
 				"",
 			].join("\n"),
 		)
 		await chmod(join(tools, "git"), 0o755)
+		// The file holds git's process id once it has been written in full.
+		const listingPid = async (): Promise<number> =>
+			existsSync(listing) ? Number.parseInt(await Bun.file(listing).text(), 10) || 0 : 0
 		const controller = new AbortController()
+		// The scanner asks about `docs` while it lists the tracked files, so the abort lands after it
+		// has taken over the listing and while git is still listing untracked files.
+		const policy: DiscoveryPolicy = {
+			...markdown,
+			includeDirectory: async (path) => {
+				if (!path.endsWith("/docs")) return true
+				while (!(await listingPid())) await Bun.sleep(10)
+				controller.abort()
+				return false
+			},
+		}
 		await withEnv({ PATH: tools }, async () => {
-			const scan = scanFiles(root, markdown, { signal: controller.signal })
-			while (!existsSync(listing)) await Bun.sleep(10)
-			controller.abort()
-			await expect(scan).rejects.toThrow("scan aborted")
+			await expect(scanFiles(root, policy, { signal: controller.signal })).rejects.toThrow(
+				"scan aborted",
+			)
 		})
+		const pid = await listingPid()
+		while (alive(pid)) await Bun.sleep(10)
 	})
 })
