@@ -103,17 +103,31 @@ export const scanFiles = async (
 		batches.push(next)
 		if (batches.length >= batchSize) return publish(false)
 	}
-	const eligible: { path: string; lexical: string }[] = []
+	// `verify`: the path came from git, whose index may be out of date (a tracked file replaced by
+	// a symbolic link or a folder), so check on disk that it is still a regular file.
+	const eligible: { path: string; lexical: string; verify: boolean }[] = []
 	const flushEligible = async (): Promise<void> => {
 		const pending = eligible.splice(0)
 		if (pending.length === 0) return
 		const records: (FileRecord | null)[] = Array.from({ length: pending.length }, () => null)
 		const pendingMetadata: Promise<void>[] = []
 		for (let index = 0; index < pending.length; index++) {
-			const { path, lexical } = pending[index]!
+			const { path, lexical, verify } = pending[index]!
 			const apply = (value: FileMetadata): void => {
 				const next = frozenRecord(lexical, root, value)
 				records[index] = inside(root, next.absolutePath) ? next : null
+			}
+			if (verify) {
+				pendingMetadata.push(
+					lstat(path)
+						.then(async (entry) => {
+							if (!entry.isFile()) return
+							const value = metadata(path)
+							apply(thenable(value) ? await value : value)
+						})
+						.catch(skipMissing),
+				)
+				continue
 			}
 			let value: FileMetadata | Promise<FileMetadata>
 			try {
@@ -132,10 +146,10 @@ export const scanFiles = async (
 		}
 	}
 	/** Queues a regular file if the policy includes it, publishing a batch when one is full. */
-	const offerFile = async (path: string, lexical: string): Promise<void> => {
+	const offerFile = async (path: string, lexical: string, verify = false): Promise<void> => {
 		try {
 			const allowed = policy.includeFile(lexical)
-			if (thenable(allowed) ? await allowed : allowed) eligible.push({ path, lexical })
+			if (thenable(allowed) ? await allowed : allowed) eligible.push({ path, lexical, verify })
 		} catch (error) {
 			await flushEligible()
 			throw error
@@ -201,6 +215,7 @@ export const scanFiles = async (
 		const cancel = (): void => listing.cancel()
 		options.signal?.addEventListener("abort", cancel)
 		try {
+			abort(options.signal)
 			register(physical, lexical)
 			// Relative folder path -> whether the policy includes it and every folder above it.
 			const folders = new Map<string, boolean | Promise<boolean>>([["", true]])
@@ -235,18 +250,15 @@ export const scanFiles = async (
 					if (!(await included(slashAt < 0 ? "" : entry.path.slice(0, slashAt)))) continue
 					const physicalPath = join(physical, entry.path)
 					const lexicalPath = join(lexical, entry.path)
-					if (entry.kind === "file") await offerFile(physicalPath, lexicalPath)
+					if (entry.kind === "file") await offerFile(physicalPath, lexicalPath, true)
 					else if (entry.kind === "symlink") await enter(physicalPath, lexicalPath, true, ancestry)
 					// A submodule or a repo inside this one: the walk finds its `.git` and asks git there.
 					else if (entry.kind === "repository")
 						await enter(physicalPath, lexicalPath, false, ancestry)
+					// Untracked: git doesn't say which paths are symbolic links. Unfollowed links are left
+					// out by the on-disk check; followed ones need it now, to route them.
+					else if (!policy.followSymlinks) await offerFile(physicalPath, lexicalPath, true)
 					else {
-						// Untracked: only a symbolic link needs different handling, and git doesn't say
-						// which paths are links, so look only when the answer can change the result.
-						if (!policy.followSymlinks) {
-							const allowed = policy.includeFile(lexicalPath)
-							if (!(thenable(allowed) ? await allowed : allowed)) continue
-						}
 						let isSymlink: boolean
 						try {
 							isSymlink = (await lstat(physicalPath)).isSymbolicLink()
@@ -266,6 +278,8 @@ export const scanFiles = async (
 				if (await included(folder)) skipped(join(lexical, folder))
 			return true
 		} finally {
+			// Stops git if the listing ended early: an abort, or a policy callback that threw.
+			cancel()
 			options.signal?.removeEventListener("abort", cancel)
 		}
 	}

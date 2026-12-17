@@ -42,25 +42,24 @@ const inside = (root: string, path: string): boolean => {
  * Finds the user's git on `PATH`, never inside the opened folder, so a cloned folder can't supply
  * its own `git`. Relative `PATH` entries (`.`, an empty entry, `bin`) resolve against the working
  * directory, which is often the opened folder, so they are dropped, as are entries inside the
- * opened folder. A git found elsewhere that resolves, through symbolic links, into the opened
- * folder is refused.
+ * opened folder. A git that resolves, through symbolic links, into the opened folder is skipped
+ * and the search goes on along `PATH`.
  */
 export const findGit = async (opened: readonly string[]): Promise<string | null> => {
 	const within = (path: string): boolean => opened.some((root) => inside(root, path))
-	const PATH = (process.env.PATH ?? "")
+	const entries = (process.env.PATH ?? "")
 		.split(delimiter)
 		.filter((entry) => isAbsolute(entry) && !within(entry))
-		.join(delimiter)
-	if (!PATH) return null
-	const found = Bun.which("git", { PATH })
-	if (!found) return null
-	let resolved: string
-	try {
-		resolved = await realpath(found)
-	} catch {
-		return null
+	for (const entry of entries) {
+		const found = Bun.which("git", { PATH: entry })
+		if (!found || within(found)) continue
+		try {
+			if (!within(await realpath(found))) return found
+		} catch {
+			// A dangling link: keep looking.
+		}
 	}
-	return within(found) || within(resolved) ? null : found
+	return null
 }
 
 // Variables that point git at a specific repository. House lists the opened folder, so git must
@@ -68,7 +67,13 @@ export const findGit = async (opened: readonly string[]): Promise<string | null>
 const REPOSITORY_VARIABLES = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]
 
 const gitEnvironment = (): Record<string, string | undefined> => {
-	const env: Record<string, string | undefined> = { ...process.env, LC_ALL: "C" }
+	// `GIT_NO_LAZY_FETCH` stops a partial clone from fetching a missing object, which could run
+	// a program the repo's config names (`core.sshCommand`).
+	const env: Record<string, string | undefined> = {
+		...process.env,
+		LC_ALL: "C",
+		GIT_NO_LAZY_FETCH: "1",
+	}
 	for (const name of REPOSITORY_VARIABLES) delete env[name]
 	return env
 }
@@ -95,7 +100,10 @@ const run = (git: string, directory: string, args: readonly string[]): Run => {
 		new Response(child.stderr).text(),
 		child.exited,
 	]).then(([stdout, stderr, code]) => ({ code, stdout, stderr }))
-	return { done, kill: () => child.kill() }
+	const kill = (): void => {
+		if (child.exitCode === null && child.signalCode === null) child.kill()
+	}
+	return { done, kill }
 }
 
 const fields = (stdout: string): string[] => {
@@ -134,15 +142,17 @@ const UNREADABLE = /^warning: could not open directory '(.*)': /gm
 
 /**
  * Starts listing `physicalDirectory` with git. `opened` holds the opened folder's lexical and
- * physical paths, where git must never be looked up. It runs `ls-files --cached --stage` for tracked files and
+ * physical paths, where git must never be looked up. It runs
+ * `ls-files --cached --stage` for tracked files and
  * `ls-files --others --exclude-standard` for untracked ones that no `.gitignore`, `.git/info/exclude`
  * or global ignore file excludes. Both run at once, so tracked files can be shown before git has
  * walked the folder for untracked ones.
  *
- * Resolves to `null`, and the caller walks the folder instead, when git is missing, the folder is
- * not in a repo, git refuses the repo (for example its `safe.directory` ownership check), or the
- * folder itself is ignored: inside an ignored folder git lists only tracked files, so a folder
- * ignored by a parent's `*` would look empty.
+ * Resolves to `null`, and the caller walks the folder instead, when git is missing or can't be
+ * started, the folder is not in a repo, git refuses the repo (for example its `safe.directory`
+ * ownership check), or the folder sits below the repo's top and is itself ignored: inside an
+ * ignored folder git lists only tracked files, so a folder ignored by a parent's `*` would look
+ * empty. A repo's top folder is never ignored, even when a `*` rule matches `.` there.
  */
 export const startGitListing = async (
 	physicalDirectory: string,
@@ -150,22 +160,30 @@ export const startGitListing = async (
 ): Promise<GitListing | null> => {
 	const git = await findGit(opened)
 	if (!git) return null
-	const ignored = run(git, physicalDirectory, ["check-ignore", "-q", "--", "."])
-	const tracked = run(git, physicalDirectory, ["ls-files", "-z", "--cached", "--stage"])
-	const untracked = run(git, physicalDirectory, [
-		"ls-files",
-		"-z",
-		"--others",
-		"--exclude-standard",
-	])
+	const started: Run[] = []
 	const cancel = (): void => {
-		ignored.kill()
-		tracked.kill()
-		untracked.kill()
+		for (const child of started) child.kill()
 	}
-	const [check, list] = await Promise.all([ignored.done, tracked.done])
+	let prefix: Run, ignored: Run, tracked: Run, untracked: Run
+	try {
+		const start = (args: readonly string[]): Run => {
+			const child = run(git, physicalDirectory, args)
+			started.push(child)
+			return child
+		}
+		prefix = start(["rev-parse", "--show-prefix"])
+		ignored = start(["check-ignore", "-q", "--", "."])
+		tracked = start(["ls-files", "-z", "--cached", "--stage"])
+		untracked = start(["ls-files", "-z", "--others", "--exclude-standard"])
+	} catch {
+		// Git vanished after the lookup, or the folder can't be entered: walk instead.
+		cancel()
+		return null
+	}
+	const [top, check, list] = await Promise.all([prefix.done, ignored.done, tracked.done])
 	// `check-ignore` exits 0 when the path is ignored, 1 when it is not, 128 on errors.
-	if (check.code !== 1 || list.code !== 0) {
+	const ignoredBelowTop = check.code === 0 && top.stdout.trim() !== ""
+	if (top.code !== 0 || check.code > 1 || ignoredBelowTop || list.code !== 0) {
 		cancel()
 		await untracked.done.catch(() => {})
 		return null

@@ -127,7 +127,8 @@ const makeRepo = async (): Promise<string> => {
 	})
 	await writeFile(join(root, ".git", "info", "exclude"), "excluded.md\n")
 	git(join(root, "inner"), "init", "-q")
-	git(root, "add", ".gitignore", "readme.md", "deleted.md", "sub", "docs")
+	// `sub/` stays untracked, so only its `!` rules can bring its files back.
+	git(root, "add", ".gitignore", "readme.md", "deleted.md", "docs")
 	git(root, "add", "-f", "tracked-ignored.md")
 	git(root, "commit", "-qm", "fixture")
 	await rm(join(root, "deleted.md"))
@@ -191,6 +192,37 @@ describe("File Navigator scanner inside git", () => {
 		await write(repo, { ".gitignore": "*.draft.md\n", "a.md": "", "b.draft.md": "" })
 		// Outside a repo git applies no ignore rules, so neither does the walk.
 		expect(await listed(container)).toEqual(["loose.draft.md", "loose.md", "project/a.md"])
+	})
+
+	test("honors an allow-list .gitignore at the repo's top folder", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, {
+			".gitignore": "*\n!*/\n!*.md\nskip.md\n",
+			"top.md": "",
+			"skip.md": "",
+			"other.txt": "",
+			"sub/a.md": "",
+		})
+		// `*` matches `.` itself at the top, but a repo's top folder is never ignored.
+		expect(await listed(root)).toEqual(["sub/a.md", "top.md"])
+		expect(await listed(root)).toEqual(gitListed(root))
+	})
+
+	test("checks on disk that a tracked file is still a regular file", async () => {
+		const root = await freshFolder()
+		const outside = await freshFolder()
+		await write(outside, { "secret.md": "" })
+		git(root, "init", "-q")
+		await write(root, { "note.md": "", "kept.md": "", "folder.md": "" })
+		git(root, "add", ".")
+		git(root, "commit", "-qm", "files")
+		// The index still says these are files: one is now a link out of the folder, one a folder.
+		await rm(join(root, "note.md"))
+		await symlink(join(outside, "secret.md"), join(root, "note.md"))
+		await rm(join(root, "folder.md"))
+		await mkdir(join(root, "folder.md"))
+		expect(await listed(root)).toEqual(["kept.md"])
 	})
 
 	test("walks a folder that its repo ignores, instead of showing it empty", async () => {
