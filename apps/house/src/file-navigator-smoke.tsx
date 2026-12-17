@@ -53,6 +53,9 @@ export const runFileNavigatorSmoke = async (): Promise<void> => {
 		await writeFile(join(root, "initial.md"), "initial")
 		await writeFile(join(root, "nested", "deep.md"), "deep")
 		await writeFile(join(root, ".gitignore"), "ignored.md\n")
+		// House asks git which files `.gitignore` leaves out, so the smoke folder must be a repo.
+		const init = Bun.spawnSync(["git", "init", "-q"], { cwd: root, stderr: "pipe" })
+		if (init.exitCode !== 0) throw new Error(`git init failed: ${init.stderr.toString()}`)
 
 		await act(async () => {
 			setup = await testRender(
@@ -61,7 +64,7 @@ export const runFileNavigatorSmoke = async (): Promise<void> => {
 					root={root}
 					query=""
 					watch
-					policy={{ revision: 1, ignoreFiles: [".gitignore"] }}
+					policy={{ revision: 1, respectGitignore: true }}
 					consistencyIntervalMs={25}
 					width={40}
 					height={10}
@@ -78,7 +81,8 @@ export const runFileNavigatorSmoke = async (): Promise<void> => {
 		await waitFor(
 			setup,
 			navigator,
-			(snapshot) => !snapshot.scanning && names(snapshot).join("|") === "initial.md|nested/deep.md",
+			(snapshot) =>
+				!snapshot.scanning && names(snapshot).join("|") === ".gitignore|initial.md|nested/deep.md",
 			"initial scan",
 		)
 
@@ -191,6 +195,7 @@ export const runFileNavigatorSmoke = async (): Promise<void> => {
 			"removed file",
 		)
 		expectFiles(removed, [
+			".gitignore",
 			"atomic.md",
 			"equal.md",
 			"initial.md",

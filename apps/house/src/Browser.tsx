@@ -179,7 +179,7 @@ const defaultLoadPreviewServer = async () => (await import("./serve/server.ts"))
 
 const defaultDiscoveryPolicy: DiscoveryPolicy = {
 	revision: "house-markdown",
-	ignoreFiles: [".gitignore"],
+	respectGitignore: true,
 	includeFile: (path) => /\.(md|markdown)$/i.test(path),
 }
 

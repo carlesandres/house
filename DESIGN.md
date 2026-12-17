@@ -48,7 +48,7 @@ v1 began as a personal-use MVP to prove the architecture and UX. The current sup
 v1 ships when (the original v1 checklist; items marked _historical_ describe what v1 shipped, not the current app):
 
 1. `house` opens a TUI with a sidebar of `.md` / `.markdown` files discovered recursively from the configured discovery root (default cwd), plus any extra extensions configured by the user. `house --filter <text>` seeds the initial sidebar filter query; all non-serve launches use the Browser model from §7.4.
-2. Discovery respects `.gitignore`, skips `node_modules` / `.git` / `.venv` unconditionally, and does not follow symlinks.
+2. Discovery leaves out what git ignores (§6), skips `node_modules` / `.git` / `.venv` unconditionally, and does not follow symlinks.
 3. Selecting a file renders it in the reader pane with support for: headings, paragraphs, lists (ordered, unordered, nested), blockquotes, GFM tables, inline emphasis (bold, italic, and strike — strike rendered as dim/muted because opentui's syntax-style API has no strikethrough attribute), inline code, links (rendered, not followed), images-as-alt-text, horizontal rules, fenced code blocks, including language-tagged fences.
 4. The keymap in §7.2 works end-to-end, including the help overlay. _(Historical: the command palette, `ctrl+p` / `?`, has since replaced the help overlay.)_
 5. Dark and light themes ship; `--theme dark|light` selects (default `dark`). Terminal-background auto-detect is deferred to beta (§12). _(Historical: 33 bundled themes now ship; `--theme <name>` defaults to `opencode` and `--tone dark|light` sets the tone, default `dark`.)_
@@ -86,7 +86,7 @@ Everything else in the backlog is an idea with no commitment to ship. Issues are
 | Root         | `--root <dir>` if given, else `defaultRoot` config/env (`cwd` or `git`), else `cwd`. `--filter` does not set the discovery root. |
 | Recursion    | Unbounded depth from root.                                                                                                                |
 | Extensions   | `.md`, `.markdown`, plus user-configured extras. Extra extensions are opt-in via `--ext`, `extensions = []`, or `HOUSE_EXTENSIONS`.       |
-| Ignore files | `.gitignore` honored. Nested `.gitignore` files honored.                                                                                  |
+| Ignore files | Inside a git repo, house lists what `git ls-files --cached --others --exclude-standard` lists, so every ignore source git reads applies and tracked files show even when a rule matches them. Outside a repo, or when git is missing or refuses the repo, the folder is walked with no ignore rules, and any repo the walk finds is listed by git. A folder its own repo ignores is walked. `--show gitignored` walks everything. |
 | Hard skips   | `node_modules`, `.git`, `.venv` (always, even with `--show`).                                                                             |
 | Hidden files | Skipped by default; `--show hidden` to include.                                                                                           |
 | Symlinks     | Not followed (loop hazard).                                                                                                               |
@@ -428,7 +428,7 @@ A benchmark script checks these against a fixture corpus checked into `apps/hous
 
 - The theme's tree-sitter scope map (`buildSyntaxMap` in `apps/house/src/theme/colors.ts`) has an entry for every markdown node type §5.1.3 promises. This is the integration surface we own; opentui's own test suite covers the renderer end. Regression-style tests for _our_ uses of `<markdown>` (e.g. the code-block invisibility bug in `apps/house/test/markdown-codeblock.test.tsx`) are kept as targeted coverage, not blanket per-node snapshots.
 - Every keymap binding has at least one integration test (boot TUI, send keys, assert state).
-- Discovery edge cases covered: `.gitignore`, nested `.gitignore`, hidden files, symlinks not followed, missing dir, empty dir.
+- Discovery edge cases covered: the file list matches real git (nested `.gitignore`, ignore files above the opened folder, `.git/info/exclude`, the global ignore file, `core.ignorecase`), hidden files, symlinks not followed, missing dir, empty dir.
 - Smoke test on the built standalone binary in CI.
 - No coverage % gate. Coverage rewards the wrong thing.
 
@@ -504,6 +504,11 @@ Inline `// TODO(revisit: <topic>)` markers in the code point here from the relev
 - **Custom remark/mdast renderer (replacing opentui's `<markdown>`)**
   - What it is: parse with `remark` + `remark-gfm`, walk the mdast, emit opentui boxes/text directly. Already noted in §3 non-goals as a reserved-right swap.
   - Trigger: a concrete need we can't solve inside `<markdown>` — cross-file link following, in-document search highlighting, theming tokens that `SyntaxStyle` doesn't expose.
+
+- **Listing files without the git program (gitoxide)**
+  - What it is: build the file list with gitoxide (`gix`, a git implementation in Rust) through a native add-on, instead of running `git ls-files` (§6).
+  - Why deferred: running the user's git matches git by definition and needs no native add-on. In the December 2026 research (HOU-324) gitoxide matched git in every test; JavaScript reimplementations and libgit2 bindings did not, or had security problems.
+  - Trigger: people without git installed report that house shows files their `.gitignore` excludes.
 
 ## 13. References
 

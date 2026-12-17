@@ -121,7 +121,7 @@ const buildDiscoveryPolicy = (
 		revision: `${show.join(",")}|${[...allowed].sort().join(",")}`,
 		recursive: true,
 		followSymlinks: false,
-		ignoreFiles: show.includes("gitignored") ? [] : [".gitignore"],
+		respectGitignore: !show.includes("gitignored"),
 		includeFile: (path) => {
 			const name = basename(path)
 			return (

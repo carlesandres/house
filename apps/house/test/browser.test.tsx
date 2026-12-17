@@ -119,6 +119,13 @@ const makeFiles = (relativePaths: readonly string[], shared = false): string => 
 	return root
 }
 
+// House asks git which files a `.gitignore` leaves out, so a fixture that relies on one must be
+// a git repo. Outside a repo, git applies no ignore rules and neither does house.
+const initRepo = (root: string): void => {
+	const result = Bun.spawnSync(["git", "init", "-q"], { cwd: root, stderr: "pipe" })
+	if (result.exitCode !== 0) throw new Error(`git init failed: ${result.stderr.toString()}`)
+}
+
 const makeReader =
 	(contents: Record<string, string>) =>
 	(path: string): Promise<string> => {
@@ -5365,6 +5372,7 @@ describe("Browser — discovery policy (DESIGN §6)", () => {
 		])
 		writeFileSync(join(root, ".gitignore"), "gitignored.md\n")
 		writeFileSync(join(root, "sub", ".gitignore"), "dropped.md\n")
+		initRepo(root)
 		symlinkSync(outside, join(root, "linked"), "dir")
 		symlinkSync(join(outside, "outside.md"), join(root, "alias.md"))
 		return root
@@ -6073,6 +6081,7 @@ describe("Browser — new file prompt", () => {
 		await withEditor(async () => {
 			const root = makeFiles(["a.md"])
 			writeFileSync(join(root, ".gitignore"), "ghost.md\n")
+			initRepo(root)
 			const launched: string[] = []
 			await act(async () => {
 				setup = await renderBrowser(
@@ -6244,6 +6253,7 @@ describe("Browser — new file prompt", () => {
 		await withEditor(async () => {
 			const root = makeFiles(["a.md", "b.md"])
 			writeFileSync(join(root, ".gitignore"), "ghost.md\n")
+			initRepo(root)
 			const launched: string[] = []
 			await act(async () => {
 				setup = await renderBrowser(
@@ -6538,6 +6548,7 @@ describe("Browser — rename prompt", () => {
 	test("membership timeout keeps the rename and reports an Error Notice", async () => {
 		const root = makeFiles(["visible.md"])
 		writeFileSync(join(root, ".gitignore"), "ghost.md\n")
+		initRepo(root)
 		writeFileSync(join(root, "visible.md"), "x")
 		await act(async () => {
 			setup = await renderBrowser(
