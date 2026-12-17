@@ -205,6 +205,145 @@ const runPublishStep = (
 const visibleFrom = (state: string, pkg: string, call: number) =>
 	writeFileSync(join(state, `${npmKey(pkg)}.visible-from`), String(call))
 
+// A stand-in for gh: `gh api <path> --jq <filter>` runs jq on $FAKE_GH/<path with / as _>.json
+// (absent: an HTTP error), and every other call is logged to $FAKE_GH/calls.
+const fakeGh = `#!/bin/sh
+if [ "$1" = api ]; then
+  file="$FAKE_GH/$(printf '%s' "$2" | tr / _).json"
+  [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+  exec jq -r "$4" "$file"
+fi
+echo "$*" >> "$FAKE_GH/calls"
+`
+
+type VersionPull = { number: number; merged: boolean; mergeSha: string; headSha: string; fork?: boolean }
+
+// Runs release.yml's release step in a repo whose origin serves the version PR's head as
+// refs/pull/7/head. `racedPr` merges another change into main before the version PR's squash.
+const runReleaseStep = ({
+	racedPr = false,
+	listsPull = true,
+	squashSubject = "chore: version packages (#7)",
+	pull = (it: VersionPull) => it,
+}: {
+	racedPr?: boolean
+	listsPull?: boolean
+	squashSubject?: string
+	pull?: (pull: VersionPull) => VersionPull
+}) => {
+	const { jobs } = Bun.YAML.parse(repoFile(".github/workflows/release.yml")) as {
+		jobs: Record<string, WorkflowJob>
+	}
+	const run = stepNamed(jobs.release!, "Release a new package version").run!
+	const dir = mkdtempSync(join(tmpdir(), "house-release-tag-"))
+	try {
+		const repo = join(dir, "repo")
+		const origin = join(dir, "origin.git")
+		const state = join(dir, "gh")
+		const bin = join(dir, "bin")
+		for (const path of [repo, state, bin]) mkdirSync(path)
+		writeFileSync(join(bin, "gh"), fakeGh)
+		chmodSync(join(bin, "gh"), 0o755)
+		const git = (...args: string[]) => {
+			const result = Bun.spawnSync(["git", ...args], {
+				cwd: repo,
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "t",
+					GIT_AUTHOR_EMAIL: "t@example.com",
+					GIT_COMMITTER_NAME: "t",
+					GIT_COMMITTER_EMAIL: "t@example.com",
+				},
+			})
+			if (result.exitCode !== 0) throw new Error(result.stderr.toString())
+			return result.stdout.toString().trim()
+		}
+		const write = (path: string, content: string) => {
+			mkdirSync(join(repo, path, ".."), { recursive: true })
+			writeFileSync(join(repo, path), content)
+		}
+		const setVersion = (version: string, notes: string) => {
+			write("apps/house/package.json", `{\n\t"name": "@carlesandres/house",\n\t"version": "${version}"\n}\n`)
+			write("apps/house/CHANGELOG.md", notes)
+		}
+		const commitAll = (message: string) => {
+			git("add", "-A")
+			git("commit", "-q", "--no-verify", "-m", message)
+			return git("rev-parse", "HEAD")
+		}
+		const released = "# @carlesandres/house\n\n## 1.2.2\n\n- Old.\n"
+		const releasing = "# @carlesandres/house\n\n## 1.2.3\n\n- New.\n\n## 1.2.2\n\n- Old.\n"
+		git("init", "-q", "-b", "main")
+		git("init", "-q", "--bare", origin)
+		git("remote", "add", "origin", origin)
+		setVersion("1.2.2", released)
+		commitAll("chore: version packages (#5)")
+		git("tag", "v1.2.2")
+		// The version PR, as CI tested it.
+		git("checkout", "-q", "-b", "changeset-release/main")
+		setVersion("1.2.3", releasing)
+		const headSha = commitAll("chore: version packages")
+		git("push", "-q", "origin", "HEAD:refs/pull/7/head")
+		git("checkout", "-q", "main")
+		git("branch", "-q", "-D", "changeset-release/main")
+		if (racedPr) {
+			write("apps/house/src/raced.ts", "export const raced = true\n")
+			commitAll("fix: merged after the version PR's CI ran (#8)")
+		}
+		setVersion("1.2.3", releasing)
+		const mergeSha = commitAll(squashSubject)
+		// Like a fresh checkout, the repo has the version PR's head only once it fetches it.
+		git("reflog", "expire", "--expire=now", "--all")
+		git("gc", "-q", "--prune=now")
+
+		const { number, merged, mergeSha: merge, headSha: head, fork } = pull({
+			number: 7,
+			merged: true,
+			mergeSha,
+			headSha,
+		})
+		const response = {
+			number,
+			merged_at: merged ? "2026-12-17T17:18:26Z" : null,
+			merge_commit_sha: merge,
+			head: {
+				ref: "changeset-release/main",
+				sha: head,
+				repo: { full_name: fork ? "someone/house" : "carlesandres/house" },
+			},
+		}
+		const api = (path: string, body: unknown) =>
+			writeFileSync(join(state, `${path.replaceAll("/", "_")}.json`), JSON.stringify(body))
+		api(`repos/carlesandres/house/commits/${mergeSha}/pulls`, listsPull ? [response] : [])
+		api(`repos/carlesandres/house/pulls/${number}`, response)
+
+		const result = Bun.spawnSync(["bash", "-c", run], {
+			cwd: repo,
+			env: {
+				...process.env,
+				PATH: `${bin}:${process.env.PATH}`,
+				FAKE_GH: state,
+				GITHUB_REPOSITORY: "carlesandres/house",
+				GITHUB_RUN_ATTEMPT: "1",
+				GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
+				RUNNER_TEMP: dir,
+			},
+		})
+		const calls = join(state, "calls")
+		return {
+			exitCode: result.exitCode,
+			stdout: result.stdout.toString(),
+			stderr: result.stderr.toString(),
+			calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
+			mergeSha,
+			headSha,
+			notes: join(dir, "release-notes.md"),
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
 type ChangelogFunctions = {
 	getReleaseLine: (changeset: { summary: string }) => Promise<string>
 	getDependencyReleaseLine: () => Promise<string>
@@ -442,6 +581,74 @@ describe("release", () => {
 		expect(publish.indexOf("Verify the ref is on main")).toBeLessThan(
 			publish.indexOf("build-binary:"),
 		)
+	})
+
+	test("tags a version only when the merged commit has the tree CI tested on the version PR", () => {
+		const tested = runReleaseStep({})
+		expect(tested.stderr).toBe("")
+		expect(tested.exitCode).toBe(0)
+		expect(tested.stdout).toContain(
+			`${tested.mergeSha} has the same tree as ${tested.headSha}, the head CI tested on #7.`,
+		)
+		expect(tested.calls).toEqual([
+			`release create v1.2.3 --target ${tested.mergeSha} --title v1.2.3 --notes-file ${tested.notes}`,
+			"workflow run publish.yml --ref v1.2.3",
+		])
+
+		// Another PR merged after the version PR's CI ran, so the squash commit was never tested.
+		const raced = runReleaseStep({ racedPr: true })
+		expect(raced.exitCode).toBe(1)
+		expect(raced.calls).toEqual([])
+		expect(raced.stderr.trim()).toBe(
+			`::error title=Release refused::Not releasing v1.2.3: ${raced.mergeSha} differs from ${raced.headSha}, the head CI tested on #7, because main changed after CI ran; merge the next version pull request once its CI passes.`,
+		)
+
+		// The commit's pull requests are not listed yet: the squash subject's (#7) finds it.
+		const unlisted = runReleaseStep({ listsPull: false })
+		expect(unlisted.exitCode).toBe(0)
+		expect(unlisted.calls).toHaveLength(2)
+	})
+
+	test("refuses to tag when it cannot find the version PR or the head CI tested", () => {
+		const cases: Record<string, { pull: (pull: VersionPull) => VersionPull; error: string }> = {
+			"unknown PR": {
+				pull: (pull) => pull,
+				error: "no merged version pull request found for",
+			},
+			"unmerged PR": {
+				pull: (pull) => ({ ...pull, merged: false }),
+				error: "#7 is not the version pull request merged as",
+			},
+			"other merge commit": {
+				pull: (pull) => ({ ...pull, mergeSha: pull.headSha }),
+				error: "#7 is not the version pull request merged as",
+			},
+			"fork branch": {
+				pull: (pull) => ({ ...pull, fork: true }),
+				error: "#7 is not the version pull request merged as",
+			},
+			"missing head": {
+				pull: (pull) => ({ ...pull, headSha: "0".repeat(40) }),
+				error: `cannot fetch ${"0".repeat(40)}, the head CI tested on #7.`,
+			},
+		}
+		for (const [name, { pull, error }] of Object.entries(cases)) {
+			// Without a listed PR or a (#N) in the squash subject, there is no PR to check.
+			const result = runReleaseStep(
+				name === "unknown PR"
+					? { listsPull: false, squashSubject: "chore: version packages" }
+					: { pull },
+			)
+			expect({ name, exitCode: result.exitCode, calls: result.calls }).toEqual({
+				name,
+				exitCode: 1,
+				calls: [],
+			})
+			expect({ name, stderr: result.stderr }).toEqual({
+				name,
+				stderr: expect.stringContaining(`Not releasing v1.2.3: ${error}`),
+			})
+		}
 	})
 
 	test("limits the version pull request to release files", () => {

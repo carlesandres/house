@@ -169,7 +169,10 @@ Review the version and changelog in the version PR, wait for CI, then merge it. 
 `apps/house/CHANGELOG.md`, creates the GitHub Release at the commit that set the version, and
 dispatches `publish.yml` at the new tag. It refuses a version set by any commit other than the
 version PR's ("chore: version packages"); that subject check catches accidental bumps, not a
-determined committer. It fails if an existing tag for the version points anywhere but the `main`
+determined committer. Before tagging, it finds the merged version PR (GitHub's pull requests for the
+commit, or the `(#N)` in the squash subject), fetches its head and refuses unless the commit's git
+tree equals that head's tree, so it never releases a combination CI did not test. If another PR
+merged after the version PR's CI ran, the trees differ and the job fails with one line saying so. It fails if an existing tag for the version points anywhere but the `main`
 commit that set the version. `publish.yml` refuses a run whose commit is not on `main`. No
 `release.yml` job has `id-token`, so none can publish to npm itself. Only the `version` job
 installs dependencies and runs the Changesets CLI, and its token has no `actions` permission, so
@@ -302,6 +305,11 @@ A `main` dispatch remains available for npm-only recovery after confirming that
 release archives. Tagged asset uploads use `--clobber`.
 
 A tagged publish that fails because of a bug in `publish.yml` itself can't be fixed by a rerun, which reuses the tag's workflow: fix it on `main`, confirm no shipped file changed since the tag, dispatch from `main` to publish npm, and after `verify-published` passes, dispatch from the tag to attach the archives.
+
+If the release job refuses because the merged commit's tree differs from the version PR's
+tested head, rerunning it refuses again. Nothing was tagged or published. Merge the next version
+PR, which `release.yml` rebuilds on the new `main`, once its CI passes. It is rebuilt only while
+changeset files are pending; if none are, add one in a PR to get a new version PR.
 
 If the version PR is missing although changeset files are pending, rerun the latest
 `release.yml` run on `main`.

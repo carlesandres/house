@@ -64,6 +64,10 @@ Merge only when the user asks. On that push to `main`, `release.yml` should:
 2. Create the GitHub Release `vX.Y.Z` with that version's changelog section.
 3. Dispatch `publish.yml` from the new tag.
 
+It refuses to tag when the merged commit's tree differs from the version PR head CI tested
+(another PR merged after CI ran). Then nothing was released: merge the next version PR once its
+CI passes (see "Recovery and retry rules" in `AGENTS.md`).
+
 ### 4. Watch publish and verify
 
 ```bash

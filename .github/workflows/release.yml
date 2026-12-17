@@ -18,6 +18,7 @@ jobs:
     permissions:
       actions: write
       contents: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +80,30 @@ jobs:
             echo "Version ${version} was set by \"${subject}\", not the version pull request" >&2
             exit 1
           fi
+          # CI tested the version PR's head, not the squash commit. Tag only if their trees match.
+          refuse() {
+            echo "::error title=Release refused::Not releasing ${tag}: $1" >&2
+            exit 1
+          }
+          pr="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${target}/pulls" --jq \
+            ".[] | select(.merge_commit_sha == \"${target}\" and .head.ref == \"changeset-release/main\") | .number" |
+            head -n 1)" || pr=""
+          if [ -z "${pr}" ] && [[ "$(git log -1 --format=%s "${target}")" =~ \(#([0-9]+)\)$ ]]; then
+            pr="${BASH_REMATCH[1]}"
+          fi
+          [[ "${pr}" =~ ^[0-9]+$ ]] || refuse "no merged version pull request found for ${target}."
+          head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq "select(.merged_at != null and
+            .merge_commit_sha == \"${target}\" and .head.repo.full_name == \"${GITHUB_REPOSITORY}\" and
+            .head.ref == \"changeset-release/main\") | .head.sha")" || head_sha=""
+          [[ "${head_sha}" =~ ^[0-9a-f]{40}$ ]] ||
+            refuse "#${pr} is not the version pull request merged as ${target}."
+          git fetch --no-tags --quiet origin "refs/pull/${pr}/head" || true
+          tested="$(git rev-parse -q --verify "${head_sha}^{tree}")" ||
+            refuse "cannot fetch ${head_sha}, the head CI tested on #${pr}."
+          if [ "$(git rev-parse "${target}^{tree}")" != "${tested}" ]; then
+            refuse "${target} differs from ${head_sha}, the head CI tested on #${pr}, because main changed after CI ran; merge the next version pull request once its CI passes."
+          fi
+          echo "${target} has the same tree as ${head_sha}, the head CI tested on #${pr}."
           notes="${RUNNER_TEMP}/release-notes.md"
           awk -v heading="## ${version}" '
             $0 == heading { found = 1; next }
