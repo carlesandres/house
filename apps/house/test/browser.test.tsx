@@ -5319,7 +5319,7 @@ describe("Browser — updateNotice", () => {
 		expect(held).toContain("theme:")
 		expect(held).not.toContain(TEXT)
 
-		// Once the theme Notice clears itself, the update shows.
+		// Released, the theme Notice clears on its own timer and the update then shows.
 		await act(async () => {
 			releaseNotices()
 		})
