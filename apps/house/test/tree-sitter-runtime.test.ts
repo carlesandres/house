@@ -1,25 +1,13 @@
 /**
- * Highlighter checks. The build refuses to package house when the Tree-sitter
- * wasm OpenTUI imports cannot resolve, and the TUI's after-first-screen check
- * passes on a working install. `browser.test.tsx` covers what house does when
- * that check fails.
+ * Build-time highlighter checks: the build refuses to package house when the
+ * Tree-sitter wasm OpenTUI imports cannot resolve. What a built binary shows
+ * with a working or broken Tree-sitter is checked by
+ * `dev/smoke-file-navigator.ts`.
  */
-import { afterEach, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { getTreeSitterClient } from "@opentui/core"
-import {
-	TREE_SITTER_WASM_SPECIFIER,
-	assertHighlighterAssets,
-	checkMarkdownHighlighter,
-} from "../src/markdown/highlighter.ts"
-import { resetOpenTuiSingletons } from "./helpers/opentui-test-cleanup.ts"
+import { TREE_SITTER_WASM_SPECIFIER, assertHighlighterAssets } from "../src/markdown/highlighter.ts"
 import housePkg from "../package.json" with { type: "json" }
-
-afterEach(async () => {
-	const client = getTreeSitterClient()
-	await client.destroy()
-	resetOpenTuiSingletons()
-})
 
 describe("highlighter assets", () => {
 	test("resolves the wasm path OpenTUI imports and matches its peer", () => {
@@ -49,11 +37,5 @@ describe("highlighter assets", () => {
 				opentuiPeerWebTreeSitter: "0.25.10",
 			}),
 		).toThrow(/web-tree-sitter 0\.27\.0 does not match @opentui\/core peer 0\.25\.10/)
-	})
-})
-
-describe("checkMarkdownHighlighter", () => {
-	test("initializes tree-sitter and highlights bundled markdown and typescript", async () => {
-		await checkMarkdownHighlighter()
 	})
 })

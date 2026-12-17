@@ -5279,42 +5279,50 @@ describe("Browser — updateNotice", () => {
 		expect(frame).not.toContain(TEXT)
 		expect(frame).toContain("q quit")
 	})
-})
-
-describe("Browser — markdown highlighter check", () => {
-	const NOTICE = "code highlighting unavailable: tree-sitter failed to initialize: boom"
-
-	test("a failed check shows one error notice and the reader keeps working", async () => {
-		let checks = 0
-		await act(async () => {
-			setup = await renderBrowserFast(
+	test("an update that arrives while another Notice shows waits until that Notice clears", async () => {
+		// The probe resolves whenever the network answers, which can be after the user pressed a key.
+		let deliverUpdate!: (text: string) => void
+		const UpdateArrivesLater = () => {
+			const [updateNotice, setUpdateNotice] = React.useState<string | null>(null)
+			deliverUpdate = setUpdateNotice
+			return (
 				<Browser
-					root={makeFiles(["a.md", "b.md"])}
-					readFile={makeReader({ "a.md": "# Alpha doc", "b.md": "# Beta doc" })}
+					root={makeFiles(["a.md"])}
+					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
-					checkMarkdownHighlighter={() => {
-						checks++
-						// OpenTUI's worker can report a whole stack; the notice keeps its first line.
-						return Promise.reject(
-							new Error("tree-sitter failed to initialize: boom\n    at load (worker.js:1:1)"),
-						)
-					}}
-				/>,
+					watch={false}
+					order="tree"
+					renderedPathDebounceMs={0}
+					updateNotice={updateNotice}
+				/>
 			)
-		})
-
-		const frame = await waitForFrameContaining(NOTICE)
-		expect(frame.split(NOTICE)).toHaveLength(2)
-		expect(frame).not.toContain("worker.js")
-		expect(frame).toContain("Alpha doc")
-
-		// The reader still moves between files, and the check does not run again.
+		}
 		await act(async () => {
-			setup!.mockInput.pressKey("j")
+			setup = await renderBrowser(<UpdateArrivesLater />, VIEWPORT)
 		})
-		expect(await waitForFrameContaining("Beta doc")).toContain("Beta doc")
-		expect(checks).toBe(1)
-	})
+		await act(async () => {
+			setup!.mockInput.pressKey("t")
+		})
+		expect(await waitForFrameContaining("theme:")).not.toContain(TEXT)
+
+		await act(async () => {
+			deliverUpdate(TEXT)
+		})
+		// A fixed wait only to show the update does not replace the theme Notice.
+		await settleBrowser()
+		const held = setup!.captureCharFrame()
+		expect(held).toContain("theme:")
+		expect(held).not.toContain(TEXT)
+
+		// Once the theme Notice clears itself, the update shows.
+		let frame = held
+		for (let i = 0; i < 60 && !frame.includes(TEXT); i++) {
+			await settleBrowser()
+			frame = setup!.captureCharFrame()
+		}
+		expect(frame).toContain(TEXT)
+		expect(frame).not.toContain("theme:")
+	}, 15_000)
 })
 
 describe("Browser — discovery policy (DESIGN §6)", () => {

@@ -41,13 +41,7 @@ import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
 import { parseFrontmatter } from "./markdown/frontmatter.ts"
 import { BRAND, BRAND_NAME } from "./brand.ts"
 import { Footer, type FooterProps } from "./Footer.tsx"
-import {
-	createNotify,
-	STARTUP_NOTICE_DISPLAY_MS,
-	UPDATE_NOTICE_DISPLAY_MS,
-	type Notice,
-} from "./notice.ts"
-import { markdownHighlighterNotice } from "./markdown/highlighter.ts"
+import { createNotify, UPDATE_NOTICE_DISPLAY_MS, type Notice } from "./notice.ts"
 import { Header } from "./Header.tsx"
 import { copyTextToClipboard } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
@@ -144,10 +138,6 @@ export interface BrowserProps {
 	readonly updateNoticeDisplayMs?: number
 	/** Test seam: Notices stay up until replaced instead of clearing themselves. */
 	readonly disableNoticeAutoClear?: boolean
-	/** Checks the code-block highlighter once, after mount. A rejection shows
-	 *  one error Notice; code blocks then stay plain and house keeps running.
-	 *  Omitted in tests that don't exercise it, so they never start Tree-sitter. */
-	readonly checkMarkdownHighlighter?: () => Promise<void>
 	/** Test seam: fires once the File Navigator finishes its initial scan. */
 	readonly onNavigatorIdle?: () => void
 	/** Flip the parent's discovery vocabulary (#145). Browser doesn't need
@@ -288,7 +278,6 @@ export const Browser = ({
 	updateNotice = null,
 	updateNoticeDisplayMs = UPDATE_NOTICE_DISPLAY_MS,
 	disableNoticeAutoClear = false,
-	checkMarkdownHighlighter,
 	onNavigatorIdle,
 	onToggleAll,
 	startupFocus = null,
@@ -657,20 +646,8 @@ export const Browser = ({
 		onNavigatorIdleRef.current?.()
 	}, [liveSnapshot.scanning])
 
-	// Runs once, after the first screen: nothing waits on Tree-sitter to start.
-	const checkMarkdownHighlighterRef = useRef(checkMarkdownHighlighter)
-	useEffect(() => {
-		const check = checkMarkdownHighlighterRef.current
-		checkMarkdownHighlighterRef.current = undefined
-		if (!check) return
-		void check().catch((error: unknown) => {
-			if (!mountedRef.current) return
-			notify.error(markdownHighlighterNotice(error), { displayMs: STARTUP_NOTICE_DISPLAY_MS })
-		})
-	}, [])
-
-	// The update nudge waits until no Notice is showing, so it never replaces one (such as the
-	// highlighter's error, or feedback for a key the user just pressed); it also prints on quit.
+	// The update probe resolves whenever the network answers, so the nudge waits until no Notice is
+	// showing and never replaces feedback for a key the user just pressed; it also prints on quit.
 	const noticeShowing = notice !== null
 	useEffect(() => {
 		if (!updateNotice) return

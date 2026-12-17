@@ -19,7 +19,6 @@ import { formatConfigError, loadConfig } from "./config/load.ts"
 import { parseShowList, SHOW_CATEGORIES, type ShowCategory } from "./discovery/show.ts"
 import { formatDiscoveryRootLabel } from "./discovery/rootLabel.ts"
 import type { DiscoveryPolicy } from "@house/ui/file-navigator"
-import { checkMarkdownHighlighter } from "./markdown/highlighter.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
 import { setActiveTheme } from "./theme/colors.ts"
 import { themeAtom, type ThemeState } from "./theme/atom.ts"
@@ -149,7 +148,6 @@ interface DiscoverShellProps {
 	readonly initialAutoHideSidebar: boolean
 	readonly startupFocus: StartupFocus
 	readonly order?: FileNavigatorOrder
-	readonly checkMarkdownHighlighter?: () => Promise<void>
 }
 
 export const DiscoverShell = ({
@@ -163,7 +161,6 @@ export const DiscoverShell = ({
 	initialAutoHideSidebar,
 	startupFocus,
 	order = "recently-modified",
-	checkMarkdownHighlighter,
 }: DiscoverShellProps) => {
 	const updateNotice = useUpdateNotice()
 	const [show, setShow] = useState<readonly ShowCategory[]>(initialShow)
@@ -180,7 +177,6 @@ export const DiscoverShell = ({
 			startupFocus={startupFocus}
 			order={order}
 			updateNotice={updateNotice}
-			{...(checkMarkdownHighlighter ? { checkMarkdownHighlighter } : {})}
 			onToggleAll={() => {
 				// shift+a is the only place the categories are treated as a
 				// single thing. If every category is already on, fall back
@@ -440,7 +436,6 @@ async function runTui({
 				initialAutoHideSidebar={initialAutoHideSidebar}
 				startupFocus={startupFocus}
 				order={order}
-				checkMarkdownHighlighter={checkMarkdownHighlighter}
 			/>
 		</RegistryProvider>,
 	)
