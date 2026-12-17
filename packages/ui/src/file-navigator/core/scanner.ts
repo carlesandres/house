@@ -311,7 +311,11 @@ export const scanFiles = async (
 				}
 			}
 			await list(await listing.tracked)
-			const untracked = await listing.untracked
+			const untracked = await listing.untracked.catch((error: unknown) => {
+				// An abort stops git, which then fails: report the abort, not git's failure.
+				abort(options.signal)
+				throw error
+			})
 			await list(untracked.entries)
 			for (const folder of untracked.unreadable)
 				if (await included(folder)) skipped(join(lexical, folder))
