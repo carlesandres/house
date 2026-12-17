@@ -5274,6 +5274,59 @@ describe("Browser — updateNotice", () => {
 	})
 })
 
+describe("Browser — markdown highlighter check", () => {
+	const NOTICE = "code highlighting unavailable: tree-sitter failed to initialize: boom"
+
+	test("a failed check shows one error notice and the reader keeps working", async () => {
+		let checks = 0
+		await act(async () => {
+			setup = await renderBrowserFast(
+				<Browser
+					root={makeFiles(["a.md", "b.md"])}
+					readFile={makeReader({ "a.md": "# Alpha doc", "b.md": "# Beta doc" })}
+					onQuit={() => {}}
+					checkMarkdownHighlighter={() => {
+						checks++
+						return Promise.reject(new Error("tree-sitter failed to initialize: boom"))
+					}}
+				/>,
+			)
+		})
+
+		const frame = await waitForFrameContaining(NOTICE)
+		expect(frame.split(NOTICE)).toHaveLength(2)
+		expect(frame).toContain("Alpha doc")
+
+		// The reader still moves between files, and the check does not run again.
+		await act(async () => {
+			setup!.mockInput.pressKey("j")
+		})
+		expect(await waitForFrameContaining("Beta doc")).toContain("Beta doc")
+		expect(checks).toBe(1)
+	})
+
+	test("a passing check shows no notice", async () => {
+		let checks = 0
+		await act(async () => {
+			setup = await renderBrowserFast(
+				<Browser
+					root={makeFiles(["a.md"])}
+					readFile={makeReader({ "a.md": "# Alpha doc" })}
+					onQuit={() => {}}
+					checkMarkdownHighlighter={() => {
+						checks++
+						return Promise.resolve()
+					}}
+				/>,
+			)
+		})
+		await waitForCondition(() => checks === 1, "the highlighter check")
+		const frame = await waitForFrameContaining("Alpha doc")
+		expect(frame).toContain("Alpha doc")
+		expect(frame).not.toContain("code highlighting unavailable")
+	})
+})
+
 describe("Browser — discovery policy (DESIGN §6)", () => {
 	const renderShell = async (root: string, initialShow: ("hidden" | "gitignored")[]) => {
 		await act(async () => {

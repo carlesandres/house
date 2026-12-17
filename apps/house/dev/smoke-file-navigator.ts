@@ -112,8 +112,8 @@ try {
 		const noopBrowserLauncher = resolve(launcherDirectory, process.platform === "darwin" ? "open" : "xdg-open")
 		await writeFile(noopBrowserLauncher, "#!/bin/sh\nexit 0\n")
 		await chmod(noopBrowserLauncher, 0o755)
-		// The binary writes nothing to the PTY until it has loaded the TUI code, passed the
-		// markdown highlighter check and created the renderer (`runTui` in src/index.tsx). By default
+		// The binary writes nothing to the PTY until it has loaded the TUI code and created the
+		// renderer (`runTui` in src/index.tsx). By default
 		// launchTerminal first waits for any output with its own 5 s limit, which a slow runner
 		// can miss, so skip that and wait only for the reader to draw the file name.
 		// waitForText returns early with the exit code if the process exits first.
