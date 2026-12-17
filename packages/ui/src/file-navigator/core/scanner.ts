@@ -37,6 +37,8 @@ const frozenRecord = (path: string, root: string, metadata: FileMetadata): FileR
 		mtimeMs: metadata.mtimeMs,
 	})
 
+const aborted = (error: unknown): boolean =>
+	error instanceof DOMException && error.name === "AbortError"
 const abort = (signal?: AbortSignal): void => {
 	if (signal?.aborted) throw new DOMException("scan aborted", "AbortError")
 }
@@ -189,6 +191,7 @@ export const scanFiles = async (
 					}
 				} catch (error) {
 					if (missing(error)) return
+					if (aborted(error)) throw error
 					skipped(lexicalPath)
 				}
 			} else if (targetStat.isFile() && isSymlink) {
@@ -197,6 +200,7 @@ export const scanFiles = async (
 			}
 		} catch (error) {
 			if (missing(error)) return
+			if (aborted(error)) throw error
 			skipped(lexicalPath)
 		}
 	}
@@ -211,6 +215,8 @@ export const scanFiles = async (
 	): Promise<boolean> => {
 		abort(options.signal)
 		const listing = await startGitListing(physical, options.signal)
+		// An abort also makes the listing `null`; it must not turn into a walk.
+		abort(options.signal)
 		if (!listing) return false
 		const cancel = (): void => listing.cancel()
 		options.signal?.addEventListener("abort", cancel)
@@ -306,16 +312,7 @@ export const scanFiles = async (
 				}
 			}
 			await list(await listing.tracked)
-			let untracked: Awaited<typeof listing.untracked>
-			try {
-				untracked = await listing.untracked
-			} catch (error) {
-				// Tracked files are already listed, so keep them and say what's missing, for example
-				// when git timed out on a `.gitignore` that is a named pipe.
-				abort(options.signal)
-				options.onDiagnostic?.(error instanceof Error ? error : new Error(String(error)))
-				return true
-			}
+			const untracked = await listing.untracked
 			await list(untracked.entries)
 			for (const folder of untracked.unreadable)
 				if (await included(folder)) skipped(join(lexical, folder))

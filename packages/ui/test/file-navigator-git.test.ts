@@ -503,7 +503,7 @@ describe("File Navigator scanner runs git safely", () => {
 		expect(await listed(root)).toEqual(["ignored.md", "kept.md"])
 	})
 
-	test("keeps the tracked files and reports it when git can't list untracked ones", async () => {
+	test("fails the scan when git can't list untracked files, so the engine keeps its last list", async () => {
 		const root = await freshFolder()
 		git(root, "init", "-q")
 		await write(root, { "tracked.md": "", "untracked.md": "" })
@@ -515,44 +515,63 @@ describe("File Navigator scanner runs git safely", () => {
 			`#!/bin/sh\ncase "$*" in *--others*) echo 'fatal: broken' >&2; exit 128 ;; esac\nexec '${realGit}' "$@"\n`,
 		)
 		await chmod(join(tools, "git"), 0o755)
-		const diagnostics: string[] = []
 		await withEnv({ PATH: tools }, async () => {
-			const result = await scanFiles(root, markdown, {
-				onDiagnostic: (error) => diagnostics.push(error.message),
-			})
-			expect(result.files.map((file) => file.relativePath)).toEqual(["tracked.md"])
+			await expect(scanFiles(root, markdown)).rejects.toThrow(
+				"git could not list untracked files: fatal: broken",
+			)
 		})
-		expect(diagnostics).toEqual(["git could not list untracked files: fatal: broken"])
 	})
 
-	test("stops git as soon as the scan is aborted", async () => {
-		const root = await freshFolder()
-		git(root, "init", "-q")
-		await write(root, { "kept.md": "" })
+	const alive = (pid: number): boolean => {
+		try {
+			process.kill(pid, 0)
+			return true
+		} catch {
+			return false
+		}
+	}
+
+	/**
+	 * Scans `root` with a git that hangs, as on a stalled network file system, in folders whose
+	 * path ends with `hangIn` and runs the real git elsewhere. Aborts once a hanging git has started,
+	 * expects the scan to reject, and waits until every hanging git has been stopped.
+	 */
+	const abortWhileGitHangs = async (root: string, hangIn: string): Promise<void> => {
 		const tools = await freshFolder()
 		const pids = join(tools, "pids")
-		// Every git call hangs, as on a stalled network file system.
 		const sleep = Bun.which("sleep")
-		await writeFile(join(tools, "git"), `#!/bin/sh\necho $$ >> '${pids}'\nexec '${sleep}' 60\n`)
+		await writeFile(
+			join(tools, "git"),
+			[
+				"#!/bin/sh",
+				`case "$PWD" in *'${hangIn}') echo $$ >> '${pids}'; exec '${sleep}' 60 ;; esac`,
+				`exec '${realGit}' "$@"`,
+				"",
+			].join("\n"),
+		)
 		await chmod(join(tools, "git"), 0o755)
-		const alive = (pid: number): boolean => {
-			try {
-				process.kill(pid, 0)
-				return true
-			} catch {
-				return false
-			}
-		}
 		const controller = new AbortController()
 		await withEnv({ PATH: tools }, async () => {
 			const scan = scanFiles(root, markdown, { signal: controller.signal })
-			// House starts three calls at once and waits on them before listing.
-			while (!existsSync(pids) || (await Bun.file(pids).text()).trim().split("\n").length < 3)
-				await Bun.sleep(10)
+			while (!existsSync(pids)) await Bun.sleep(10)
 			controller.abort()
 			await expect(scan).rejects.toThrow("scan aborted")
 		})
 		const started = (await Bun.file(pids).text()).trim().split("\n").map(Number)
 		while (started.some(alive)) await Bun.sleep(10)
+	}
+
+	test("stops git as soon as the scan is aborted", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "kept.md": "" })
+		await abortWhileGitHangs(root, root)
+	})
+
+	test("fails an aborted scan, instead of walking, when git is listing a repo inside the folder", async () => {
+		const root = await freshFolder()
+		await write(root, { "sub/a.md": "" })
+		git(join(root, "sub"), "init", "-q")
+		await abortWhileGitHangs(root, "/sub")
 	})
 })

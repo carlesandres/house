@@ -188,8 +188,8 @@ const UNREADABLE = /^warning: could not open directory '(.*)': /gm
  *
  * Resolves to `null`, and the caller walks the folder instead, when git is missing or can't be
  * started, the folder is not in a repo, git refuses the repo (for example its `safe.directory`
- * ownership check), a configured filter can't be turned off, `signal` aborts, a command before the
- * untracked listing times out, or the folder
+ * ownership check), a configured filter can't be turned off, `signal` aborts, any command but the
+ * untracked listing fails or times out, or the folder
  * sits below the repo's top and is itself ignored: inside an ignored folder git lists only tracked
  * files, so a folder ignored by a parent's `*` would look empty. A repo's top folder is never
  * ignored, even when a `*` rule matches `.` there.
@@ -207,7 +207,7 @@ export const startGitListing = async (
 	// Until the listing is returned and the caller takes over, an abort stops git here.
 	signal?.addEventListener("abort", cancel)
 	try {
-		return await listWith(git, physicalDirectory, started, cancel)
+		return await listWith(git, physicalDirectory, started, cancel, signal)
 	} finally {
 		signal?.removeEventListener("abort", cancel)
 	}
@@ -218,6 +218,7 @@ const listWith = async (
 	physicalDirectory: string,
 	started: Run[],
 	cancel: () => void,
+	signal: AbortSignal | undefined,
 ): Promise<GitListing | null> => {
 	const start = (args: readonly string[]): Run | null => {
 		try {
@@ -234,7 +235,9 @@ const listWith = async (
 	const ignored = prefix && start(["check-ignore", "-q", "--", "."])
 	const filters = ignored && start(["config", "--null", "--name-only", "--get-regexp", FILTER_KEYS])
 	if (!prefix || !ignored || !filters) return null
-	const overrides = filterOverrides(await filters.done)
+	const query = await filters.done
+	// An abort after the first three calls ended finds nothing to stop: don't start the listings.
+	const overrides = signal?.aborted ? null : filterOverrides(query)
 	const tracked = overrides && start([...overrides, "ls-files", "-z", "--cached", "--stage"])
 	const untracked =
 		tracked && start([...overrides, "ls-files", "-z", "--others", "--exclude-standard"])
