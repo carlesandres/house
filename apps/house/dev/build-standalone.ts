@@ -18,8 +18,8 @@ import {
 	opentuiLibrarySwap,
 	selfBuiltOpentui,
 	THIRD_PARTY_NOTICES,
-	thirdPartyNotices,
 } from "./opentui-native.ts"
+import { bunRuntime, releaseNotices, type BunRuntime } from "./third-party-notices.ts"
 import { generateStandaloneHost } from "./standalone-host.ts"
 import { assertHighlighterAssets } from "../src/markdown/highlighter.ts"
 import { buildPreviewAssets, serializePreviewAssets } from "../src/serve/build-assets.ts"
@@ -202,13 +202,16 @@ const buildTarget = async (
 	target: ReleaseTarget,
 	treeSitterWorker: string,
 	previewAssets: ReturnType<typeof serializePreviewAssets>,
+	runtime: BunRuntime,
 ): Promise<{ readonly archive: string; readonly hash: string }> => {
 	assertNativePackagePresent(target)
 	const opentui = await selfBuiltOpentui(target).catch((error: Error) => fail(error.message))
 	await assertNoFfmpeg(opentui.library)
-	const notices = await thirdPartyNotices(opentui.licenses).catch((error: Error) =>
-		fail(error.message),
-	)
+	const notices = await releaseNotices({
+		houseVersion: version,
+		runtime,
+		opentuiLicensesDir: opentui.licenses,
+	}).catch((error: Error) => fail(error.message))
 	console.log(`opentui native library: ${opentui.library}`)
 
 	const targetDir = resolve(releaseDir, target.id)
@@ -237,6 +240,7 @@ const buildTarget = async (
 		// point TreeSitterClient at it via OTUI_TREE_SITTER_WORKER_PATH. Plain
 		// `bun build --compile <entry>` does not bundle Worker entrypoints (opentui#807).
 		// Cast: Bun's public BuildConfig types lag the compile/bytecode option surface.
+		// The OpenTUI swap rejects the build after writing the binary, so delete it then.
 		const result = await Bun.build({
 			entrypoints: [generatedEntrypoint, TREE_SITTER_WORKER_VIRTUAL],
 			format: "esm",
@@ -266,7 +270,11 @@ const buildTarget = async (
 				autoloadBunfig: false,
 				autoloadDotenv: false,
 			},
-		} as any)
+		} as any).catch(async (error: Error) => {
+			await rm(targetDir, { force: true, recursive: true })
+			await rm(tempDir, { force: true, recursive: true })
+			return fail(`bundle/compile failed for ${target.id}: ${error.message}`)
+		})
 
 		if (!result.success) {
 			for (const log of result.logs) console.error(log)
@@ -324,9 +332,19 @@ console.log(`embedded ${TREE_SITTER_WORKER_VIRTUAL} (${treeSitterWorker.length} 
 const previewAssets = serializePreviewAssets(await buildPreviewAssets({ minify: true }))
 console.log(`embedded ${Object.keys(previewAssets.files).length} browser preview assets`)
 
+// `bun build --compile` embeds the Bun running this script, which THIRD_PARTY_NOTICES describes.
+const runtime = (() => {
+	try {
+		return bunRuntime()
+	} catch (error) {
+		return fail(error instanceof Error ? error.message : String(error))
+	}
+})()
+console.log(`bun runtime: ${runtime.version} (webkit ${runtime.webkit}, tinycc ${runtime.tinycc})`)
+
 const outputs = []
 for (const target of targetsFromArg(arg))
-	outputs.push(await buildTarget(target, treeSitterWorker, previewAssets))
+	outputs.push(await buildTarget(target, treeSitterWorker, previewAssets, runtime))
 
 const checksums = outputs
 	.map(({ archive, hash }) => `${hash}  ${basename(archive)}`)

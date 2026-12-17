@@ -76,7 +76,11 @@ House's binaries embed an OpenTUI native library built without FFmpeg (`docs/adr
 3. Build your machine's target: `sh apps/house/dev/build-opentui-native.sh <opentui-clone> <out-dir> <target-id>`. macOS targets build only on a Mac.
 4. Point the build at it: `HOUSE_OPENTUI_LIB_DIR=<out-dir> bun run build:standalone`.
 
-`apps/house/dev/ci-build-opentui-native.sh <target-id> <out-tar>` does steps 1–3 and checks every pin, as CI does; set `RUNNER_TEMP` to a scratch directory to run it outside CI. To upgrade OpenTUI, update `opentui-native.env` with the new version, the commit its tag points to, and, if its `packages/native/build.zig.zon` asks for a new Zig, that version and its four checksums from https://ziglang.org/download/index.json.
+`apps/house/dev/ci-build-opentui-native.sh <target-id> <out-tar>` does steps 1–3 and checks every pin, as CI does; set `RUNNER_TEMP` to a scratch directory to run it outside CI. To upgrade OpenTUI, update `opentui-native.env` with the new version, the commit its tag points to, and, if its `packages/native/build.zig.zon` asks for a new Zig, that version and its four checksums from https://ziglang.org/download/index.json. If its `packages/native/src/vendor/update-zig-deps.sh` pins other uucode commits, copy them into `UUCODE_OPENTUI_COMMIT` and `UUCODE_GHOSTTY_COMMIT` and run `bun run --cwd apps/house dev/update-third-party-licenses.ts`.
+
+### Licence notices and Bun upgrades
+
+`build:standalone` writes `THIRD_PARTY_NOTICES` beside the binary: the Bun runtime that `bun build --compile` embeds, with its version and the WebKit and TinyCC commits read from the Bun running the build, then the OpenTUI native library's notices (`docs/adr/0006-bun-lgpl-notices-without-forks.md`). The licence texts no build input carries live in `apps/house/dev/third-party-licenses/`, with their source URL and SHA-256 in `sources.json`; never edit them by hand. To upgrade Bun, change `.bun-version`, install that Bun, and run `bun run --cwd apps/house dev/update-third-party-licenses.ts` with it in the same PR. Until then a test fails and `build:standalone` refuses to build on a Bun other than the one the notices are for.
 
 ### Upgrade smoke test
 

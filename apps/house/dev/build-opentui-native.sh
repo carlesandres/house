@@ -21,6 +21,18 @@ out=$(CDPATH= cd -- "$2" && pwd)
 shift 2
 [ $# -gt 0 ] || set -- darwin-arm64 darwin-x64 linux-arm64 linux-x64
 
+# THIRD_PARTY_NOTICES ships uucode's licences from the commits in opentui-native.env, so refuse an
+# OpenTUI that vendors other uucode commits until dev/update-third-party-licenses.ts has run.
+pins="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/opentui-native.env"
+for name in UUCODE_OPENTUI_COMMIT UUCODE_GHOSTTY_COMMIT; do
+	want=$(sed -n "s/^$name=//p" "$pins")
+	have=$(sed -n "s/^$name=//p" "$src/src/vendor/update-zig-deps.sh")
+	if [ -z "$want" ] || [ "$have" != "$want" ]; then
+		echo "OpenTUI vendors $name=${have:-?}, but opentui-native.env pins ${want:-nothing}" >&2
+		exit 1
+	fi
+done
+
 (cd "$src" && sh scripts/prepare-zig-deps.sh)
 
 for id in "$@"; do
@@ -44,12 +56,15 @@ for id in "$@"; do
 
 	# The notices OpenTUI's own native packages ship (packages/core/scripts/build.ts), minus FFmpeg,
 	# its zlib, and the Windows-only MinGW-w64 runtime and gdtoa, which this build leaves out.
-	# miniaudio is public domain or MIT-0, so it needs no notice.
+	# miniaudio is public domain or MIT-0, so it needs no notice. uucode's LICENSE.md comes from the
+	# unpacked zig-deps; the Unicode and UTF-8 decoder licences it points to are not in OpenTUI's copy,
+	# so build-standalone.ts adds them from dev/third-party-licenses.
 	while read -r from to; do
 		cp "$checkout/$from" "$out/$id/licenses/$to"
 	done <<-EOF
 		LICENSE LICENSE-OPENTUI
 		packages/core/THIRD_PARTY_LICENSES/GHOSTTY LICENSE-GHOSTTY
+		packages/native/zig-deps/uucode-opentui/LICENSE.md LICENSE-UUCODE
 		packages/native/THIRD_PARTY_LICENSES/YOGA LICENSE-YOGA
 		packages/native/THIRD_PARTY_LICENSES/ZIG LICENSE-ZIG
 		packages/native/THIRD_PARTY_LICENSES/LLVM LICENSE-LLVM

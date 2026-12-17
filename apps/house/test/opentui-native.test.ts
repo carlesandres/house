@@ -7,6 +7,7 @@ import {
 	FFMPEG_MARKERS,
 	ffmpegMarkersIn,
 	OPENTUI_NOTICES,
+	opentuiLibrarySwap,
 	selfBuiltOpentui,
 	thirdPartyNotices,
 } from "../dev/opentui-native.ts"
@@ -174,6 +175,13 @@ describe("OpenTUI native library", () => {
 			expect(positions.every((position) => position > 0)).toBe(true)
 			expect(positions).toEqual([...positions].sort((a, b) => a - b))
 			expect(notices).toContain("text of LICENSE-LCMS2\n")
+			const withExtra = await thirdPartyNotices(licenses, [
+				{ file: "EXTRA", component: "Extra", text: "extra text\n" },
+			])
+			expect(withExtra.indexOf("Extra (EXTRA)\n")).toBeGreaterThan(
+				withExtra.indexOf(`${OPENTUI_NOTICES.at(-1)!.component} (`),
+			)
+			expect(withExtra).toContain("extra text\n")
 
 			writeFileSync(join(licenses, "LICENSE-FFMPEG"), "LGPL")
 			await expect(thirdPartyNotices(licenses)).rejects.toThrow("unknown: LICENSE-FFMPEG")
@@ -183,6 +191,79 @@ describe("OpenTUI native library", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
 		}
+	})
+
+	describe("swap plugin", () => {
+		const target = releaseTargets.find((candidate) => candidate.id === "linux-x64")!
+		/** Bundles an entry that imports `specifiers` the way OpenTUI picks its library. */
+		const bundle = async (specifiers: readonly string[], stubs: readonly string[] = []) => {
+			const dir = mkdtempSync(join(tmpdir(), "house-opentui-swap-"))
+			try {
+				const library = join(dir, "libopentui.so")
+				writeFileSync(library, "self-built library")
+				for (const name of stubs) {
+					await mkdir(join(dir, "node_modules", name), { recursive: true })
+					writeFileSync(join(dir, "node_modules", name, "package.json"), `{"name":"${name}"}`)
+					writeFileSync(join(dir, "node_modules", name, "index.js"), "export default 'stock'\n")
+				}
+				const entry = join(dir, "entry.ts")
+				writeFileSync(
+					entry,
+					specifiers.map((specifier) => `await import(${JSON.stringify(specifier)})\n`).join(""),
+				)
+				const result = await Bun.build({
+					entrypoints: [entry],
+					outdir: join(dir, "out"),
+					target: "bun",
+					plugins: [opentuiLibrarySwap(target, library)],
+				})
+				return result.outputs.map((output) => output.path)
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		}
+
+		test("embeds the self-built library for the target's package", async () => {
+			const outputs = await bundle(["@opentui/core-linux-x64", "@opentui/core-darwin-arm64"])
+			expect(outputs.some((path) => path.includes("libopentui"))).toBe(true)
+		})
+
+		test("fails the build when OpenTUI renames its native packages", async () => {
+			// A name the plugin's filter misses resolves to the stock package from node_modules.
+			await expect(
+				bundle(["@opentui/native-linux-x64"], ["@opentui/native-linux-x64"]),
+			).rejects.toThrow("the OpenTUI swap never replaced @opentui/core-linux-x64")
+			await expect(
+				bundle(["@opentui/core-linux-x64-gnu"], ["@opentui/core-linux-x64-gnu"]),
+			).rejects.toThrow("swapped: none")
+		})
+
+		test("fails a compile build, as build:standalone runs it", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "house-opentui-swap-compile-"))
+			try {
+				await mkdir(join(dir, "node_modules", "@opentui", "native-linux-x64"), { recursive: true })
+				writeFileSync(
+					join(dir, "node_modules/@opentui/native-linux-x64/index.js"),
+					"export default 1\n",
+				)
+				writeFileSync(join(dir, "entry.ts"), 'await import("@opentui/native-linux-x64")\n')
+				// No target: the host's, so the build embeds the running Bun and downloads nothing.
+				const build = Bun.build({
+					entrypoints: [join(dir, "entry.ts")],
+					compile: { outfile: join(dir, "house") },
+					plugins: [opentuiLibrarySwap(target, join(dir, "libopentui.so"))],
+				} as Parameters<typeof Bun.build>[0])
+				await expect(build).rejects.toThrow("the OpenTUI swap never replaced")
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		})
+
+		test("fails the build when only other targets' packages went through the swap", async () => {
+			await expect(bundle(["@opentui/core-darwin-arm64"])).rejects.toThrow(
+				"swapped: @opentui/core-darwin-arm64",
+			)
+		})
 	})
 
 	test("finds FFmpeg's function names in a file", async () => {
