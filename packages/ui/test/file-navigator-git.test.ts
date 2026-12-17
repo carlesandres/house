@@ -583,16 +583,17 @@ describe("File Navigator scanner runs git safely", () => {
 		await write(root, { "kept.md": "" })
 		const tools = await freshFolder()
 		const queried = join(tools, "queried")
+		const aborted = join(tools, "aborted")
 		const listings = join(tools, "listings")
 		const sleep = Bun.which("sleep")
-		// The filter query ignores the stop signal and ends normally after the abort, so only the
-		// check after it can keep the listings from starting.
+		// The filter query ignores the stop signal and ends normally once the test has aborted, so
+		// only the check after it can keep the listings from starting.
 		await writeFile(
 			join(tools, "git"),
 			[
 				"#!/bin/sh",
 				`case "$*" in`,
-				`*' config '*) trap '' TERM; : > '${queried}'; '${sleep}' 0.5 ;;`,
+				`*' config '*) trap '' TERM; : > '${queried}'; while [ ! -e '${aborted}' ]; do '${sleep}' 0.01; done ;;`,
 				`*ls-files*) echo $$ >> '${listings}'; exec '${sleep}' 60 ;;`,
 				"esac",
 				`exec '${realGit}' "$@"`,
@@ -605,8 +606,28 @@ describe("File Navigator scanner runs git safely", () => {
 			const scan = scanFiles(root, markdown, { signal: controller.signal })
 			while (!existsSync(queried)) await Bun.sleep(10)
 			controller.abort()
+			await writeFile(aborted, "")
 			await expect(scan).rejects.toThrow("scan aborted")
 		})
 		expect(existsSync(listings)).toBe(false)
+	})
+
+	test("skips a folder whose policy callback throws its own AbortError, when the scan isn't aborted", async () => {
+		const root = await freshFolder()
+		await write(root, { "kept.md": "", "odd/inner.md": "" })
+		const diagnostics: string[] = []
+		const result = await scanFiles(
+			root,
+			{
+				...markdown,
+				includeDirectory: (path) => {
+					if (path.endsWith("/odd")) throw new DOMException("callback's own", "AbortError")
+					return true
+				},
+			},
+			{ onDiagnostic: (error) => diagnostics.push(error.message) },
+		)
+		expect(result.files.map((file) => file.relativePath)).toEqual(["kept.md"])
+		expect(diagnostics).toEqual(["skipped directory: odd"])
 	})
 })

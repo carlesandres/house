@@ -189,7 +189,7 @@ export const scanFiles = async (
 					}
 				} catch (error) {
 					if (missing(error)) return
-					if (options.signal?.aborted) throw error
+					abort(options.signal)
 					skipped(lexicalPath)
 				}
 			} else if (targetStat.isFile() && isSymlink) {
@@ -198,7 +198,7 @@ export const scanFiles = async (
 			}
 		} catch (error) {
 			if (missing(error)) return
-			if (options.signal?.aborted) throw error
+			abort(options.signal)
 			skipped(lexicalPath)
 		}
 	}
@@ -214,6 +214,7 @@ export const scanFiles = async (
 		abort(options.signal)
 		const listing = await startGitListing(physical, options.signal)
 		// An abort also makes the listing `null`; it must not turn into a walk.
+		if (options.signal?.aborted) listing?.cancel()
 		abort(options.signal)
 		if (!listing) return false
 		const cancel = (): void => listing.cancel()
