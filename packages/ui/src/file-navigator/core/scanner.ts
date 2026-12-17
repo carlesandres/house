@@ -217,6 +217,32 @@ export const scanFiles = async (
 		try {
 			abort(options.signal)
 			register(physical, lexical)
+			// Relative folder path -> whether it is a real folder on disk, not a link. Checked for every
+			// listed folder at once, before the entries are processed, so the checks overlap.
+			const realFolders = new Map<string, Promise<boolean>>()
+			const realFolder = (folder: string): Promise<boolean> => {
+				let known = realFolders.get(folder)
+				if (!known) {
+					known = lstat(join(physical, folder)).then(
+						(entry) => entry.isDirectory(),
+						() => false,
+					)
+					realFolders.set(folder, known)
+				}
+				return known
+			}
+			const checkFolders = (entries: readonly GitEntry[]): void => {
+				for (const entry of entries) {
+					let folder = entry.path
+					for (;;) {
+						const slashAt = folder.lastIndexOf("/")
+						if (slashAt < 0) break
+						folder = folder.slice(0, slashAt)
+						if (realFolders.has(folder)) break
+						void realFolder(folder)
+					}
+				}
+			}
 			// Relative folder path -> whether the policy includes it and every folder above it.
 			const folders = new Map<string, boolean | Promise<boolean>>([["", true]])
 			const folderIncluded = (folder: string): boolean | Promise<boolean> => {
@@ -230,8 +256,14 @@ export const scanFiles = async (
 						folders.set(folder, value)
 						return value
 					}
-					const own = policy.includeDirectory(join(lexical, folder))
-					return thenable(own) ? own.then(settle) : settle(own)
+					// Git's index can be out of date: a tracked folder may now be a symbolic link,
+					// possibly out of the opened folder. Its files are then not git's to list; git
+					// lists the link itself as untracked, and it is followed only if the policy says so.
+					return realFolder(folder).then((real) => {
+						if (!real) return settle(false)
+						const own = policy.includeDirectory(join(lexical, folder))
+						return thenable(own) ? own.then(settle) : settle(own)
+					})
 				}
 				const parent = folderIncluded(slashAt < 0 ? "" : folder.slice(0, slashAt))
 				const result = thenable(parent) ? parent.then(decide) : decide(parent)
@@ -243,6 +275,7 @@ export const scanFiles = async (
 				return thenable(value) ? await value : value
 			}
 			const list = async (entries: readonly GitEntry[]): Promise<void> => {
+				if (policy.recursive) checkFolders(entries)
 				for (const entry of entries) {
 					abort(options.signal)
 					const slashAt = entry.path.lastIndexOf("/")

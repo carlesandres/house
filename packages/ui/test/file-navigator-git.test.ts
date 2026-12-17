@@ -225,6 +225,22 @@ describe("File Navigator scanner inside git", () => {
 		expect(await listed(root)).toEqual(["kept.md"])
 	})
 
+	test("leaves out a tracked folder that is now a symbolic link", async () => {
+		const root = await freshFolder()
+		const outside = await freshFolder()
+		await write(outside, { "secret.md": "outside" })
+		git(root, "init", "-q")
+		await write(root, { "docs/secret.md": "", "kept.md": "" })
+		git(root, "add", ".")
+		git(root, "commit", "-qm", "files")
+		await rm(join(root, "docs"), { recursive: true })
+		await symlink(outside, join(root, "docs"), "dir")
+		expect(await listed(root)).toEqual(["kept.md"])
+		const followed = await scanFiles(root, { ...markdown, followSymlinks: true })
+		expect(followed.files.map((file) => file.relativePath)).toEqual(["docs/secret.md", "kept.md"])
+		expect(followed.watchRoots).toContain(outside)
+	})
+
 	test("walks a folder that its repo ignores, instead of showing it empty", async () => {
 		const root = await freshFolder()
 		git(root, "init", "-q")
@@ -284,7 +300,7 @@ describe("File Navigator scanner inside git", () => {
 		}
 	})
 
-	test("stops git when the scan is aborted", async () => {
+	test("rejects with AbortError when the scan is aborted", async () => {
 		const root = await makeRepo()
 		const controller = new AbortController()
 		await expect(

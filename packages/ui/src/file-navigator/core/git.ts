@@ -68,7 +68,8 @@ const REPOSITORY_VARIABLES = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT
 
 const gitEnvironment = (): Record<string, string | undefined> => {
 	// `GIT_NO_LAZY_FETCH` stops a partial clone from fetching a missing object, which could run
-	// a program the repo's config names (`core.sshCommand`).
+	// a program the repo's config names (`core.sshCommand`). Git before 2.44 ignores it; `ls-files`
+	// doesn't read file contents, so those versions are unlikely to fetch anyway.
 	const env: Record<string, string | undefined> = {
 		...process.env,
 		LC_ALL: "C",
