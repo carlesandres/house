@@ -41,7 +41,7 @@ const EXPECTED: Record<string, string> = {
 	"https://example.com/quote": "quote link",
 }
 
-// Environment variables OpenTUI 0.6.6 passes to its native terminal detection
+// Environment variables OpenTUI 0.9.17 passes to its native terminal detection
 // (`DEFAULT_FORWARDED_ENV_KEYS`, minus `TMPDIR`, and `TERM` and `COLORTERM`, which tuistory sets).
 // The test removes them so the runner's own terminal can't change the result.
 const TERMINAL_HINTS = [
@@ -58,6 +58,9 @@ const TERMINAL_HINTS = [
 	"TERM_PROGRAM",
 	"TERM_PROGRAM_VERSION",
 	"TERM_FEATURES",
+	"KONSOLE_VERSION",
+	"XTERM_VERSION",
+	"OPENTUI_FORCE_TRUECOLOR",
 	"VTE_VERSION",
 	"FORCE_HYPERLINK",
 	"ALACRITTY_SOCKET",
@@ -118,8 +121,8 @@ describe.skipIf(!RUN)("Markdown links (PTY)", () => {
 					linked().some(([u, t]) => u === url && t === text),
 				),
 		})
-		// Some URLs get more than one span (the reference URL is also a bare URL on its definition
-		// line), so check each expected span is among them.
+		// A URL can get more than one span (a link can be redrawn), so check each expected span is
+		// among them.
 		expect(linked()).toEqual(expect.arrayContaining(Object.entries(EXPECTED)))
 
 		// With hyperlinks, OpenTUI drops the `(url)` suffix after the link text.

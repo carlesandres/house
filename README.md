@@ -47,8 +47,8 @@ When house can't tell how it was installed, or is a standalone archive, it chang
 ### Standalone archives
 
 Each [GitHub Release](https://github.com/carlesandres/house/releases) also has a
-`house-<os>-<arch>.tar.gz` archive per platform, holding the `house` binary, and a `SHA256SUMS`
-manifest. Download your archive and `SHA256SUMS` into one directory, then check the archive
+`house-<os>-<arch>.tar.gz` archive per platform, holding the `house` binary, its `LICENSE` and
+the `THIRD_PARTY_NOTICES` of the libraries built into it, and a `SHA256SUMS` manifest. Download your archive and `SHA256SUMS` into one directory, then check the archive
 against the manifest and, with the [GitHub CLI](https://cli.github.com/) logged in, confirm
 this repository's release workflow built it:
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { basename, dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -12,6 +12,14 @@ import {
 	releaseTargets,
 	type ReleaseTarget,
 } from "./release-targets.ts"
+import {
+	ffmpegMarkersIn,
+	OPENTUI_LIB_DIR_ENV,
+	opentuiLibrarySwap,
+	selfBuiltOpentui,
+	THIRD_PARTY_NOTICES,
+	thirdPartyNotices,
+} from "./opentui-native.ts"
 import { generateStandaloneHost } from "./standalone-host.ts"
 import { assertHighlighterAssets } from "../src/markdown/highlighter.ts"
 import { buildPreviewAssets, serializePreviewAssets } from "../src/serve/build-assets.ts"
@@ -37,8 +45,9 @@ const usage = `usage: bun run dev/build-standalone.ts [target-id [--test-version
 
 target-id: ${releaseTargets.map((target) => target.id).join(", ")}
 
-Omit target-id to build the host target. Each target requires its matching
-@opentui/core and Parcel native packages to be installed.
+Omit target-id to build the host target. Each target requires its matching Parcel
+native package to be installed, and ${OPENTUI_LIB_DIR_ENV}/<target-id>/ to hold the
+OpenTUI native library that dev/build-opentui-native.sh builds without FFmpeg.
 
 --test-version builds the same program with another version, into dist/test-release. The upgrade
 smoke test uses it as the version to upgrade to.`
@@ -80,15 +89,13 @@ const sha256 = async (path: string): Promise<string> => {
 const packageDirFrom = (name: string, fromDir: string): string =>
 	dirname(require.resolve(name, { paths: [fromDir] }))
 
+const assertNoFfmpeg = async (path: string): Promise<void> => {
+	const found = await ffmpegMarkersIn(path)
+	if (found.length > 0) fail(`${path} contains FFmpeg (${found.join(", ")})`)
+	console.log(`no FFmpeg in ${path}`)
+}
+
 const assertNativePackagePresent = (target: ReleaseTarget): void => {
-	try {
-		packageDirFrom(target.opentuiNativePackage, packageDirFrom("@opentui/core", root))
-	} catch {
-		fail(
-			`${target.id} requires ${target.opentuiNativePackage}, but it is not installed. ` +
-				"Build this target on its native GitHub Actions runner.",
-		)
-	}
 	try {
 		packageDirFrom(target.parcelNativePackage, packageDirFrom("@parcel/watcher", root))
 	} catch {
@@ -197,6 +204,12 @@ const buildTarget = async (
 	previewAssets: ReturnType<typeof serializePreviewAssets>,
 ): Promise<{ readonly archive: string; readonly hash: string }> => {
 	assertNativePackagePresent(target)
+	const opentui = await selfBuiltOpentui(target).catch((error: Error) => fail(error.message))
+	await assertNoFfmpeg(opentui.library)
+	const notices = await thirdPartyNotices(opentui.licenses).catch((error: Error) =>
+		fail(error.message),
+	)
+	console.log(`opentui native library: ${opentui.library}`)
 
 	const targetDir = resolve(releaseDir, target.id)
 	const outfile = resolve(targetDir, target.binaryName)
@@ -236,6 +249,7 @@ const buildTarget = async (
 				[TREE_SITTER_WORKER_VIRTUAL]: treeSitterWorker,
 			},
 			plugins: [
+				opentuiLibrarySwap(target, opentui.library),
 				treeSitterDependencyResolver,
 				shikiScannerBundler,
 				...(testVersion === undefined ? [] : [versionOverride]),
@@ -261,6 +275,9 @@ const buildTarget = async (
 	} finally {
 		await rm(tempDir, { force: true, recursive: true })
 	}
+	await assertNoFfmpeg(outfile)
+	await copyFile(resolve(repoRoot, "LICENSE"), resolve(targetDir, "LICENSE"))
+	await writeFile(resolve(targetDir, THIRD_PARTY_NOTICES), notices)
 
 	if (target.os === "darwin") {
 		// Bun's own signing isn't enough: 1.3.14 writes a wrong hash into arm64's ad-hoc signature
@@ -282,7 +299,9 @@ const buildTarget = async (
 		}
 	}
 
-	run(["tar", "-czf", archive, target.binaryName], { cwd: targetDir })
+	run(["tar", "-czf", archive, target.binaryName, "LICENSE", THIRD_PARTY_NOTICES], {
+		cwd: targetDir,
+	})
 	return { archive, hash: await sha256(archive) }
 }
 

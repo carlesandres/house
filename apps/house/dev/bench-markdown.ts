@@ -82,7 +82,9 @@ console.log(`Benchmarking ${files.length} files at 100×30 viewport...\n`)
 const { renderer, renderOnce } = await createTestRenderer({ width: 100, height: 30 })
 const syntaxStyle = SyntaxStyle.fromStyles(styles, renderer.nativeScene)
 
-const md = new MarkdownRenderable(renderer, {
+// OpenTUI 0.9 types CliRenderer.selectionBg as RGBA | undefined, which RenderContext rejects under
+// exactOptionalPropertyTypes; the root renderable exposes the same context with its own type.
+const md = new MarkdownRenderable(renderer.root.ctx, {
 	id: "bench",
 	content: "",
 	syntaxStyle,
@@ -114,10 +116,14 @@ const avg = total / measurements.length
 const p50 = measurements[Math.floor(measurements.length / 2)]?.ms ?? 0
 const p95 = measurements[Math.floor(measurements.length * 0.95)]?.ms ?? 0
 
-console.log(`n=${measurements.length}  total=${total.toFixed(1)}ms  avg=${avg.toFixed(1)}ms  p50=${p50.toFixed(1)}ms  p95=${p95.toFixed(1)}ms\n`)
+console.log(
+	`n=${measurements.length}  total=${total.toFixed(1)}ms  avg=${avg.toFixed(1)}ms  p50=${p50.toFixed(1)}ms  p95=${p95.toFixed(1)}ms\n`,
+)
 console.log("slowest 10:")
 for (const m of measurements.slice(0, 10)) {
-	console.log(`  ${m.ms.toFixed(1).padStart(6)}ms  ${(m.bytes / 1024).toFixed(1).padStart(5)}KB  ${m.path}`)
+	console.log(
+		`  ${m.ms.toFixed(1).padStart(6)}ms  ${(m.bytes / 1024).toFixed(1).padStart(5)}KB  ${m.path}`,
+	)
 }
 
 renderer.destroy()

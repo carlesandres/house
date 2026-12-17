@@ -7,3 +7,4 @@
 - [`0003-rename-basename-prompt.md`](./0003-rename-basename-prompt.md) - Basename **Rename** via
   reused `PromptModal` (`shift+r`), independent of Delete.
 - [`0004-homebrew-tap-and-slim-npm-shim.md`](./0004-homebrew-tap-and-slim-npm-shim.md) - Homebrew tap as the main install, npm as a dependency-free shim, verifiable release archives.
+- [`0005-build-opentui-native-without-ffmpeg.md`](./0005-build-opentui-native-without-ffmpeg.md) - House builds OpenTUI's native library without FFmpeg and embeds it in its binaries.

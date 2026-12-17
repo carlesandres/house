@@ -160,6 +160,8 @@ inspect the staged public package.
 
 Where each target is tested: the suite above, the preview smokes and the Node 22.0.0 and 26 install smokes run on linux-x64. The `target-smoke` jobs build the standalone binary on darwin-arm64, darwin-x64, linux-arm64 and linux-x64, each on its native runner, and run the TUI startup and File Navigator mutation smoke on it and on the installed npm tarballs, then the upgrade smoke test ("Upgrade smoke test" in `CONTRIBUTING.md`). They run on every PR, and any failure fails all of the version PR's required statuses, so it cannot merge. `publish.yml`'s `build-binary` runs the standalone smoke again on the exact binaries it publishes.
 
+Each binary embeds an OpenTUI native library that house builds without FFmpeg (`docs/adr/0005-build-opentui-native-without-ffmpeg.md`). In `ci.yml` and `publish.yml`, an `opentui-native` job per target builds it on that target's runner from the pins in `apps/house/dev/opentui-native.env`, and outputs the hash of its tar. The jobs that embed it check the tar against that hash first. CI caches the build by OpenTUI version, Zig version, target and the build scripts' hash; `publish.yml` always builds fresh. Keep OpenTUI's build code in that job (it guards against tampering between jobs, not against a malicious OpenTUI release; the pinned commit is the defence there), and keep `check`, `npm-install-smoke` and `target-smoke` on `if: ${{ !cancelled() }}`, so a failed build fails the required checks instead of skipping them, which GitHub counts as passing. An OpenTUI upgrade also updates `opentui-native.env` (see `CONTRIBUTING.md`).
+
 ### 3. Approve and watch publishing
 
 Review the version and changelog in the version PR, wait for CI, then merge it. On that push,
@@ -178,7 +180,8 @@ The publish workflow:
 
 1. runs typecheck, GitHub API emulation, `bun run npm:pack`, and tag/version checks, and
    uploads the staged main package as an artifact,
-2. builds each native target, runs its TUI startup and File Navigator mutation smoke, and
+2. builds OpenTUI's native library without FFmpeg for each target, fresh, then builds each native
+   target with it, runs its TUI startup and File Navigator mutation smoke, and
    uploads its platform package and its archive with the archive's `checksums.txt`,
 3. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
    four entries into `SHA256SUMS` in target order, and attests each archive's build provenance,

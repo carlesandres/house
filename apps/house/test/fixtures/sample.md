@@ -49,28 +49,32 @@ Bare https://example.com/bare here.
 
 Link in a heading: should open example.com/heading.
 
-### Title [heading link](https://example.com/heading)
+### Title [heading link][heading]
 
 Link in a list item: should open example.com/list.
 
-- item with [list link](https://example.com/list)
+- item with [list link][list]
 
 Link in a table cell: should open example.com/table.
 
-| Kind  | Link                                    |
-| ----- | --------------------------------------- |
-| table | [table link](https://example.com/table) |
+| Kind  | Link                 |
+| ----- | -------------------- |
+| table | [table link][table]  |
 
 Link in a blockquote: should open example.com/quote.
 
-> quoted [quote link](https://example.com/quote)
+> quoted [quote link][quote]
 
-The lines below are the reference definitions. They show as text, and each address is a
-link too: each should open the address it shows.
+The heading, list, table and quote links above are reference links too. Their definitions
+follow; the reader hides definition lines, so nothing shows below this paragraph.
 
 [ref1]: https://example.com/reference
 [collapsed ref]: https://example.com/collapsed
 [shortcut ref]: https://example.com/shortcut
+[heading]: https://example.com/heading
+[list]: https://example.com/list
+[table]: https://example.com/table
+[quote]: https://example.com/quote
 
 ## Headings
 
