@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.0
+
+### Minor Changes
+
+- The reader now uses OpenTUI 0.9, whose Markdown renderer follows CommonMark and GitHub Flavored Markdown more closely: headings never show their leading `#` (before, some terminals showed it), task lists show ☐ and ☑, table columns keep their left, centre or right alignment, a trailing backslash makes a line break instead of showing, and reference-link definitions no longer show as text. house's binaries embed an OpenTUI native library built without FFmpeg, so they carry no LGPL video code, and the release archives and npm platform packages now include the licence notices of the libraries built into them.
+
+### Patch Changes
+
+- The `THIRD_PARTY_NOTICES` in the release archives and npm platform packages now also covers the Bun runtime built into house: it names Bun, JavaScriptCore and TinyCC, includes Bun's licence and the LGPL texts, and says where to get the matching source and how to rebuild the binary.
+- Inside a git repo, the file list now comes from git itself, so it matches what git shows: a nested `.gitignore` can bring back a file a parent one excludes, the `.gitignore` files above the opened folder apply, as do `.git/info/exclude`, your global ignore file and `core.ignorecase`, and tracked files show even when an ignore rule matches them. Outside a repo, or when git isn't installed, house applies no `.gitignore` rules, as git wouldn't; repos inside the opened folder are still listed by git.
+- house no longer checks the code-block highlighter before drawing its first screen, so it appears about 0.09s sooner. If the highlighter can't start, house still runs and code blocks show without colours, where before house refused to start.
+- The update-available notice now waits until any other notice has cleared, so it no longer replaces the feedback for a key you just pressed.
+
 ## 0.13.0
 
 ### Minor Changes
