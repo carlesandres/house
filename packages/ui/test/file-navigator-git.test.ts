@@ -411,7 +411,7 @@ describe("File Navigator scanner runs git safely", () => {
 			join(folder, "git"),
 			[
 				"#!/bin/sh",
-				`{ printf '%s\\n' "$*"; printf 'env %s|%s\\n' "\${GIT_ALLOW_PROTOCOL-unset}" "\${GIT_NO_LAZY_FETCH-unset}"; } >> '${log}'`,
+				`{ printf '%s\\n' "$*"; printf 'env %s|%s|%s\\n' "\${GIT_ALLOW_PROTOCOL-unset}" "\${GIT_NO_LAZY_FETCH-unset}" "$PATH"; } >> '${log}'`,
 				`exec '${realGit}' "$@"`,
 				"",
 			].join("\n"),
@@ -444,7 +444,9 @@ describe("File Navigator scanner runs git safely", () => {
 		const tools = await freshFolder()
 		const log = join(sandbox, `locked-git-${fixtures}.log`)
 		await loggingGit(tools, log)
-		await withEnv({ PATH: tools }, async () => {
+		// Git gets PATH without its relative and empty entries, so nothing it starts by name comes
+		// from them.
+		await withEnv({ PATH: [".", tools, "", "bin"].join(delimiter) }, async () => {
 			expect(await listed(root)).toEqual(["kept.md"])
 		})
 		const lines = (await Bun.file(log).text()).trim().split("\n")
@@ -454,7 +456,7 @@ describe("File Navigator scanner runs git safely", () => {
 		for (const call of calls) {
 			expect(call).toContain(`-c core.fsmonitor=false -c core.hooksPath=${devNull}`)
 		}
-		expect(environments).toEqual(calls.map(() => "env |1"))
+		expect(environments).toEqual(calls.map(() => `env |1|${tools}`))
 		const listings = calls.filter((call) => call.includes(" ls-files "))
 		expect(listings.length).toBe(2)
 		for (const call of listings) {
@@ -464,7 +466,9 @@ describe("File Navigator scanner runs git safely", () => {
 		}
 	})
 
-	test("never runs a clean or process filter that a repo configures", async () => {
+	// `ls-files` doesn't read file contents, so this holds even without the overrides that
+	// "locks down every git call" checks; it guards against a listing that starts comparing contents.
+	test("no git call runs a repo's clean filter, even on a changed tracked file", async () => {
 		const root = await freshFolder()
 		git(root, "init", "-q")
 		await write(root, {
@@ -497,5 +501,58 @@ describe("File Navigator scanner runs git safely", () => {
 		// `-c name=value` splits at the first `=`, so this filter can't be overridden.
 		git(root, "config", "filter.a=b.clean", "false")
 		expect(await listed(root)).toEqual(["ignored.md", "kept.md"])
+	})
+
+	test("keeps the tracked files and reports it when git can't list untracked ones", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "tracked.md": "", "untracked.md": "" })
+		git(root, "add", "tracked.md")
+		git(root, "commit", "-qm", "fixture")
+		const tools = await freshFolder()
+		await writeFile(
+			join(tools, "git"),
+			`#!/bin/sh\ncase "$*" in *--others*) echo 'fatal: broken' >&2; exit 128 ;; esac\nexec '${realGit}' "$@"\n`,
+		)
+		await chmod(join(tools, "git"), 0o755)
+		const diagnostics: string[] = []
+		await withEnv({ PATH: tools }, async () => {
+			const result = await scanFiles(root, markdown, {
+				onDiagnostic: (error) => diagnostics.push(error.message),
+			})
+			expect(result.files.map((file) => file.relativePath)).toEqual(["tracked.md"])
+		})
+		expect(diagnostics).toEqual(["git could not list untracked files: fatal: broken"])
+	})
+
+	test("stops git as soon as the scan is aborted", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "kept.md": "" })
+		const tools = await freshFolder()
+		const pids = join(tools, "pids")
+		// Every git call hangs, as on a stalled network file system.
+		const sleep = Bun.which("sleep")
+		await writeFile(join(tools, "git"), `#!/bin/sh\necho $$ >> '${pids}'\nexec '${sleep}' 60\n`)
+		await chmod(join(tools, "git"), 0o755)
+		const alive = (pid: number): boolean => {
+			try {
+				process.kill(pid, 0)
+				return true
+			} catch {
+				return false
+			}
+		}
+		const controller = new AbortController()
+		await withEnv({ PATH: tools }, async () => {
+			const scan = scanFiles(root, markdown, { signal: controller.signal })
+			// House starts three calls at once and waits on them before listing.
+			while (!existsSync(pids) || (await Bun.file(pids).text()).trim().split("\n").length < 3)
+				await Bun.sleep(10)
+			controller.abort()
+			await expect(scan).rejects.toThrow("scan aborted")
+		})
+		const started = (await Bun.file(pids).text()).trim().split("\n").map(Number)
+		while (started.some(alive)) await Bun.sleep(10)
 	})
 })

@@ -210,7 +210,7 @@ export const scanFiles = async (
 		ancestry: Set<string>,
 	): Promise<boolean> => {
 		abort(options.signal)
-		const listing = await startGitListing(physical)
+		const listing = await startGitListing(physical, options.signal)
 		if (!listing) return false
 		const cancel = (): void => listing.cancel()
 		options.signal?.addEventListener("abort", cancel)
@@ -306,7 +306,16 @@ export const scanFiles = async (
 				}
 			}
 			await list(await listing.tracked)
-			const untracked = await listing.untracked
+			let untracked: Awaited<typeof listing.untracked>
+			try {
+				untracked = await listing.untracked
+			} catch (error) {
+				// Tracked files are already listed, so keep them and say what's missing, for example
+				// when git timed out on a `.gitignore` that is a named pipe.
+				abort(options.signal)
+				options.onDiagnostic?.(error instanceof Error ? error : new Error(String(error)))
+				return true
+			}
 			await list(untracked.entries)
 			for (const folder of untracked.unreadable)
 				if (await included(folder)) skipped(join(lexical, folder))

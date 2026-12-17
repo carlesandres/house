@@ -40,9 +40,14 @@ export interface GitListing {
  * its `cwd` option only for names that contain `/` (Bun 1.3.14, `src/which/which.zig`).
  */
 export const findGit = (): string | null => {
-	const PATH = (process.env.PATH ?? "").split(delimiter).filter(isAbsolute).join(delimiter)
+	const PATH = absolutePath()
 	return PATH === "" ? null : Bun.which("git", { PATH })
 }
+
+/** `PATH` with only its absolute entries. Git gets it too, so nothing git starts by name, nor a
+ * wrapper standing in for git, can come from a relative entry. */
+const absolutePath = (): string =>
+	(process.env.PATH ?? "").split(delimiter).filter(isAbsolute).join(delimiter)
 
 /**
  * How long one git command may run before house stops it. It bounds a git that hangs, for example
@@ -64,6 +69,7 @@ const gitEnvironment = (): Record<string, string | undefined> => {
 	// transport at all. `LC_ALL=C` keeps git's warnings in English so house can parse them.
 	const env: Record<string, string | undefined> = {
 		...process.env,
+		PATH: absolutePath(),
 		LC_ALL: "C",
 		GIT_NO_LAZY_FETCH: "1",
 		GIT_ALLOW_PROTOCOL: "",
@@ -182,18 +188,37 @@ const UNREADABLE = /^warning: could not open directory '(.*)': /gm
  *
  * Resolves to `null`, and the caller walks the folder instead, when git is missing or can't be
  * started, the folder is not in a repo, git refuses the repo (for example its `safe.directory`
- * ownership check), a configured filter can't be turned off, a command times out, or the folder
+ * ownership check), a configured filter can't be turned off, `signal` aborts, a command before the
+ * untracked listing times out, or the folder
  * sits below the repo's top and is itself ignored: inside an ignored folder git lists only tracked
  * files, so a folder ignored by a parent's `*` would look empty. A repo's top folder is never
  * ignored, even when a `*` rule matches `.` there.
  */
-export const startGitListing = async (physicalDirectory: string): Promise<GitListing | null> => {
+export const startGitListing = async (
+	physicalDirectory: string,
+	signal?: AbortSignal,
+): Promise<GitListing | null> => {
 	const git = findGit()
-	if (!git) return null
+	if (!git || signal?.aborted) return null
 	const started: Run[] = []
 	const cancel = (): void => {
 		for (const child of started) child.kill()
 	}
+	// Until the listing is returned and the caller takes over, an abort stops git here.
+	signal?.addEventListener("abort", cancel)
+	try {
+		return await listWith(git, physicalDirectory, started, cancel)
+	} finally {
+		signal?.removeEventListener("abort", cancel)
+	}
+}
+
+const listWith = async (
+	git: string,
+	physicalDirectory: string,
+	started: Run[],
+	cancel: () => void,
+): Promise<GitListing | null> => {
 	const start = (args: readonly string[]): Run | null => {
 		try {
 			const child = run(git, physicalDirectory, args)
