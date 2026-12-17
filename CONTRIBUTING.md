@@ -60,6 +60,7 @@ temporary directory with no `node_modules`, then invoke its private headless mod
 compile a workspace-only substitute. Installed mode packs the staged main and host platform packages
 into a temporary npm prefix unless CI supplies its already-installed `house` path. Artifact execution
 removes Bun from `PATH` and exercises the embedded static Parcel binding through filesystem mutations.
+Between the two, `dev/smoke-code-highlighting.ts` opens a document with a fenced code block three times: with Tree-sitter working the code block must be coloured; with `OTUI_TREE_SITTER_WORKER_PATH` pointing at a missing file, and at a worker that fails to start, house must keep running with headings, bold, inline code and lists formatted and only the code block plain. House runs no Tree-sitter check of its own, so these checks are what catches an OpenTUI change that makes a broken Tree-sitter show raw Markdown.
 
 CI runs both File Navigator smokes and the upgrade smoke test on every PR on all four release targets (darwin-arm64, darwin-x64, linux-arm64, linux-x64), each on its native runner, and on pushes to `main`. These `smoke <target>` jobs are required on every PR, including the version PR. The rest of CI, including the preview smokes, runs on linux-x64 only.
 

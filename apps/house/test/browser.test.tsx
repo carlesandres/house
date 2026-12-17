@@ -5282,9 +5282,13 @@ describe("Browser — updateNotice", () => {
 	test("an update that arrives while another Notice shows waits until that Notice clears", async () => {
 		// The probe resolves whenever the network answers, which can be after the user pressed a key.
 		let deliverUpdate!: (text: string) => void
+		let releaseNotices!: () => void
 		const UpdateArrivesLater = () => {
 			const [updateNotice, setUpdateNotice] = React.useState<string | null>(null)
+			// Notices stay up until released, so a slow machine can't clear the theme Notice early.
+			const [holdNotices, setHoldNotices] = React.useState(true)
 			deliverUpdate = setUpdateNotice
+			releaseNotices = () => setHoldNotices(false)
 			return (
 				<Browser
 					root={makeFiles(["a.md"])}
@@ -5293,6 +5297,7 @@ describe("Browser — updateNotice", () => {
 					watch={false}
 					order="tree"
 					renderedPathDebounceMs={0}
+					disableNoticeAutoClear={holdNotices}
 					updateNotice={updateNotice}
 				/>
 			)
@@ -5315,6 +5320,9 @@ describe("Browser — updateNotice", () => {
 		expect(held).not.toContain(TEXT)
 
 		// Once the theme Notice clears itself, the update shows.
+		await act(async () => {
+			releaseNotices()
+		})
 		let frame = held
 		for (let i = 0; i < 60 && !frame.includes(TEXT); i++) {
 			await settleBrowser()

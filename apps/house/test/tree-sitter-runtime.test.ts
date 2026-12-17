@@ -2,7 +2,7 @@
  * Build-time highlighter checks: the build refuses to package house when the
  * Tree-sitter wasm OpenTUI imports cannot resolve. What a built binary shows
  * with a working or broken Tree-sitter is checked by
- * `dev/smoke-file-navigator.ts`.
+ * `dev/smoke-code-highlighting.ts`.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

@@ -3,7 +3,7 @@
  * code blocks: package builds must not succeed unless the wasm path OpenTUI
  * imports resolves. House runs no Tree-sitter check at runtime (HOU-300):
  * since OpenTUI 0.9.0, `<markdown>` parses Markdown natively, and code blocks
- * show plain when Tree-sitter fails. `dev/smoke-file-navigator.ts` checks both
+ * show plain when Tree-sitter fails. `dev/smoke-code-highlighting.ts` checks both
  * cases on the built binary.
  */
 import { createRequire } from "node:module"
