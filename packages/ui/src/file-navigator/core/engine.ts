@@ -83,11 +83,7 @@ const sameTopology = (
 	left: Generation["watchDirectories"],
 	right: Generation["watchDirectories"],
 ): boolean => JSON.stringify(left) === JSON.stringify(right)
-const snapshotPolicy = (policy: DiscoveryPolicy): DiscoveryPolicy =>
-	Object.freeze({
-		...policy,
-		ignoreFiles: Object.freeze([...(policy.ignoreFiles ?? [])]),
-	})
+const snapshotPolicy = (policy: DiscoveryPolicy): DiscoveryPolicy => Object.freeze({ ...policy })
 
 export class FileNavigatorCore {
 	#root: string

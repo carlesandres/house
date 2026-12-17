@@ -18,7 +18,14 @@ export interface DiscoveryPolicy {
 	readonly revision: string | number
 	readonly recursive?: boolean
 	readonly followSymlinks?: boolean
-	readonly ignoreFiles?: readonly string[]
+	/**
+	 * Leave out what git ignores. Inside a git repo the scanner asks git for the file list, so it
+	 * matches git exactly (`.gitignore` files at every level, `.git/info/exclude`, the global ignore
+	 * file, `core.ignorecase`) and includes tracked files even when an ignore rule matches them.
+	 * Outside a repo, or when git is missing or refuses the repo, the folder is walked with no
+	 * ignore rules. Defaults to `false`.
+	 */
+	readonly respectGitignore?: boolean
 	readonly includeFile?: (path: string) => boolean | Promise<boolean>
 	readonly includeDirectory?: (path: string) => boolean | Promise<boolean>
 }
@@ -30,7 +37,6 @@ export interface FileMetadata {
 
 export interface ScanOptions {
 	readonly signal?: AbortSignal
-	readonly topologyOnly?: boolean
 	readonly metadata?: (path: string) => FileMetadata | Promise<FileMetadata>
 	readonly onBatch?: (
 		files: readonly FileRecord[],
