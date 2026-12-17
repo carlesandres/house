@@ -68,7 +68,7 @@ const writePackage = async (target: ReleaseTarget): Promise<void> => {
 	await copyFile(sourceBinary, targetBinary)
 	await chmod(targetBinary, 0o755)
 	await copyFile(licensePath, resolve(packageDir, basename(licensePath)))
-	// build:standalone writes the notices of the OpenTUI native library embedded in the binary.
+	// build:standalone writes the notices of the third-party code built into the binary.
 	await copyFile(
 		resolve(releaseDir, target.id, THIRD_PARTY_NOTICES),
 		resolve(packageDir, THIRD_PARTY_NOTICES),

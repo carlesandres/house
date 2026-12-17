@@ -8,3 +8,4 @@
   reused `PromptModal` (`shift+r`), independent of Delete.
 - [`0004-homebrew-tap-and-slim-npm-shim.md`](./0004-homebrew-tap-and-slim-npm-shim.md) - Homebrew tap as the main install, npm as a dependency-free shim, verifiable release archives.
 - [`0005-build-opentui-native-without-ffmpeg.md`](./0005-build-opentui-native-without-ffmpeg.md) - House builds OpenTUI's native library without FFmpeg and embeds it in its binaries.
+- [`0006-bun-lgpl-notices-without-forks.md`](./0006-bun-lgpl-notices-without-forks.md) - Meet the Bun runtime's LGPL duties with a generated notice and upstream source pointers, without forking Bun, WebKit or TinyCC.
