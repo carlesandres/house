@@ -8,6 +8,7 @@ import { launchTerminal } from "tuistory"
 import pkg from "../package.json" with { type: "json" }
 import { resolveBinaryPath } from "../src/cli/npm-bin.js"
 import { hostReleaseTarget } from "./release-targets.ts"
+import { checkCodeHighlighting } from "./smoke-code-highlighting.ts"
 
 const mode = Bun.argv[2]
 if (mode !== "standalone" && mode !== "installed") {
@@ -167,6 +168,8 @@ try {
 	} finally {
 		await rm(startupDirectory, { recursive: true, force: true })
 	}
+
+	await checkCodeHighlighting(mode, binary, artifactEnv)
 
 	const smoke = Bun.spawnSync({
 		cmd: [binary],
