@@ -110,7 +110,10 @@ const problemsOn = (session: Session, code: "coloured" | "plain"): string[] => {
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
 /** Polls until the screen has no problems. The limit only decides when to give up. */
-const waitForNoProblems = async (session: Session, code: "coloured" | "plain"): Promise<string[]> => {
+const waitForNoProblems = async (
+	session: Session,
+	code: "coloured" | "plain",
+): Promise<string[]> => {
 	const deadline = Date.now() + 15_000
 	let problems = problemsOn(session, code)
 	while (problems.length > 0 && !session.isDead && Date.now() < deadline) {
