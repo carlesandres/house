@@ -287,7 +287,8 @@ export const scanFiles = async (
 					else if (entry.kind === "symlink") await enter(physicalPath, lexicalPath, true, ancestry)
 					// A submodule or a repo inside this one: the walk finds its `.git` and asks git there.
 					else if (entry.kind === "repository")
-						await enter(physicalPath, lexicalPath, false, ancestry)
+						// A submodule replaced by a symbolic link is handled as the link it now is.
+						await enter(physicalPath, lexicalPath, !(await realFolder(entry.path)), ancestry)
 					// Untracked: git doesn't say which paths are symbolic links. Unfollowed links are left
 					// out by the on-disk check; followed ones need it now, to route them.
 					else if (!policy.followSymlinks) await offerFile(physicalPath, lexicalPath, true)

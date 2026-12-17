@@ -241,6 +241,27 @@ describe("File Navigator scanner inside git", () => {
 		expect(followed.watchRoots).toContain(outside)
 	})
 
+	test("doesn't walk a submodule that is now a symbolic link, unless links are followed", async () => {
+		const library = await freshFolder()
+		git(library, "init", "-q")
+		await write(library, { "lib.md": "" })
+		git(library, "add", ".")
+		git(library, "commit", "-qm", "library")
+		const outside = await freshFolder()
+		await write(outside, { "secret.md": "" })
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "kept.md": "" })
+		git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "mod")
+		git(root, "commit", "-qm", "submodule")
+		await rm(join(root, "mod"), { recursive: true })
+		await symlink(outside, join(root, "mod"), "dir")
+		expect(await listed(root)).toEqual(["kept.md"])
+		const followed = await scanFiles(root, { ...markdown, followSymlinks: true })
+		expect(followed.files.map((file) => file.relativePath)).toEqual(["kept.md", "mod/secret.md"])
+		expect(followed.watchRoots).toContain(outside)
+	})
+
 	test("walks a folder that its repo ignores, instead of showing it empty", async () => {
 		const root = await freshFolder()
 		git(root, "init", "-q")
