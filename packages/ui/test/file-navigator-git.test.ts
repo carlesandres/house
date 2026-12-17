@@ -503,7 +503,7 @@ describe("File Navigator scanner runs git safely", () => {
 		expect(await listed(root)).toEqual(["ignored.md", "kept.md"])
 	})
 
-	test("fails the scan when git can't list untracked files, so the engine keeps its last list", async () => {
+	test("fails the scan when git can't list untracked files", async () => {
 		const root = await freshFolder()
 		git(root, "init", "-q")
 		await write(root, { "tracked.md": "", "untracked.md": "" })
@@ -571,7 +571,42 @@ describe("File Navigator scanner runs git safely", () => {
 	test("fails an aborted scan, instead of walking, when git is listing a repo inside the folder", async () => {
 		const root = await freshFolder()
 		await write(root, { "sub/a.md": "" })
-		git(join(root, "sub"), "init", "-q")
+		// A `.git` file, as in a linked worktree or a submodule, and no subfolders: once git gives
+		// up, the walk of `sub` meets no later abort check of its own.
+		git(join(root, "sub"), "init", "-q", "--separate-git-dir", join(await freshFolder(), "sub.git"))
 		await abortWhileGitHangs(root, "/sub")
+	})
+
+	test("starts no listing after an abort that arrives once the first git calls have ended", async () => {
+		const root = await freshFolder()
+		git(root, "init", "-q")
+		await write(root, { "kept.md": "" })
+		const tools = await freshFolder()
+		const queried = join(tools, "queried")
+		const listings = join(tools, "listings")
+		const sleep = Bun.which("sleep")
+		// The filter query ignores the stop signal and ends normally after the abort, so only the
+		// check after it can keep the listings from starting.
+		await writeFile(
+			join(tools, "git"),
+			[
+				"#!/bin/sh",
+				`case "$*" in`,
+				`*' config '*) trap '' TERM; : > '${queried}'; '${sleep}' 0.5 ;;`,
+				`*ls-files*) echo $$ >> '${listings}'; exec '${sleep}' 60 ;;`,
+				"esac",
+				`exec '${realGit}' "$@"`,
+				"",
+			].join("\n"),
+		)
+		await chmod(join(tools, "git"), 0o755)
+		const controller = new AbortController()
+		await withEnv({ PATH: tools }, async () => {
+			const scan = scanFiles(root, markdown, { signal: controller.signal })
+			while (!existsSync(queried)) await Bun.sleep(10)
+			controller.abort()
+			await expect(scan).rejects.toThrow("scan aborted")
+		})
+		expect(existsSync(listings)).toBe(false)
 	})
 })

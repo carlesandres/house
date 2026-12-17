@@ -37,8 +37,6 @@ const frozenRecord = (path: string, root: string, metadata: FileMetadata): FileR
 		mtimeMs: metadata.mtimeMs,
 	})
 
-const aborted = (error: unknown): boolean =>
-	error instanceof DOMException && error.name === "AbortError"
 const abort = (signal?: AbortSignal): void => {
 	if (signal?.aborted) throw new DOMException("scan aborted", "AbortError")
 }
@@ -191,7 +189,7 @@ export const scanFiles = async (
 					}
 				} catch (error) {
 					if (missing(error)) return
-					if (aborted(error)) throw error
+					if (options.signal?.aborted) throw error
 					skipped(lexicalPath)
 				}
 			} else if (targetStat.isFile() && isSymlink) {
@@ -200,7 +198,7 @@ export const scanFiles = async (
 			}
 		} catch (error) {
 			if (missing(error)) return
-			if (aborted(error)) throw error
+			if (options.signal?.aborted) throw error
 			skipped(lexicalPath)
 		}
 	}
