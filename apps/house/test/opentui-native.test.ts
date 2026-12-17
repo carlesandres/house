@@ -238,6 +238,27 @@ describe("OpenTUI native library", () => {
 			).rejects.toThrow("swapped: none")
 		})
 
+		test("fails a compile build, as build:standalone runs it", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "house-opentui-swap-compile-"))
+			try {
+				await mkdir(join(dir, "node_modules", "@opentui", "native-linux-x64"), { recursive: true })
+				writeFileSync(
+					join(dir, "node_modules/@opentui/native-linux-x64/index.js"),
+					"export default 1\n",
+				)
+				writeFileSync(join(dir, "entry.ts"), 'await import("@opentui/native-linux-x64")\n')
+				// No target: the host's, so the build embeds the running Bun and downloads nothing.
+				const build = Bun.build({
+					entrypoints: [join(dir, "entry.ts")],
+					compile: { outfile: join(dir, "house") },
+					plugins: [opentuiLibrarySwap(target, join(dir, "libopentui.so"))],
+				} as Parameters<typeof Bun.build>[0])
+				await expect(build).rejects.toThrow("the OpenTUI swap never replaced")
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		})
+
 		test("fails the build when only other targets' packages went through the swap", async () => {
 			await expect(bundle(["@opentui/core-darwin-arm64"])).rejects.toThrow(
 				"swapped: @opentui/core-darwin-arm64",

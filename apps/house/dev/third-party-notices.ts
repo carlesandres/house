@@ -165,7 +165,8 @@ Rebuilding house's binary with a changed Bun, JavaScriptCore or TinyCC
    describes the build ("Building Bun", and "Building WebKit locally" for JavaScriptCore).
 2. Check out house at v${houseVersion} and build the binary for your platform as its
    CONTRIBUTING.md describes, with your Bun first on PATH. \`bun run build:standalone\`
-   puts the Bun that runs it into the binary.
+   puts the Bun that runs it into the binary, and refuses a Bun that does not report
+   version ${runtime.version}.
 
 ${sections.join("\n")}`
 }
