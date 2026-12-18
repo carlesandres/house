@@ -183,9 +183,9 @@ The publish workflow:
 2. builds OpenTUI's native library without FFmpeg for each target, fresh, then builds each native
    target with it, runs its TUI startup and File Navigator mutation smoke, and
    uploads its platform package and its archive with the archive's `checksums.txt`,
-3. refuses to publish a version older than the version npm tags `latest`, because npm would
-   move `latest` back to it; a version equal to `latest` is already on npm, so a rerun goes on
-   and the publish steps skip it,
+3. refuses to publish a version older than the version npm tags `latest`, before any package
+   (npm 11 refuses to tag an older version `latest` too, but only package by package); a version
+   equal to `latest` is already on npm, so a rerun goes on and the publish steps skip it,
 4. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
    four entries into `SHA256SUMS` in target order, and attests each archive's build provenance,
    failing before anything is published if an archive is missing, duplicated or mismatched,
@@ -303,11 +303,6 @@ For a tagged release, dispatch from the tag so the four archives are rebuilt and
 ```bash
 gh workflow run publish.yml --ref vX.Y.Z
 ```
-
-A dispatch, or publishing a GitHub Release, runs the `publish.yml` of that ref. Never dispatch
-from `v0.12.0` or `v0.13.0`, and never publish a GitHub Release for those tags again (from a
-draft, or by deleting and recreating it): npm never got those versions, and their `publish.yml`
-predates the check against npm's `latest`, so it would publish them and move `latest` back.
 
 A `main` dispatch remains available for npm-only recovery after confirming that
 `apps/house/package.json` is still the intended version. It does not attach

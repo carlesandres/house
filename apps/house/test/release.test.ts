@@ -872,7 +872,7 @@ describe("release", () => {
 			const run = withLatest(latest)
 			expect([latest, run.exitCode]).toEqual([latest, 1])
 			expect(run.stderr).toContain(
-				`1.2.3 is older than npm's latest (${latest}); refusing to publish it,`,
+				`1.2.3 is older than npm's latest (${latest}); refusing to publish it.`,
 			)
 		}
 
