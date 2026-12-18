@@ -184,8 +184,9 @@ The publish workflow:
    target with it, runs its TUI startup and File Navigator mutation smoke, and
    uploads its platform package and its archive with the archive's `checksums.txt`,
 3. refuses to publish a version older than the version npm tags `latest`, before any package
-   (npm 11 refuses to tag an older version `latest` too, but only package by package); a version
-   equal to `latest` is already on npm, so a rerun goes on and the publish steps skip it,
+   (the npm it installs refuses to tag an older version `latest` too, but only package by
+   package); a version equal to `latest` is already on npm, so a rerun goes on and the publish
+   steps skip it,
 4. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
    four entries into `SHA256SUMS` in target order, and attests each archive's build provenance,
    failing before anything is published if an archive is missing, duplicated or mismatched,

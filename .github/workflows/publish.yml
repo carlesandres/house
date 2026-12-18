@@ -253,10 +253,10 @@ jobs:
           test "v${version}" = "${GITHUB_REF_NAME}"
 
       # Never publish a version older than npm's `latest` (such as a release whose publish never
-      # ran). npm 11 already refuses to tag an older version `latest`, but only at each package's
-      # publish; this check does not depend on the npm version and fails before any package. A
-      # version equal to `latest` is already on npm, so the publish steps skip it and a rerun can
-      # still finish.
+      # ran). The npm this job installs already refuses to tag an older version `latest`, but only
+      # at each package's publish; this check does not depend on the npm version and fails before
+      # any package. A version equal to `latest` is already on npm, so the publish steps skip it
+      # and a rerun can still finish.
       - name: Require a version newer than npm's latest
         run: |
           set -euo pipefail
