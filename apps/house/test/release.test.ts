@@ -255,10 +255,12 @@ const versionCommit =
 	"startsWith(github.event.head_commit.message, 'chore: version packages')"
 
 // A stand-in for gh: `gh api <path> --jq <filter>` runs jq on the file in $FAKE_GH named after the
-// path with every / ? & = as _ (absent: an HTTP error). Every other call is logged to $FAKE_GH/calls.
+// path with every / ? & = as _ (absent: a 404). A file of that name ending in .error makes the call
+// fail with its text instead. Every other call is logged to $FAKE_GH/calls.
 const fakeGh = `#!/bin/sh
 if [ "$1" = api ] && [ "$3" = --jq ]; then
   file="$FAKE_GH/$(printf '%s' "$2" | tr '/?&=' '____').json"
+  [ ! -f "$file.error" ] || { cat "$file.error" >&2; exit 1; }
   [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
   exec jq -r "$4" "$file"
 fi
@@ -399,6 +401,48 @@ const runReleaseStep = (
 				`release create v1.2.3 --target ${target} --title v1.2.3 --notes-file ${join(dir, "release-notes.md")}`,
 				"workflow run publish.yml --ref v1.2.3",
 			],
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+const mainGuard = "Verify main's version was released"
+
+// Runs publish.yml's check of a dispatch from main, where 1.2.3 is tagged, released and followed by
+// another merge. `change` then breaks one of those.
+const runMainGuard = (
+	change: (
+		fixture: ReturnType<typeof createReleaseRepo> & {
+			dir: string
+			target: string
+			releaseFile: string
+		},
+	) => void = () => {},
+) => {
+	const dir = mkdtempSync(join(tmpdir(), "house-publish-main-"))
+	try {
+		const repo = join(dir, "repo")
+		const tools = createReleaseRepo(repo)
+		tools.setVersion("1.2.3", newChangelog)
+		const target = tools.commitAll("chore: version packages (#7)")
+		tools.git("tag", "v1.2.3")
+		tools.write(".github/workflows/publish.yml", "name: fixed\n")
+		tools.commitAll("ci: fix publish.yml (#8)")
+		const gh = writeFakeGh(dir)
+		const releaseFile = join(gh.state, "repos_carlesandres_house_releases_tags_v1.2.3.json")
+		writeFileSync(releaseFile, JSON.stringify({ tag_name: "v1.2.3", draft: false }))
+		change({ ...tools, dir, target, releaseFile })
+		const run = stepNamed(publishJobs().verify!, mainGuard).run!
+		const result = Bun.spawnSync(["bash", "-c", run], {
+			cwd: repo,
+			env: { ...process.env, ...gh.env, GITHUB_REPOSITORY: "carlesandres/house" },
+		})
+		return {
+			exitCode: result.exitCode,
+			stdout: result.stdout.toString(),
+			stderr: result.stderr.toString(),
+			target,
 		}
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
@@ -697,6 +741,102 @@ describe("release", () => {
 		expect(publish.indexOf("Verify the ref is on main")).toBeLessThan(
 			publish.indexOf("build-binary:"),
 		)
+	})
+
+	test("publishes from main a version that the release job released", () => {
+		const released = runMainGuard()
+		expect(released.stderr).toBe("")
+		expect(released.exitCode).toBe(0)
+		expect(released.stdout).toBe(`v1.2.3 is released at ${released.target}.\n`)
+	})
+
+	test("refuses, in one line, to publish from main a version that was not released", () => {
+		type Change = NonNullable<Parameters<typeof runMainGuard>[0]>
+		const cases: { name: string; change: Change; reason: (target: string) => string | RegExp }[] = [
+			{
+				name: "tag missing",
+				change: ({ git }) => git("tag", "-d", "v1.2.3"),
+				reason: () => "tag v1.2.3 does not exist",
+			},
+			{
+				name: "branch named like the missing tag",
+				change: ({ git, target }) => {
+					git("tag", "-d", "v1.2.3")
+					git("branch", "v1.2.3", target)
+				},
+				reason: () => "tag v1.2.3 does not exist",
+			},
+			{
+				name: "tag on a later commit",
+				change: ({ git }) => git("tag", "-f", "v1.2.3", "HEAD"),
+				reason: (target) =>
+					new RegExp(
+						`^tag v1\\.2\\.3 points at (?!${target})[0-9a-f]{40}, not ${target}, the commit on main that set it$`,
+					),
+			},
+			{
+				name: "tag without a release",
+				change: ({ releaseFile }) => rmSync(releaseFile),
+				reason: () => "tag v1.2.3 has no GitHub Release",
+			},
+			{
+				name: "draft release",
+				change: ({ releaseFile }) =>
+					writeFileSync(releaseFile, JSON.stringify({ tag_name: "v1.2.3", draft: true })),
+				reason: () => "could not read the GitHub Release of v1.2.3",
+			},
+			{
+				name: "release lookup failure",
+				change: ({ releaseFile }) =>
+					writeFileSync(`${releaseFile}.error`, "gh: Bad Gateway (HTTP 502)\n"),
+				reason: () =>
+					"could not look up the GitHub Release of v1.2.3 (gh: Bad Gateway (HTTP 502))",
+			},
+			{
+				name: "history lookup failure",
+				change: ({ dir }) => rmSync(join(dir, "repo/.git"), { recursive: true }),
+				reason: () => "could not find the commit that set it",
+			},
+		]
+		const before = "::error title=Publish refused::Not publishing 1.2.3 from main: "
+		const after =
+			". A version is published from main only after release.yml's release job has tagged it."
+		for (const { name, change, reason } of cases) {
+			const { exitCode, stdout, stderr, target } = runMainGuard(change)
+			expect({ name, exitCode, stdout }).toEqual({ name, exitCode: 1, stdout: "" })
+			const lines = stderr.split("\n").filter((line) => line && !line.startsWith("fatal: "))
+			expect({ name, lines: lines.length }).toEqual({ name, lines: 1 })
+			expect(lines[0]!.startsWith(before) && lines[0]!.endsWith(after)).toBe(true)
+			const said = lines[0]!.slice(before.length, -after.length)
+			const expected = reason(target)
+			if (typeof expected === "string") expect(said).toBe(expected)
+			else expect(said).toMatch(expected)
+		}
+	})
+
+	test("checks only main dispatches for a release, before installing dependencies", () => {
+		const mainDispatch =
+			"github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+		const { steps, permissions } = publishJobs().verify!
+		const guard = stepNamed(publishJobs().verify!, mainGuard)
+		expect(guard.if).toBe(mainDispatch)
+		expect(permissions).toBeUndefined()
+		// The step needs main's history and tags. '0' is a string because 0 counts as false.
+		const checkoutAt = steps.findIndex((step) => step.uses?.startsWith("actions/checkout@"))
+		expect(String(steps[checkoutAt]!.with!["fetch-depth"])).toBe(
+			`\${{ ${mainDispatch} && '0' || '1' }}`,
+		)
+		expect(steps[checkoutAt + 1]!.name).toBe(mainGuard)
+	})
+
+	test("finds the version commit the same way in publish.yml and release.yml", () => {
+		const lookup = (run: string) => [
+			run.match(/^version_at\(\) \{\n[\s\S]*?^\}$/m)?.[0],
+			run.match(/^target="\$\(git log [\s\S]*? -- apps\/house\/package\.json\)"/m)?.[0],
+		]
+		const release = lookup(stepNamed(releaseJobs().release!, "Release a new package version").run!)
+		for (const part of release) expect(part).toBeString()
+		expect(lookup(stepNamed(publishJobs().verify!, mainGuard).run!)).toEqual(release)
 	})
 
 	test("tags a version only after ci.yml passed on the commit that set it", () => {

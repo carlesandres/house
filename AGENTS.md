@@ -336,10 +336,14 @@ For a tagged release, dispatch from the tag so the four archives are rebuilt and
 gh workflow run publish.yml --ref vX.Y.Z
 ```
 
-A `main` dispatch remains available for npm-only recovery after confirming that
-`apps/house/package.json` is still the intended version and its tag exists. `publish.yml` does not
-check `ci.yml`'s result and no approval stops it, so a `main` dispatch would publish a version that
-the `release` job refused. It does not attach release archives. Tagged asset uploads use `--clobber`.
+A `main` dispatch remains available for npm-only recovery of a version the `release` job already
+released. `publish.yml`'s `verify` job refuses it, before anything is built or published, unless the
+tag for the version in `apps/house/package.json` exists, points at the `main` commit that set that
+version, and has a published GitHub Release. If a lookup fails, it refuses too. So a version that the
+`release` job refused can't be published from `main`, unless someone creates its tag and release by
+hand: never do that. The check covers the release, not the code: the packages are built from the
+dispatched `main` commit, so first confirm no shipped file changed since the tag. A
+`main` dispatch does not attach release archives. Tagged asset uploads use `--clobber`.
 
 A tagged publish that fails because of a bug in `publish.yml` itself can't be fixed by a rerun, which reuses the tag's workflow: fix it on `main`, confirm no shipped file changed since the tag, dispatch from `main` to publish npm, and after `verify-published` passes, dispatch from the tag to attach the archives.
 
