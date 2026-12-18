@@ -278,10 +278,8 @@ and `.github/workflows/publish.yml` for publishing and verification.
 3. Review and merge the version PR. The full CI then runs on the merged commit. If it passes,
    `release.yml` creates the GitHub Release with that version's changelog section and starts
    publishing. If it fails, nothing is tagged or published; if a rerun passes, the release goes
-   ahead with the same version.
-4. Approve the `npm` environment's deployment when the publish workflow waits for it: its
-   `publish` job can't start until the maintainer does.
-5. Treat the green `verify-published` job as completion: it waits up to 45 minutes for npm to
+   ahead with the same version. Nothing after the merge needs approval.
+4. Treat the green `verify-published` job as completion: it waits up to 45 minutes for npm to
    serve all five packages, then installs house from npm and starts its TUI, and checks the
    release archives against the `SHA256SUMS` asset and their provenance attestations.
 
