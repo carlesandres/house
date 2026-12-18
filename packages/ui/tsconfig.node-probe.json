@@ -5,7 +5,7 @@
 		"declaration": false,
 		"noEmit": false,
 		"outDir": "./node_modules/.cache/house-ui-node-probe",
-		"rootDir": "./dev"
+		"rootDir": "."
 	},
 	"include": [
 		"dev/backend-harness.ts",

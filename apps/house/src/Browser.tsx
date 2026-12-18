@@ -820,12 +820,6 @@ export const Browser = ({
 			return
 		}
 		const { editor } = resolution
-		if (!renderer) {
-			// Test environments without a real renderer (e.g. testRender's
-			// host) don't expose suspend/resume. Nothing safe to do here.
-			notify.error("editor unavailable in this environment")
-			return
-		}
 		// Fire-and-forget: useKeyboard's run() is synchronous, but the
 		// editor session is naturally async. We always re-enter the
 		// renderer in the finally block so a thrown error never leaves
@@ -924,10 +918,6 @@ export const Browser = ({
 		const resolution = resolveEditor(process.env, findExecutable)
 		if (!resolution.ok) {
 			notify.error(unresolvedEditorNotice(resolution))
-			return
-		}
-		if (!renderer) {
-			notify.error("editor unavailable in this environment")
 			return
 		}
 		actionTargetRef.current = null

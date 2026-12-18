@@ -429,14 +429,14 @@ const runNodeProbe = async (
 		let output: NodeProcessResult
 		if (probe === "imports") {
 			output = await runNodeProcess(
-				[resolve(outputRoot, "dependency-import-probe-entry.js"), ...childArgs],
+				[resolve(outputRoot, "dev/dependency-import-probe-entry.js"), ...childArgs],
 				packageRoot,
 				timeoutMs,
 			)
 		} else {
 			output = await runNodeProcess(
 				[
-					resolve(outputRoot, "node-watch-baseline-entry.js"),
+					resolve(outputRoot, "dev/node-watch-baseline-entry.js"),
 					...(probe === "benchmark-matrix" ? ["benchmark-matrix"] : []),
 					...childArgs,
 				],
