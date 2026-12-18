@@ -19,7 +19,7 @@ platform packages at the same version.
 
 - Release notes come from `.changeset/*.md` files; never edit
   `apps/house/CHANGELOG.md` or the version in `apps/house/package.json` by hand.
-- Merging the "chore: version packages" PR starts the release: the release workflow creates the GitHub Release and dispatches publishing. The `publish` job then waits for the maintainer to approve the `npm` environment. Never approve that deployment yourself; ask the user.
+- Merging the "chore: version packages" PR starts the release: the release workflow creates the GitHub Release and dispatches publishing, which needs no further approval, so that merge is the release decision. Merge it only when the user asks.
 - Never push to or edit the `changeset-release/main` branch; the workflow
   rebuilds it from `main` on every push.
 - Repository Actions settings must allow GitHub Actions to create pull requests.
@@ -71,9 +71,7 @@ gh run list --workflow publish.yml --limit 3
 gh run watch <id>
 ```
 
-When the run reaches the `publish` job, it waits for approval: tell the user to approve the `npm` deployment.
-
-The `publish` job checks the four release assets, publishes the four platform packages,
+The `publish` job refuses a version older than npm's `latest`, checks the four release assets, publishes the four platform packages,
 waits up to 45 minutes until npm serves each of them (it resolves and its tarball downloads),
 and only then publishes the main package. The green `verify-published` job waits up to 45
 minutes for npm to serve all five packages, then installs house from npm and starts its TUI.
@@ -109,10 +107,11 @@ Return:
 | Version PR `check` fails in `version-pr-scope` | The version PR has more than one commit or touches more than release files | Stop and report; do not merge |
 | Version PR `check` fails at "Audit shipped dependencies" | A dependency that ships in house has a high or critical advisory; `audit-exceptions.json` is invalid; pnpm's `auditConfig` is set; or the audit could not get or read pnpm's report | Read the annotations. For an advisory, update the dependency on `main` or add a reasoned, dated entry to `apps/house/dev/audit-exceptions.json` on `main`. Otherwise fix the exceptions file, the config, or the script on `main`, or rerun if the registry was down. Never edit the version PR |
 | Version PR `check` fails in a `smoke <target>` job | The standalone binary or the installed npm package breaks on that platform | Read that job's log and fix on `main`; never edit the version PR |
-| Publish job waiting for review | The maintainer has not approved the `npm` environment yet | Ask the user to approve it; do not dispatch again |
+| `publish` fails at "Require a version newer than npm's latest" | The run's version is older than npm's `latest`: a dispatch from an old tag, or a newer release published first | Stop and report; do not rerun or dispatch again |
+| `publish` job cancelled before it started | A third publish run started while one published and one waited; GitHub keeps only one waiting | Rerun the cancelled run once the others finish |
 | Publish job rejected by the `npm` environment | Run ref is not a `v*` tag or `main` | Dispatch from the release tag, or from `main` for npm-only recovery |
 | Main package on npm without matching platform packages | Partial publish | Do not announce success; inspect publish job logs |
-| `publish` fails at "Wait for npm to serve the platform packages" | npm accepted the platform packages but has not served them within 45 minutes; the main package is not published | Check the packages the error names with `npm view`; once each shows the version and its tarball downloads, rerun the failed jobs and ask the user to approve the `npm` environment again |
+| `publish` fails at "Wait for npm to serve the platform packages" | npm accepted the platform packages but has not served them within 45 minutes; the main package is not published | Check the packages the error names with `npm view`; once each shows the version and its tarball downloads, rerun the failed jobs |
 | A rerun's `publish` log says "npm already has … an earlier run published it" | npm accepted that package in an earlier attempt but did not list it yet, and rejected the second publish | Expected; the rerun goes on. Any other `npm publish` error fails the job |
 | `verify-published` times out waiting for npm while `publish` is green | npm is slow to serve the new versions, not a failed publish | Rerun the failed job once `npm view` shows the version and its tarball downloads |
 | `verify-published` install or start step fails after npm serves every package | The published package is broken | Do not announce; investigate before anything else |

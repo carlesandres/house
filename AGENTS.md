@@ -74,8 +74,8 @@ then raises no security alerts.
 Use this when publishing a new version. Releases use
 [Changesets](https://github.com/changesets/changesets): each PR that changes what users install
 adds a changeset file, and the release workflow keeps a "chore: version packages" PR open
-on `main`. Merging that PR creates the GitHub Release and starts publishing, and the `publish` job
-then waits for the maintainer to approve the `npm` environment. Direct commits to `main` are blocked, so even version bumps go through a PR.
+on `main`. Merging that PR creates the GitHub Release and starts publishing, with no further
+approval: the merge is the release decision. Direct commits to `main` are blocked, so even version bumps go through a PR.
 
 Maintainer docs live here first. `CONTRIBUTING.md` has the short contributor summary.
 `.changeset/config.json`, `.github/workflows/release.yml`, and `.github/workflows/publish.yml`
@@ -162,7 +162,7 @@ Where each target is tested: the suite above, the preview smokes and the Node 22
 
 Each binary embeds an OpenTUI native library that house builds without FFmpeg (`docs/adr/0005-build-opentui-native-without-ffmpeg.md`). In `ci.yml` and `publish.yml`, an `opentui-native` job per target builds it on that target's runner from the pins in `apps/house/dev/opentui-native.env`, and outputs the hash of its tar. The jobs that embed it check the tar against that hash first. CI caches the build by OpenTUI version, Zig version, target and the build scripts' hash; `publish.yml` always builds fresh. Keep OpenTUI's build code in that job (it guards against tampering between jobs, not against a malicious OpenTUI release; the pinned commit is the defence there), and keep `check`, `npm-install-smoke` and `target-smoke` on `if: ${{ !cancelled() }}`, so a failed build fails the required checks instead of skipping them, which GitHub counts as passing. An OpenTUI upgrade also updates `opentui-native.env` (see `CONTRIBUTING.md`).
 
-### 3. Approve and watch publishing
+### 3. Merge and watch publishing
 
 Review the version and changelog in the version PR, wait for CI, then merge it. On that push,
 `release.yml` sees a package version with no tag, extracts its section from
@@ -183,15 +183,18 @@ The publish workflow:
 2. builds OpenTUI's native library without FFmpeg for each target, fresh, then builds each native
    target with it, runs its TUI startup and File Navigator mutation smoke, and
    uploads its platform package and its archive with the archive's `checksums.txt`,
-3. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
+3. refuses to publish a version older than the version npm tags `latest`, because npm would
+   move `latest` back to it; a version equal to `latest` is already on npm, so a rerun goes on
+   and the publish steps skip it,
+4. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
    four entries into `SHA256SUMS` in target order, and attests each archive's build provenance,
    failing before anything is published if an archive is missing, duplicated or mismatched,
-4. publishes the four platform packages, waits up to 45 minutes until npm serves each of them
+5. publishes the four platform packages, waits up to 45 minutes until npm serves each of them
    (`npm view` resolves it at the version and its tarball downloads), and only then publishes the
    main package, so the main package is never published before its platform packages download,
-5. uploads the four standalone archives and `SHA256SUMS` to the GitHub Release and checks they
+6. uploads the four standalone archives and `SHA256SUMS` to the GitHub Release and checks they
    are all there, and
-6. in `verify-published`, waits for npm to serve all five packages and checks each shows
+7. in `verify-published`, waits for npm to serve all five packages and checks each shows
    provenance, installs the main package from npm, starts its TUI, and for a tagged release
    downloads the archives, checks them against `SHA256SUMS` and runs `gh attestation verify` on
    each.
@@ -213,9 +216,13 @@ It builds `SHA256SUMS` with shell and coreutils only, and attests with the offic
 `actions/attest-build-provenance`, which is why it alone also has `attestations: write`.
 Keep that split when editing the workflow; build steps belong in `verify` or `build-binary`.
 
-The `npm` environment requires the maintainer's approval before the publish job starts; it allows only
-`v*` tags and `main` (for recovery dispatch). The platform build jobs do not use
-that environment. Only the final publish job does.
+The `npm` environment allows only `v*` tags and `main` (for recovery dispatch) and needs no
+approval. The platform build jobs do not use that environment. Only the final publish job does.
+Only one `publish` job runs at a time, across all refs, so no other run can move `latest` between
+the check above and the main package's publish. GitHub keeps one waiting run per group: a third
+run started while one publishes and one waits cancels the waiting one, which then needs a rerun.
+The version PR's `publish-dry-run` runs the same check, so a version PR whose version is not newer
+than npm's `latest` cannot merge.
 
 Repository Actions settings must allow GitHub Actions to create pull requests;
 the release workflow uses its scoped built-in token and no separate secret.
@@ -289,13 +296,17 @@ was unpublished; then the wait fails, and rerunning does not help: a new version
 If the `publish` job fails at "Wait for npm to serve the platform packages", the main package has
 not been published. The error names the platform packages npm still does not serve. Check them
 with the `npm view` commands in step 4, and once each shows the version and its tarball downloads,
-rerun the failed jobs (`gh run rerun <run-id> --failed`) and approve the `npm` environment again.
+rerun the failed jobs (`gh run rerun <run-id> --failed`).
 
 For a tagged release, dispatch from the tag so the four archives are rebuilt and attached:
 
 ```bash
 gh workflow run publish.yml --ref vX.Y.Z
 ```
+
+A dispatch runs the `publish.yml` of the ref it starts from. Never dispatch from `v0.12.0` or
+`v0.13.0`: npm never got those versions, and their `publish.yml` predates the check against npm's
+`latest`, so it would publish them and move `latest` back.
 
 A `main` dispatch remains available for npm-only recovery after confirming that
 `apps/house/package.json` is still the intended version. It does not attach
@@ -310,7 +321,7 @@ If the version PR is missing although changeset files are pending, rerun the lat
 
 Don't add an `NPM_TOKEN`-style secret. Publish uses Trusted Publisher / OIDC with
 owner `carlesandres`, repo `house`, workflow `publish.yml`, environment `npm`.
-That environment allows only `v*` tags and `main`; it requires the maintainer's approval.
+That environment allows only `v*` tags and `main`, with no required reviewer.
 All five current package names are configured. Any future package name needs its
 own Trusted Publisher entry before the workflow can publish it.
 

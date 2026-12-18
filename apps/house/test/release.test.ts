@@ -84,6 +84,7 @@ const runManifestStep = (arrange: (release: string) => void = () => {}) => {
 
 // A stand-in for the npm registry, so the publish steps run for real without publishing. Per
 // package (key: the spec with / and @ swapped for _), files in the state dir set what it does:
+// `latest` holds the version npm tags latest (absent: npm view fails),
 // `<key>.visible-from` holds the npm view call from which npm lists the version (absent: never),
 // `<key>.no-tarball` makes its tarball fail to download, and `<key>.publish` holds `republish`
 // (npm rejects it as already published), `fail` (any other publish error) or `fail-noisy` (another
@@ -94,6 +95,11 @@ cmd="$1"; shift
 case "$cmd" in
 view)
   for arg; do case "$arg" in @carlesandres/*) spec="$arg";; esac; field="$arg"; done
+  if [ "$field" = dist-tags.latest ]; then
+    [ -f "$FAKE_NPM/latest" ] || { echo "npm error code E404" >&2; exit 1; }
+    cat "$FAKE_NPM/latest"
+    exit 0
+  fi
   k="$(key "$spec")"
   n=$(( $(cat "$FAKE_NPM/$k.views" 2>/dev/null || echo 0) + 1 ))
   echo "$n" > "$FAKE_NPM/$k.views"
@@ -397,6 +403,9 @@ describe("release", () => {
 		expect(names.indexOf("Require an unpublished version")).toBeLessThan(
 			names.indexOf("Publish npm binary packages"),
 		)
+		const newer = "Require a version newer than npm's latest"
+		expect(stepNamed(dryRun, newer)).toEqual(stepNamed(publish, newer))
+		expect(names.indexOf(newer)).toBeLessThan(names.indexOf("Publish npm binary packages"))
 
 		const versionPr =
 			"github.ref_name == 'changeset-release/main' || github.head_ref == 'changeset-release/main'"
@@ -839,5 +848,50 @@ describe("release", () => {
 		const mainListed = runPublishStep(main, (state) => visibleFrom(state, "@carlesandres/house", 1))
 		expect(mainListed.exitCode).toBe(0)
 		expect(mainListed.published).toEqual([])
+	})
+	test("refuses to publish a version older than npm's latest, before publishing anything", () => {
+		const check = "Require a version newer than npm's latest"
+		const withLatest = (latest?: string) =>
+			runPublishStep(check, (state) => {
+				if (latest !== undefined) writeFileSync(join(state, "latest"), `${latest}\n`)
+			})
+
+		for (const latest of ["1.2.2", "1.1.9", "0.99.99", "1.2.0"]) {
+			const run = withLatest(latest)
+			expect([latest, run.exitCode, run.stderr]).toEqual([latest, 0, ""])
+			expect(run.stdout).toContain(`1.2.3 is newer than npm's latest (${latest}).`)
+		}
+
+		// A rerun after the main package was published goes on; every publish step skips it.
+		const rerun = withLatest("1.2.3")
+		expect(rerun.exitCode).toBe(0)
+		expect(rerun.stdout).toContain("1.2.3 is already npm's latest; nothing new to publish.")
+
+		// Numeric, not string, order: 1.2.10 and 1.10.0 are newer than 1.2.3.
+		for (const latest of ["1.2.4", "1.2.10", "1.10.0", "2.0.0"]) {
+			const run = withLatest(latest)
+			expect([latest, run.exitCode]).toEqual([latest, 1])
+			expect(run.stderr).toContain(
+				`1.2.3 is older than npm's latest (${latest}); refusing to publish it,`,
+			)
+		}
+
+		for (const latest of ["1.2.3-next.1", "01.2.3", "1.2", ""]) {
+			const run = withLatest(latest)
+			expect([latest, run.exitCode]).toEqual([latest, 1])
+			expect(run.stderr).toContain(`Cannot compare '${latest}' with npm's latest`)
+		}
+
+		// Fails closed when npm cannot say what latest is.
+		expect(withLatest().exitCode).toBe(1)
+
+		const publish = publishJobs().publish! as WorkflowJob & { concurrency?: unknown }
+		const names = publish.steps.map((step) => step.name)
+		const firstPublish = publish.steps.findIndex((step) => step.run?.includes("npm publish"))
+		expect(firstPublish).toBeGreaterThan(-1)
+		expect(names.indexOf(check)).toBeGreaterThan(-1)
+		expect(names.indexOf(check)).toBeLessThan(firstPublish)
+		// Serialised across refs, so no other run moves latest between the check and the publish.
+		expect(publish.concurrency).toEqual({ group: "npm-publish", "cancel-in-progress": false })
 	})
 })
