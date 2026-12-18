@@ -416,32 +416,6 @@ jobs:
             exit 1
           fi
 
-      # The same check as publish.yml's, so a version PR whose version is not newer than npm's
-      # latest fails before it merges.
-      - name: Require a version newer than npm's latest
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./artifacts/npm-main/package.json').version")"
-          latest="$(npm view @carlesandres/house dist-tags.latest)"
-          plain='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
-          for value in "${version}" "${latest}"; do
-            if ! [[ "${value}" =~ ${plain} ]]; then
-              echo "Cannot compare '${value}' with npm's latest: expected a plain X.Y.Z version" >&2
-              exit 1
-            fi
-          done
-          if [ "${version}" = "${latest}" ]; then
-            echo "${version} is already npm's latest; nothing new to publish."
-            exit 0
-          fi
-          IFS=. read -r v1 v2 v3 <<< "${version}"
-          IFS=. read -r l1 l2 l3 <<< "${latest}"
-          if (( v1 != l1 ? v1 < l1 : v2 != l2 ? v2 < l2 : v3 < l3 )); then
-            echo "${version} is older than npm's latest (${latest}); refusing to publish it." >&2
-            exit 1
-          fi
-          echo "${version} is newer than npm's latest (${latest})."
-
       - name: Restore binary permissions
         run: chmod 755 artifacts/npm-binary-*/bin/house
 

@@ -211,11 +211,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     environment: npm
-    # One publish job at a time, across all refs: the check that the version is newer than npm's
-    # latest must still hold when the main package is published, up to 45 minutes later.
-    concurrency:
-      group: npm-publish
-      cancel-in-progress: false
     permissions:
       attestations: write
       contents: write
@@ -251,35 +246,6 @@ jobs:
         run: |
           version="$(node -p "require('./artifacts/npm-main/package.json').version")"
           test "v${version}" = "${GITHUB_REF_NAME}"
-
-      # Never publish a version older than npm's `latest` (such as a release whose publish never
-      # ran). The npm this job installs already refuses to tag an older version `latest`, but only
-      # at each package's publish; this check does not depend on the npm version and fails before
-      # any package. A version equal to `latest` is already on npm, so the publish steps skip it
-      # and a rerun can still finish.
-      - name: Require a version newer than npm's latest
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./artifacts/npm-main/package.json').version")"
-          latest="$(npm view @carlesandres/house dist-tags.latest)"
-          plain='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
-          for value in "${version}" "${latest}"; do
-            if ! [[ "${value}" =~ ${plain} ]]; then
-              echo "Cannot compare '${value}' with npm's latest: expected a plain X.Y.Z version" >&2
-              exit 1
-            fi
-          done
-          if [ "${version}" = "${latest}" ]; then
-            echo "${version} is already npm's latest; nothing new to publish."
-            exit 0
-          fi
-          IFS=. read -r v1 v2 v3 <<< "${version}"
-          IFS=. read -r l1 l2 l3 <<< "${latest}"
-          if (( v1 != l1 ? v1 < l1 : v2 != l2 ? v2 < l2 : v3 < l3 )); then
-            echo "${version} is older than npm's latest (${latest}); refusing to publish it." >&2
-            exit 1
-          fi
-          echo "${version} is newer than npm's latest (${latest})."
 
       # Checks the release archives before anything is published, so a missing, duplicated or
       # corrupt archive fails the run before npm or the GitHub Release sees it.

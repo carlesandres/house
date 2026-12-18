@@ -71,7 +71,7 @@ gh run list --workflow publish.yml --limit 3
 gh run watch <id>
 ```
 
-The `publish` job refuses a version older than npm's `latest`, checks the four release assets, publishes the four platform packages,
+The `publish` job checks the four release assets, publishes the four platform packages,
 waits up to 45 minutes until npm serves each of them (it resolves and its tarball downloads),
 and only then publishes the main package. The green `verify-published` job waits up to 45
 minutes for npm to serve all five packages, then installs house from npm and starts its TUI.
@@ -107,10 +107,7 @@ Return:
 | Version PR `check` fails in `version-pr-scope` | The version PR has more than one commit or touches more than release files | Stop and report; do not merge |
 | Version PR `check` fails at "Audit shipped dependencies" | A dependency that ships in house has a high or critical advisory; `audit-exceptions.json` is invalid; pnpm's `auditConfig` is set; or the audit could not get or read pnpm's report | Read the annotations. For an advisory, update the dependency on `main` or add a reasoned, dated entry to `apps/house/dev/audit-exceptions.json` on `main`. Otherwise fix the exceptions file, the config, or the script on `main`, or rerun if the registry was down. Never edit the version PR |
 | Version PR `check` fails in a `smoke <target>` job | The standalone binary or the installed npm package breaks on that platform | Read that job's log and fix on `main`; never edit the version PR |
-| `publish` fails at "Require a version newer than npm's latest" | The run's version is older than npm's `latest` (a newer release was published first), or npm did not answer | If npm was down, rerun the failed jobs; otherwise stop and report, and do not rerun or dispatch again |
-| Version PR `publish-dry-run` fails at "Require a version newer than npm's latest" | The version is not newer than npm's `latest`, or npm did not answer | If npm was down, rerun the job; otherwise stop and report |
-| `publish` fails at "Publish npm binary packages" with `Cannot implicitly apply the "latest" tag` | A run from a tag that predates the check above, for a version below npm's `latest` (such as `v0.12.0`); npm refused it, so nothing was published | Expected; do not rerun. That version stays off npm |
-| `publish` job cancelled before it started | A third publish run started while one published and one waited; GitHub keeps only one waiting | Rerun the cancelled run once the others finish |
+| `publish` fails at "Publish npm binary packages" with `Cannot implicitly apply the "latest" tag` | The run's version is older than npm's `latest`; npm refused it at the first package, so nothing was published (seen when the 0.12.0 publish was rerun after 0.14.0) | Expected; do not rerun. That version stays off npm |
 | Publish job rejected by the `npm` environment | Run ref is not a `v*` tag or `main` | Dispatch from the release tag, or from `main` for npm-only recovery |
 | Main package on npm without matching platform packages | Partial publish | Do not announce success; inspect publish job logs |
 | `publish` fails at "Wait for npm to serve the platform packages" | npm accepted the platform packages but has not served them within 45 minutes; the main package is not published | Check the packages the error names with `npm view`; once each shows the version and its tarball downloads, rerun the failed jobs |

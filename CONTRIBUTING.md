@@ -274,8 +274,7 @@ and `.github/workflows/publish.yml` for publishing and verification.
    moves pending changesets into `apps/house/CHANGELOG.md` and bumps the version in
    `apps/house/package.json`.
 3. Review and merge the version PR; the merge creates the GitHub Release with that version's
-   changelog section and starts publishing, with no further approval. Publishing refuses a
-   version older than the one npm tags `latest`.
+   changelog section and starts publishing, with no further approval.
 4. Treat the green `verify-published` job as completion: it waits up to 45 minutes for npm to
    serve all five packages, then installs house from npm and starts its TUI, and checks the
    release archives against the `SHA256SUMS` asset and their provenance attestations.

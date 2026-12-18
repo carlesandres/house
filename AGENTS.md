@@ -183,19 +183,15 @@ The publish workflow:
 2. builds OpenTUI's native library without FFmpeg for each target, fresh, then builds each native
    target with it, runs its TUI startup and File Navigator mutation smoke, and
    uploads its platform package and its archive with the archive's `checksums.txt`,
-3. refuses to publish a version older than the version npm tags `latest`, before any package
-   (the npm it installs refuses to tag an older version `latest` too, but only package by
-   package); a version equal to `latest` is already on npm, so a rerun goes on and the publish
-   steps skip it,
-4. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
+3. for a tagged release, checks each target's archive against its `checksums.txt`, combines the
    four entries into `SHA256SUMS` in target order, and attests each archive's build provenance,
    failing before anything is published if an archive is missing, duplicated or mismatched,
-5. publishes the four platform packages, waits up to 45 minutes until npm serves each of them
+4. publishes the four platform packages, waits up to 45 minutes until npm serves each of them
    (`npm view` resolves it at the version and its tarball downloads), and only then publishes the
    main package, so the main package is never published before its platform packages download,
-6. uploads the four standalone archives and `SHA256SUMS` to the GitHub Release and checks they
+5. uploads the four standalone archives and `SHA256SUMS` to the GitHub Release and checks they
    are all there, and
-7. in `verify-published`, waits for npm to serve all five packages and checks each shows
+6. in `verify-published`, waits for npm to serve all five packages and checks each shows
    provenance, installs the main package from npm, starts its TUI, and for a tagged release
    downloads the archives, checks them against `SHA256SUMS` and runs `gh attestation verify` on
    each.
@@ -219,11 +215,10 @@ Keep that split when editing the workflow; build steps belong in `verify` or `bu
 
 The `npm` environment allows only `v*` tags and `main` (for recovery dispatch) and needs no
 approval. The platform build jobs do not use that environment. Only the final publish job does.
-Only one `publish` job runs at a time, across all refs, so no other run can move `latest` between
-the check above and the main package's publish. GitHub keeps one waiting run per group: a third
-run started while one publishes and one waits cancels the waiting one, which then needs a rerun.
-The version PR's `publish-dry-run` runs the same check, so a version PR whose version is not newer
-than npm's `latest` cannot merge.
+
+Two guards stop an older version from publishing. `release.yml` refuses to tag a version older
+than the latest tag. npm has also been observed to refuse to tag an older version `latest`: when
+the 0.12.0 publish was rerun after 0.14.0, it failed at its first package and published nothing.
 
 Repository Actions settings must allow GitHub Actions to create pull requests;
 the release workflow uses its scoped built-in token and no separate secret.
