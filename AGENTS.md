@@ -304,9 +304,10 @@ For a tagged release, dispatch from the tag so the four archives are rebuilt and
 gh workflow run publish.yml --ref vX.Y.Z
 ```
 
-A dispatch runs the `publish.yml` of the ref it starts from. Never dispatch from `v0.12.0` or
-`v0.13.0`: npm never got those versions, and their `publish.yml` predates the check against npm's
-`latest`, so it would publish them and move `latest` back.
+A dispatch, or publishing a GitHub Release, runs the `publish.yml` of that ref. Never dispatch
+from `v0.12.0` or `v0.13.0`, and never unpublish and publish their GitHub Releases again: npm never
+got those versions, and their `publish.yml` predates the check against npm's `latest`, so it would
+publish them and move `latest` back.
 
 A `main` dispatch remains available for npm-only recovery after confirming that
 `apps/house/package.json` is still the intended version. It does not attach
