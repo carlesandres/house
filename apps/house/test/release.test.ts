@@ -752,7 +752,12 @@ describe("release", () => {
 
 	test("refuses, in one line, to publish from main a version that was not released", () => {
 		type Change = NonNullable<Parameters<typeof runMainGuard>[0]>
-		const cases: { name: string; change: Change; reason: (target: string) => string | RegExp }[] = [
+		const cases: {
+			name: string
+			version?: string
+			change: Change
+			reason: (target: string) => string | RegExp
+		}[] = [
 			{
 				name: "tag missing",
 				change: ({ git }) => git("tag", "-d", "v1.2.3"),
@@ -765,6 +770,31 @@ describe("release", () => {
 					git("branch", "v1.2.3", target)
 				},
 				reason: () => "tag v1.2.3 does not exist",
+			},
+			{
+				name: "nested tag named like the missing tag",
+				change: ({ git, target }) => {
+					git("tag", "-d", "v1.2.3")
+					git("update-ref", "refs/tags/refs/tags/v1.2.3", target)
+				},
+				reason: () => "tag v1.2.3 does not exist",
+			},
+			{
+				name: "prerelease",
+				version: "1.2.4-beta.1",
+				change: ({ setVersion }) => setVersion("1.2.4-beta.1", newChangelog),
+				reason: () => "it is not a stable version",
+			},
+			{
+				// The lookup matches "version": only, so it misses the second commit's "version" : line.
+				name: "version set by a commit the lookup misses",
+				change: ({ write, commitAll }) => {
+					for (const version of ["1.2.4", "1.2.3"]) {
+						write("apps/house/package.json", `{\n\t"version" : "${version}"\n}\n`)
+						commitAll(`chore: set ${version}`)
+					}
+				},
+				reason: () => /^version commit [0-9a-f]{40} does not set it$/,
 			},
 			{
 				name: "tag on a later commit",
@@ -798,10 +828,10 @@ describe("release", () => {
 				reason: () => "could not find the commit that set it",
 			},
 		]
-		const before = "::error title=Publish refused::Not publishing 1.2.3 from main: "
 		const after =
 			". A version is published from main only after release.yml's release job has tagged it."
-		for (const { name, change, reason } of cases) {
+		for (const { name, version = "1.2.3", change, reason } of cases) {
+			const before = `::error title=Publish refused::Not publishing ${version} from main: `
 			const { exitCode, stdout, stderr, target } = runMainGuard(change)
 			expect({ name, exitCode, stdout }).toEqual({ name, exitCode: 1, stdout: "" })
 			const lines = stderr.split("\n").filter((line) => line && !line.startsWith("fatal: "))

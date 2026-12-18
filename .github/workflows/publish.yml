@@ -78,7 +78,7 @@ jobs:
           [[ "${target}" =~ ^[0-9a-f]{40}$ ]] || refuse "could not find the commit that set it"
           target_version="$(version_at "${target}")" || refuse "could not read the version at ${target}"
           [ "${target_version}" = "${version}" ] || refuse "version commit ${target} does not set it"
-          git rev-parse -q --verify "refs/tags/${tag}" >/dev/null || refuse "tag ${tag} does not exist"
+          git show-ref --verify --quiet "refs/tags/${tag}" || refuse "tag ${tag} does not exist"
           tag_commit="$(git rev-list -n 1 "refs/tags/${tag}")" || refuse "could not read tag ${tag}"
           [ "${tag_commit}" = "${target}" ] ||
             refuse "tag ${tag} points at ${tag_commit}, not ${target}, the commit on main that set it"
