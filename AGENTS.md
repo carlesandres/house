@@ -138,48 +138,70 @@ updates the `changeset-release/main` branch and its "chore: version packages" PR
 - deletes the consumed changeset files.
 
 The branch is rebuilt from `main` on every push, so it never goes stale and must not be edited by
-hand: fix wording in the changeset files on `main` instead. CI fails the version PR unless it is a
-single commit that only deletes changeset files, edits `apps/house/CHANGELOG.md`, and changes the
-`"version"` line of `apps/house/package.json`. Its commits are created through the
-GitHub API, so GitHub signs them. Pull requests created by the built-in token trigger no
-workflows, so `release.yml` dispatches `ci.yml` on the branch, and `ci.yml`'s `release-status` job
-posts a commit status for every required check listed in `RELEASE_REQUIRED_CHECKS`. They pass or
-fail together. If `main`'s required checks change, update that list too, or version PRs stay
-blocked. If a status is red, rerun the failed jobs; closing and reopening the PR won't clear it.
+hand: fix wording in the changeset files on `main` instead. Its commits are created through the
+GitHub API, so GitHub signs them.
+
+Pull requests created by the built-in token start no CI until someone approves the run, so
+`release.yml`'s `start-ci` job dispatches `ci.yml` on the branch. There, `version-pr-scope` checks
+that the PR is a single commit that only deletes changeset files, edits
+`apps/house/CHANGELOG.md`, and changes the `"version"` line of `apps/house/package.json`. If it
+passes, the rest of CI skips its work, which runs on the merged commit before anything is tagged
+(step 3). **A green check there means only that the scope check passed.** If it fails, every
+required check fails.
+
+- The jobs behind the required checks (`check`, `npm-install-smoke`, `target-smoke`) always run and
+  skip their steps one by one. Don't skip them with a job-level `if:`: a skipped matrix job reports
+  one check under its plain name, not the names the ruleset requires. So every step you add to them needs
+  `if: needs.version-pr-scope.result == 'skipped'` (`release.test.ts` checks this).
+- GitHub doesn't link a dispatched run to the PR, so `ci.yml`'s `release-status` job copies each
+  required job's real result to a commit status. It posts nothing for a job that didn't run. If
+  `main`'s required checks change, update its `RELEASE_REQUIRED_CHECKS` too, or version PRs stay
+  blocked.
+- If a status is red or missing, rerun the failed jobs of that `ci.yml` run; closing and reopening
+  the PR won't clear it.
 
 `changeset version` changes only the version in `apps/house/package.json`. Platform
 `optionalDependencies` remain on the last-published version so a frozen monorepo install works
 before the new packages exist. `createPublicPackageManifest` pins them to the release version in
 the published main package. Do not hand-edit those pins to an unpublished version.
 
-CI is the release gate: typecheck, lint, format check, dependency audit of shipped packages
+CI on the merged version commit is the release gate: typecheck, lint, format check, dependency audit of shipped packages
 (`bun run --cwd apps/house audit:shipped`), all-workspace tests, PTY coverage
 (`bun run test:pty`), GitHub API emulation, standalone build, TUI startup and mutation smoke, npm
-package staging, Node 22.0.0 and 26 install smokes, and on the version PR only, a dry run of `publish.yml`'s `npm publish` steps (`publish-dry-run`). Use `bun run npm:pack`, not root `npm pack`, to
+package staging, and Node 22.0.0 and 26 install smokes. Two things happen only on that commit: the
+audit fails the run instead of warning, and `publish-dry-run` does a dry run of `publish.yml`'s
+`npm publish` steps. Use `bun run npm:pack`, not root `npm pack`, to
 inspect the staged public package.
 
-Where each target is tested: the suite above, the preview smokes and the Node 22.0.0 and 26 install smokes run on linux-x64. The `target-smoke` jobs build the standalone binary on darwin-arm64, darwin-x64, linux-arm64 and linux-x64, each on its native runner, and run the TUI startup and File Navigator mutation smoke on it and on the installed npm tarballs, then the upgrade smoke test ("Upgrade smoke test" in `CONTRIBUTING.md`). They run on every PR, and any failure fails all of the version PR's required statuses, so it cannot merge. `publish.yml`'s `build-binary` runs the standalone smoke again on the exact binaries it publishes.
+Where each target is tested: the suite above, the preview smokes and the Node 22.0.0 and 26 install smokes run on linux-x64. The `target-smoke` jobs build the standalone binary on darwin-arm64, darwin-x64, linux-arm64 and linux-x64, each on its native runner, and run the TUI startup and File Navigator mutation smoke on it and on the installed npm tarballs, then the upgrade smoke test ("Upgrade smoke test" in `CONTRIBUTING.md`). They do that work on every PR except the version PR, and on every push to `main`, where a failure on the version commit stops the release. `publish.yml`'s `build-binary` runs the standalone smoke again on the exact binaries it publishes.
 
 Each binary embeds an OpenTUI native library that house builds without FFmpeg (`docs/adr/0005-build-opentui-native-without-ffmpeg.md`). In `ci.yml` and `publish.yml`, an `opentui-native` job per target builds it on that target's runner from the pins in `apps/house/dev/opentui-native.env`, and outputs the hash of its tar. The jobs that embed it check the tar against that hash first. CI caches the build by OpenTUI version, Zig version, target and the build scripts' hash; `publish.yml` always builds fresh. Keep OpenTUI's build code in that job (it guards against tampering between jobs, not against a malicious OpenTUI release; the pinned commit is the defence there), and keep `check`, `npm-install-smoke` and `target-smoke` on `if: ${{ !cancelled() }}`, so a failed build fails the required checks instead of skipping them, which GitHub counts as passing. An OpenTUI upgrade also updates `opentui-native.env` (see `CONTRIBUTING.md`).
 
 ### 3. Approve and watch publishing
 
-Review the version and changelog in the version PR, wait for CI, then merge it. On that push,
-`release.yml` sees a package version with no tag, extracts its section from
-`apps/house/CHANGELOG.md`, creates the GitHub Release at the commit that set the version, and
-dispatches `publish.yml` at the new tag. It refuses a version set by any commit other than the
+Review the version and changelog in the version PR. Check that the latest `ci.yml` run on `main`
+passed and that `bun run --cwd apps/house audit:shipped` passes on `main`, because a failure found
+after the merge usually costs the version number (see "Recovery and retry rules"). Then merge it.
+
+The push runs the full `ci.yml` on the merged commit. A later push to `main` does not cancel that
+run. When any `ci.yml` run on `main` finishes, a `workflow_run` event starts `release.yml`'s `release` job. It sees
+a package version with no tag and looks up the `ci.yml` run for the commit that set the version. It
+continues only if that run succeeded, `publish-dry-run` included. Then it extracts the version's
+section from `apps/house/CHANGELOG.md`, creates the GitHub Release at that commit, and dispatches
+`publish.yml` at the new tag. If that `ci.yml` run failed, was cancelled or can't be found, the job
+fails with one "Release refused" line and nothing is tagged, released or published. If it is still
+running, the job ends without releasing, and starts again when the run finishes.
+
+The `release` job refuses a version set by any commit other than the
 version PR's ("chore: version packages"); that subject check catches accidental bumps, not a
-determined committer. Before tagging, it finds the merged version PR (GitHub's pull requests for the
-commit, or the `(#N)` in the squash subject), fetches its head and refuses unless the commit's git
-tree equals that head's tree, so it never releases a combination CI did not test. If another PR
-merged after the version PR's CI ran, the trees differ and the job fails with one line saying so.
-The check proves only that the trees match; that CI passed on that head comes from `main`'s
-required checks. It fails if an existing tag for the version points anywhere but the `main`
+determined committer. It fails if an existing tag for the version points anywhere but the `main`
 commit that set the version. `publish.yml` refuses a run whose commit is not on `main`. No
 `release.yml` job has `id-token`, so none can publish to npm itself. Only the `version` job
 installs dependencies and runs the Changesets CLI, and its token has no `actions` permission, so
-dependency code there cannot use it to dispatch `publish.yml`. Keep that split when editing the
-workflow.
+dependency code there cannot use it to dispatch `publish.yml`. `workflow_run` gives the `release` job
+a write token even when a fork's pull request started `ci.yml`, so that job runs only for pushes to
+this repo, checks out only `main`, and must never download an artifact or cache from the run that
+started it. Keep both rules when editing the workflow.
 
 The publish workflow:
 
@@ -278,7 +300,15 @@ house --version
 
 ### Recovery and retry rules
 
-If the release job fails, rerun it. Before the GitHub Release exists, a rerun creates it. After
+If `ci.yml` fails on the version commit, nothing has been tagged or published. For a temporary
+failure, rerun it (`gh run rerun <run-id> --failed`): if it passes, the `release` job starts by itself
+and releases the same version. A real failure, such as a bug or a new advisory, can't be fixed on that
+commit, so its version is never released: fix it on `main` in a PR **with a changeset**, even if the fix is only an
+entry in `audit-exceptions.json`, because only a changeset opens the next version PR. Until the next
+version PR is merged, the `release` job fails after every `ci.yml` run on `main`, with the same line. The
+skipped version keeps its section in `apps/house/CHANGELOG.md`.
+
+If the release job fails for another reason, rerun it. Before the GitHub Release exists, a rerun creates it. After
 that, a rerun (attempt 2 or later) dispatches `publish.yml` again when npm does not yet have the
 version, so it also covers a failed dispatch. A release job that fails because a tag is not on
 `main`, or because a tag has no GitHub Release, means someone created that tag outside the flow:
@@ -308,13 +338,8 @@ release archives. Tagged asset uploads use `--clobber`.
 
 A tagged publish that fails because of a bug in `publish.yml` itself can't be fixed by a rerun, which reuses the tag's workflow: fix it on `main`, confirm no shipped file changed since the tag, dispatch from `main` to publish npm, and after `verify-published` passes, dispatch from the tag to attach the archives.
 
-If the release job refuses because the merged commit's tree differs from the version PR's
-tested head, rerunning it refuses again. Nothing was tagged or published. Merge the next version
-PR, which `release.yml` rebuilds on the new `main`, once its CI passes. It is rebuilt only while
-changeset files are pending; if none are, add one in a PR to get a new version PR.
-
 If the version PR is missing although changeset files are pending, rerun the latest
-`release.yml` run on `main`.
+`release.yml` run started by a push (`gh run list --workflow release.yml --event push`).
 
 ### Trusted Publisher and Homebrew status
 

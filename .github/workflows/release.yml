@@ -1,27 +1,43 @@
 name: release
 
+# A push to main updates the version pull request. Each finished ci.yml run on main then starts the
+# release job, which tags the version on main if ci.yml passed on the commit that set it.
 on:
   push:
+    branches: [main]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
 
 permissions:
   contents: read
 
+# GitHub keeps one waiting run per group and cancels the older one. Each event gets its own group so
+# neither job's runs cancel the other's. The second part keeps out ci.yml runs of pull requests from
+# a fork's main branch, which the branches filter lets through and the release job skips.
 concurrency:
-  group: release
+  group: release-${{ github.event_name }}-${{ github.event.workflow_run.event }}
   cancel-in-progress: false
 
 jobs:
+  # workflow_run gives this job a write token whatever started ci.yml, so it only takes main's code
+  # and reads nothing that ci.yml produced except its result.
   release:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
       contents: write
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The newest commit, not the one ci.yml ran on: a later run may replace a waiting one, so
+          # each run must see the latest version.
+          ref: main
           fetch-depth: 0
           persist-credentials: false
 
@@ -80,30 +96,34 @@ jobs:
             echo "Version ${version} was set by \"${subject}\", not the version pull request" >&2
             exit 1
           fi
-          # CI tested the version PR's head, not the squash commit. Tag only if their trees match.
+          # Tag only a commit that ci.yml passed on, publish rehearsal included.
           refuse() {
             echo "::error title=Release refused::Not releasing ${tag}: $1" >&2
             exit 1
           }
-          pr="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${target}/pulls" --jq \
-            ".[] | select(.merge_commit_sha == \"${target}\" and .head.ref == \"changeset-release/main\") | .number" |
-            head -n 1)" || pr=""
-          if [ -z "${pr}" ] && [[ "$(git log -1 --format=%s "${target}")" =~ \(#([0-9]+)\)$ ]]; then
-            pr="${BASH_REMATCH[1]}"
-          fi
-          [[ "${pr}" =~ ^[0-9]+$ ]] || refuse "no merged version pull request found for ${target}."
-          head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq "select(.merged_at != null and
-            .merge_commit_sha == \"${target}\" and .head.repo.full_name == \"${GITHUB_REPOSITORY}\" and
-            .head.ref == \"changeset-release/main\") | .head.sha")" || head_sha=""
-          [[ "${head_sha}" =~ ^[0-9a-f]{40}$ ]] ||
-            refuse "#${pr} is not the version pull request merged as ${target}."
-          git fetch --no-tags --quiet origin "refs/pull/${pr}/head" || true
-          tested="$(git rev-parse -q --verify "${head_sha}^{tree}")" ||
-            refuse "cannot fetch ${head_sha}, the head CI tested on #${pr}."
-          if [ "$(git rev-parse "${target}^{tree}")" != "${tested}" ]; then
-            refuse "${target} differs from ${head_sha}, the head CI tested on #${pr}, because main changed after CI ran; merge the next version pull request once its CI passes."
-          fi
-          echo "${target} has the same tree as ${head_sha}, the head CI tested on #${pr}."
+          actions="repos/${GITHUB_REPOSITORY}/actions"
+          run_id="$(gh api "${actions}/workflows/ci.yml/runs?event=push&branch=main&head_sha=${target}" \
+            --jq "[.workflow_runs[] | select(.head_sha == \"${target}\" and .event == \"push\" and
+              .head_branch == \"main\")][0].id // empty")" || run_id=""
+          [[ "${run_id}" =~ ^[0-9]+$ ]] || refuse "found no ci.yml run for the push of ${target}."
+          result="$(gh api "${actions}/runs/${run_id}" --jq '"\(.status) \(.conclusion)"')" || result=""
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+          case "${result}" in
+            "completed success") ;;
+            "queued "* | "in_progress "* | "pending "* | "requested "* | "waiting "*)
+              echo "Not releasing ${tag} yet: ci.yml is still running on ${target}, and starts this again when it finishes: ${run_url}"
+              exit 0
+              ;;
+            "completed "*)
+              refuse "ci.yml ended with \"${result#completed }\" on ${target}; rerun it if the failure was temporary: ${run_url}"
+              ;;
+            *) refuse "could not read the result of ${run_url}" ;;
+          esac
+          rehearsed="$(gh api "${actions}/runs/${run_id}/jobs?filter=all&per_page=100" \
+            --jq '.jobs[] | select(.name == "publish-dry-run" and .conclusion == "success") | .id' \
+            --paginate)" || rehearsed=""
+          [ -n "${rehearsed}" ] || refuse "publish-dry-run did not pass in ${run_url}"
+          echo "ci.yml passed on ${target}: ${run_url}"
           notes="${RUNNER_TEMP}/release-notes.md"
           awk -v heading="## ${version}" '
             $0 == heading { found = 1; next }
@@ -124,6 +144,7 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
   version:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

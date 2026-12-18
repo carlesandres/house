@@ -62,7 +62,7 @@ into a temporary npm prefix unless CI supplies its already-installed `house` pat
 removes Bun from `PATH` and exercises the embedded static Parcel binding through filesystem mutations.
 Between the two, `dev/smoke-code-highlighting.ts` opens a document with a fenced code block three times. Each time, headings, bold, inline code and lists must be formatted. With Tree-sitter working, the code block must be coloured; with `OTUI_TREE_SITTER_WORKER_PATH` pointing at a missing file, and at a worker that fails to start, house must keep running and the code block must show in one colour. House runs no Tree-sitter check of its own, so these checks are what catches an OpenTUI change that makes a broken Tree-sitter show raw Markdown.
 
-CI runs both File Navigator smokes and the upgrade smoke test on every PR on all four release targets (darwin-arm64, darwin-x64, linux-arm64, linux-x64), each on its native runner, and on pushes to `main`. These `smoke <target>` jobs are required on every PR, including the version PR. The rest of CI, including the preview smokes, runs on linux-x64 only.
+CI runs both File Navigator smokes and the upgrade smoke test on every PR on all four release targets (darwin-arm64, darwin-x64, linux-arm64, linux-x64), each on its native runner, and on pushes to `main`. These `smoke <target>` jobs are required on every PR. On the version PR they report without doing the smokes, which run on its merged commit before the release is tagged. The rest of CI, including the preview smokes, runs on linux-x64 only.
 
 Versioned Git hooks live in `.githooks/`. `pnpm install` activates them (the `prepare` script in `package.json` sets `core.hooksPath`). The pre-commit hook runs `format:check` and `lint` so the cheap CI gates don't bite you on PR review. The pre-push hook fetches `origin/main` and blocks stale branch pushes; it is only a safeguard and does not merge, rebase, or run tests. If a hook blocks, prefer fixing the underlying issue over bypassing it.
 
@@ -273,8 +273,12 @@ and `.github/workflows/publish.yml` for publishing and verification.
 2. After that PR merges, `release.yml` opens or updates the "chore: version packages" PR. It
    moves pending changesets into `apps/house/CHANGELOG.md` and bumps the version in
    `apps/house/package.json`.
-3. Review and merge the version PR; the merge creates the GitHub Release with that version's
-   changelog section and starts publishing.
+   CI on that PR only checks that it changes nothing but the version, the changelog and changesets.
+   The other required checks still report, but skip their work.
+3. Review and merge the version PR. The full CI then runs on the merged commit. If it passes,
+   `release.yml` creates the GitHub Release with that version's changelog section and starts
+   publishing. If it fails, nothing is tagged or published; if a rerun passes, the release goes
+   ahead with the same version.
 4. Approve the `npm` environment's deployment when the publish workflow waits for it: its
    `publish` job can't start until the maintainer does.
 5. Treat the green `verify-published` job as completion: it waits up to 45 minutes for npm to
@@ -291,7 +295,7 @@ dependencies.
 
 `bun run --cwd apps/house audit:shipped` runs `pnpm audit` and fails on high or critical advisories in dependencies that ship in house. A package ships when a workspace package lists it in `dependencies` or `optionalDependencies`, or when its `src/` imports it: the build bundles `src/`, so devDependencies such as `mermaid` ship too. Every workspace package counts as bundled into house. Test-only tooling such as `tuistory` does not count.
 
-CI runs the audit on every pull request and on pushes to `main`, but only the version pull request fails on it; elsewhere it reports warnings. The version pull request's result dates from its last CI run, so rerun that run before merging a version pull request that has waited for days. The audit also reports a problem when it cannot read pnpm's report, so a pnpm upgrade that changes the report format fails the version pull request, and warns on the upgrade's own pull request when the report lists any advisory. Fix an advisory by updating the dependency on `main` (a release newer than a week needs `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`). If no fix exists or the vulnerable code is unreachable, accept it in `apps/house/dev/audit-exceptions.json`, not in pnpm's `auditConfig`, which the audit rejects:
+CI runs the audit on every pull request except the version pull request, and on pushes to `main`. It fails only on the merged version commit, before the release is tagged; elsewhere it reports warnings. An advisory found there stops the release, and the fix needs a new version, so run the audit on `main` before merging a version pull request. The audit also reports a problem when it cannot read pnpm's report, so a pnpm upgrade that changes the report format fails the version commit, and warns on the upgrade's own pull request when the report lists any advisory. Fix an advisory by updating the dependency on `main` (a release newer than a week needs `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`). If no fix exists or the vulnerable code is unreachable, accept it in `apps/house/dev/audit-exceptions.json`, not in pnpm's `auditConfig`, which the audit rejects. After a failed release, either fix also needs a changeset, so that a new version pull request opens:
 
 ```json
 [{ "advisory": "GHSA-xxxx-xxxx-xxxx", "reason": "Why house is not affected", "expires": "2026-12-31" }]

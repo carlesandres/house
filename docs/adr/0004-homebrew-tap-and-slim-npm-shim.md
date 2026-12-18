@@ -43,7 +43,7 @@ Windows stays unsupported until the Windows support epic is resolved.
 
 All three channels ship the same native builds, so testing those builds is what matters:
 
-- The standalone and npm-install smokes run on all four targets before the version PR can merge (#337).
+- The standalone and npm-install smokes run on all four targets before a release is tagged (#337, #465).
 - Release builds fail when Bun differs from `.bun-version` (#339).
 - Every CI, release and publish job has a timeout (#340).
 - Later: publish to npm `next`, verify every target, then promote to `latest` (#341).
@@ -58,7 +58,7 @@ All three channels ship the same native builds, so testing those builds is what 
 | Drop npm                                                 | Rejected     | npm reaches users without Homebrew; dropping it strands existing installs                        |
 | Require Bun (`bunx house`)                               | Rejected     | Brings back the runtime requirement the native binaries removed                                  |
 | Keep npm as it is                                        | Rejected     | Dependencies the shim never runs, misleading `--version`, unenforced Node version                |
-| Upload version PR builds for a manual try before merging | Rejected     | #337 runs the real binary on every target before merging, without relying on someone remembering |
+| Upload version PR builds for a manual try before merging | Rejected     | #337 runs the real binary on every target before tagging, without relying on someone remembering |
 
 ## Consequences
 
