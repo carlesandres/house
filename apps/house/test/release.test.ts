@@ -18,8 +18,20 @@ import { releaseTargets } from "../dev/release-targets.ts"
 const repoFile = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8")
 
-type WorkflowStep = { name?: string; uses?: string; run?: string; with?: Record<string, string> }
-type WorkflowJob = { permissions?: Record<string, string>; steps: WorkflowStep[] }
+type WorkflowStep = {
+	name?: string
+	if?: string
+	uses?: string
+	run?: string
+	with?: Record<string, string>
+}
+type WorkflowJob = {
+	name?: string
+	if?: string
+	permissions?: Record<string, string>
+	env?: Record<string, string>
+	steps: WorkflowStep[]
+}
 
 const publishJobs = () =>
 	(
@@ -205,6 +217,297 @@ const runPublishStep = (
 const visibleFrom = (state: string, pkg: string, call: number) =>
 	writeFileSync(join(state, `${npmKey(pkg)}.visible-from`), String(call))
 
+const releaseJobs = () =>
+	(
+		Bun.YAML.parse(repoFile(".github/workflows/release.yml")) as {
+			jobs: Record<string, WorkflowJob>
+		}
+	).jobs
+
+type CiJob = WorkflowJob & {
+	needs?: string | string[]
+	strategy?: { matrix: { "node-version"?: (string | number)[]; include?: { target: string }[] } }
+}
+
+const ciJobs = () =>
+	(Bun.YAML.parse(repoFile(".github/workflows/ci.yml")) as { jobs: Record<string, CiJob> }).jobs
+
+// The required checks in main's ruleset.
+const requiredChecks = [
+	"check",
+	"npm-install-smoke (22.0.0)",
+	"npm-install-smoke (26)",
+	"smoke darwin-arm64",
+	"smoke darwin-x64",
+	"smoke linux-arm64",
+	"smoke linux-x64",
+]
+const requiredJobs = ["check", "npm-install-smoke", "target-smoke"]
+
+// True in every run except the version pull request's.
+const fullRun = "needs.version-pr-scope.result == 'skipped'"
+
+const oneLine = (expression?: string) => expression?.replace(/\s+/g, " ").trim()
+
+// ci.yml's condition for the push of a merged version pull request.
+const versionCommit =
+	"github.event_name == 'push' && " +
+	"startsWith(github.event.head_commit.message, 'chore: version packages')"
+
+// A stand-in for gh: `gh api <path> --jq <filter>` runs jq on the file in $FAKE_GH named after the
+// path with every / ? & = as _ (absent: a 404). A file of that name ending in .error makes the call
+// fail with its text instead. Every other call is logged to $FAKE_GH/calls.
+const fakeGh = `#!/bin/sh
+if [ "$1" = api ] && [ "$3" = --jq ]; then
+  file="$FAKE_GH/$(printf '%s' "$2" | tr '/?&=' '____').json"
+  [ ! -f "$file.error" ] || { cat "$file.error" >&2; exit 1; }
+  [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+  exec jq -r "$4" "$file"
+fi
+echo "$*" >> "$FAKE_GH/calls"
+`
+
+const writeFakeGh = (dir: string) => {
+	const state = join(dir, "gh")
+	const bin = join(dir, "bin")
+	for (const path of [state, bin]) mkdirSync(path)
+	writeFileSync(join(bin, "gh"), fakeGh)
+	chmodSync(join(bin, "gh"), 0o755)
+	const calls = join(state, "calls")
+	return {
+		state,
+		env: { PATH: `${bin}:${process.env.PATH}`, FAKE_GH: state },
+		calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+	}
+}
+
+const oldChangelog = "# @carlesandres/house\n\n## 1.2.2\n\n- Old.\n"
+const newChangelog = "# @carlesandres/house\n\n## 1.2.3\n\n- New.\n\n## 1.2.2\n\n- Old.\n"
+
+// A repo whose main has 1.2.2 tagged and one pending changeset.
+const createReleaseRepo = (repo: string) => {
+	mkdirSync(repo)
+	const git = (...args: string[]) => {
+		const result = Bun.spawnSync(["git", ...args], {
+			cwd: repo,
+			env: {
+				...process.env,
+				GIT_AUTHOR_NAME: "t",
+				GIT_AUTHOR_EMAIL: "t@example.com",
+				GIT_COMMITTER_NAME: "t",
+				GIT_COMMITTER_EMAIL: "t@example.com",
+			},
+		})
+		if (result.exitCode !== 0) throw new Error(result.stderr.toString())
+		return result.stdout.toString().trim()
+	}
+	const write = (path: string, content: string) => {
+		mkdirSync(join(repo, path, ".."), { recursive: true })
+		writeFileSync(join(repo, path), content)
+	}
+	const setVersion = (version: string, changelog: string) => {
+		write(
+			"apps/house/package.json",
+			`{\n\t"name": "@carlesandres/house",\n\t"version": "${version}",\n\t"private": true\n}\n`,
+		)
+		write("apps/house/CHANGELOG.md", changelog)
+	}
+	const commitAll = (message: string) => {
+		git("add", "-A")
+		git("commit", "-q", "--no-verify", "-m", message)
+		return git("rev-parse", "HEAD")
+	}
+	git("init", "-q", "-b", "main")
+	setVersion("1.2.2", oldChangelog)
+	write(".changeset/README.md", "# Changesets\n")
+	write(".changeset/new-thing.md", "New.\n")
+	commitAll("chore: version packages (#5)")
+	git("tag", "v1.2.2")
+	return { git, write, setVersion, commitAll }
+}
+
+type CiRun = {
+	status: string
+	conclusion: string | null
+	jobs: { name: string; conclusion: string | null }[]
+}
+
+const passedRun: CiRun = {
+	status: "completed",
+	conclusion: "success",
+	jobs: [
+		{ name: "check", conclusion: "success" },
+		{ name: "publish-dry-run", conclusion: "success" },
+	],
+}
+
+// Runs release.yml's release step on a main whose version commit sets 1.2.3. `ci` is ci.yml's run
+// for that commit (undefined: none), `laterMerge` adds another commit on top of it, and `listed`
+// overrides what GitHub lists for the run.
+const runReleaseStep = (
+	ci: CiRun | undefined,
+	{
+		laterMerge = false,
+		subject = "chore: version packages (#7)",
+		listed = {},
+	}: { laterMerge?: boolean; subject?: string; listed?: Record<string, unknown> | undefined } = {},
+) => {
+	const run = stepNamed(releaseJobs().release!, "Release a new package version").run!
+	const dir = mkdtempSync(join(tmpdir(), "house-release-tag-"))
+	try {
+		const repo = join(dir, "repo")
+		const { write, setVersion, commitAll } = createReleaseRepo(repo)
+		setVersion("1.2.3", newChangelog)
+		const target = commitAll(subject)
+		if (laterMerge) {
+			write("apps/house/src/later.ts", "export const later = true\n")
+			commitAll("fix: merged after the version commit (#8)")
+		}
+		const gh = writeFakeGh(dir)
+		const api = (path: string, body: unknown) =>
+			writeFileSync(
+				join(gh.state, `repos/carlesandres/house/actions/${path}.json`.replace(/[/?&=]/g, "_")),
+				JSON.stringify(body),
+			)
+		const entry = { id: 42, head_sha: target, event: "push", head_branch: "main", ...listed }
+		api(`workflows/ci.yml/runs?event=push&branch=main&head_sha=${target}`, {
+			workflow_runs: ci ? [entry] : [],
+		})
+		if (ci) {
+			api("runs/42", { status: ci.status, conclusion: ci.conclusion })
+			api("runs/42/jobs?filter=all&per_page=100", {
+				jobs: ci.jobs.map((job, index) => ({ id: index + 1, ...job })),
+			})
+		}
+		const result = Bun.spawnSync(["bash", "-c", run], {
+			cwd: repo,
+			env: {
+				...process.env,
+				...gh.env,
+				GITHUB_REPOSITORY: "carlesandres/house",
+				GITHUB_RUN_ATTEMPT: "1",
+				GITHUB_SERVER_URL: "https://github.com",
+				GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
+				RUNNER_TEMP: dir,
+			},
+		})
+		return {
+			exitCode: result.exitCode,
+			stdout: result.stdout.toString(),
+			stderr: result.stderr.toString(),
+			calls: gh.calls(),
+			target,
+			released: [
+				`release create v1.2.3 --target ${target} --title v1.2.3 --notes-file ${join(dir, "release-notes.md")}`,
+				"workflow run publish.yml --ref v1.2.3",
+			],
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+const mainGuard = "Verify main's version was released"
+
+// Runs publish.yml's check of a dispatch from main, where 1.2.3 is tagged, released and followed by
+// another merge. `change` then breaks one of those.
+const runMainGuard = (
+	change: (
+		fixture: ReturnType<typeof createReleaseRepo> & {
+			dir: string
+			target: string
+			releaseFile: string
+		},
+	) => void = () => {},
+) => {
+	const dir = mkdtempSync(join(tmpdir(), "house-publish-main-"))
+	try {
+		const repo = join(dir, "repo")
+		const tools = createReleaseRepo(repo)
+		tools.setVersion("1.2.3", newChangelog)
+		const target = tools.commitAll("chore: version packages (#7)")
+		tools.git("tag", "v1.2.3")
+		tools.write(".github/workflows/publish.yml", "name: fixed\n")
+		tools.commitAll("ci: fix publish.yml (#8)")
+		const gh = writeFakeGh(dir)
+		const releaseFile = join(gh.state, "repos_carlesandres_house_releases_tags_v1.2.3.json")
+		writeFileSync(releaseFile, JSON.stringify({ tag_name: "v1.2.3", draft: false }))
+		change({ ...tools, dir, target, releaseFile })
+		const run = stepNamed(publishJobs().verify!, mainGuard).run!
+		const result = Bun.spawnSync(["bash", "-c", run], {
+			cwd: repo,
+			env: { ...process.env, ...gh.env, GITHUB_REPOSITORY: "carlesandres/house" },
+		})
+		return {
+			exitCode: result.exitCode,
+			stdout: result.stdout.toString(),
+			stderr: result.stderr.toString(),
+			target,
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+// Runs the version pull request's scope check on a commit made by `change` on top of main.
+const runScopeCheck = (change: (repo: ReturnType<typeof createReleaseRepo>) => void) => {
+	const dir = mkdtempSync(join(tmpdir(), "house-version-pr-scope-"))
+	try {
+		const repo = join(dir, "repo")
+		const tools = createReleaseRepo(repo)
+		tools.git("update-ref", "refs/remotes/origin/main", "HEAD")
+		tools.git("rm", "-q", ".changeset/new-thing.md")
+		tools.setVersion("1.2.3", newChangelog)
+		change(tools)
+		tools.commitAll("chore: version packages")
+		const run = stepNamed(
+			ciJobs()["version-pr-scope"]!,
+			"Limit the version pull request to release files",
+		).run!
+		const result = Bun.spawnSync(["bash", "-c", run], { cwd: repo })
+		return { exitCode: result.exitCode, stdout: result.stdout.toString() }
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+// Runs release-status's step for a run whose jobs ended with `conclusions` (null: no conclusion yet).
+const runStatusStep = (conclusions: Record<string, string | null>) => {
+	const job = ciJobs()["release-status"]!
+	const dir = mkdtempSync(join(tmpdir(), "house-version-pr-status-"))
+	try {
+		const gh = writeFakeGh(dir)
+		writeFileSync(
+			join(
+				gh.state,
+				"repos_carlesandres_house_actions_runs_42_jobs_filter_latest_per_page_100.json",
+			),
+			JSON.stringify({
+				jobs: Object.entries(conclusions).map(([name, conclusion], index) => ({
+					name,
+					conclusion,
+					html_url: `https://github.com/job/${index}`,
+				})),
+			}),
+		)
+		const step = stepNamed(job, "Copy each required check's result to a commit status")
+		const result = Bun.spawnSync(["bash", "-c", step.run!], {
+			cwd: dir,
+			env: {
+				...process.env,
+				...gh.env,
+				...job.env,
+				GITHUB_REPOSITORY: "carlesandres/house",
+				GITHUB_RUN_ID: "42",
+				GITHUB_SHA: "a".repeat(40),
+			},
+		})
+		return { exitCode: result.exitCode, stdout: result.stdout.toString(), calls: gh.calls() }
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
 type ChangelogFunctions = {
 	getReleaseLine: (changeset: { summary: string }) => Promise<string>
 	getDependencyReleaseLine: () => Promise<string>
@@ -266,8 +569,6 @@ describe("release", () => {
 		expect(release).not.toContain("id-token")
 		expect(release).toContain('--notes-file "${notes}"')
 		expect(release).toContain('gh workflow run publish.yml --ref "${tag}"')
-		expect(release).toContain("gh workflow run ci.yml")
-		expect(release).toContain("--ref changeset-release/main")
 	})
 
 	test("keeps the job token out of every checkout's git config", () => {
@@ -305,12 +606,14 @@ describe("release", () => {
 			"version",
 			"start-ci",
 		])
-		const [releaseJob, versionJob, startCiJob] = jobs as [string, string, string]
+		const [releaseJob, versionJob, startJob] = jobs as [string, string, string]
 		expect(versionJob).not.toContain("actions: write")
 		expect(versionJob).toContain("pnpm install --frozen-lockfile --ignore-scripts")
 		expect(versionJob).toContain("changesets/action/version@")
-		for (const job of [releaseJob, startCiJob]) {
-			expect(job).toContain("actions: write")
+		expect(releaseJob).toContain("actions: write")
+		expect(startJob).toContain("gh workflow run ci.yml")
+		expect(startJob).toContain("--ref changeset-release/main")
+		for (const job of [releaseJob, startJob]) {
 			expect(job).not.toMatch(/pnpm|npx|node_modules|setup-node|changesets\/action|actions\/cache/)
 		}
 	})
@@ -353,7 +656,7 @@ describe("release", () => {
 		)
 	})
 
-	test("dry-runs publish.yml's exact npm publish steps on the version PR without a publish token", () => {
+	test("dry-runs publish.yml's exact npm publish steps on the version commit without a publish token", () => {
 		type Job = WorkflowJob & {
 			if?: string
 			needs?: string[]
@@ -398,11 +701,8 @@ describe("release", () => {
 			names.indexOf("Publish npm binary packages"),
 		)
 
-		const versionPr =
-			"github.ref_name == 'changeset-release/main' || github.head_ref == 'changeset-release/main'"
-		const oneLine = (expression?: string) => expression?.replace(/\s+/g, " ").trim()
 		expect(oneLine(dryRun.if)).toBe(
-			`\${{ !cancelled() && (${versionPr}) && ` +
+			`\${{ !cancelled() && ${versionCommit} && ` +
 				"needs.check.result == 'success' && needs.target-smoke.result == 'success' }}",
 		)
 		const upload = (job: Job, name: string) =>
@@ -412,9 +712,8 @@ describe("release", () => {
 			[ci.jobs["target-smoke"]!, publishJobs()["build-binary"]!, "Upload npm binary package"],
 		] as const) {
 			expect(upload(job, name).with).toEqual(upload(publishJob, name).with)
-			expect(oneLine(upload(job, name).if)).toBe(versionPr)
+			expect(upload(job, name).if).toBe("env.VERSION_COMMIT == 'true'")
 		}
-		expect(ci.jobs["release-status"]!.needs).toContain("publish-dry-run")
 	})
 
 	test("names only the published package in changesets", () => {
@@ -444,20 +743,285 @@ describe("release", () => {
 		)
 	})
 
-	test("limits the version pull request to release files", () => {
-		const ci = repoFile(".github/workflows/ci.yml")
-		expect(ci).toContain("version-pr-scope:")
-		expect(ci).toContain("github.event.pull_request.head.repo.full_name == github.repository)")
-		expect(ci).toContain('[ "$(git rev-list --count "${base}..HEAD")" != 1 ]')
-		expect(ci).toContain("needs: [version-pr-scope, opentui-native]\n    if: ${{ !cancelled() }}")
-		expect(ci).toContain("if: needs.version-pr-scope.result == 'failure'")
-		expect(ci).toContain(
-			"needs: [version-pr-scope, check, npm-install-smoke, target-smoke, publish-dry-run]",
-		)
-		expect(ci).toContain('[ "${SCOPE_RESULT}" = "success" ]')
+	test("publishes from main a version that the release job released", () => {
+		const released = runMainGuard()
+		expect(released.stderr).toBe("")
+		expect(released.exitCode).toBe(0)
+		expect(released.stdout).toBe(`v1.2.3 is released at ${released.target}.\n`)
 	})
 
-	test("smokes the standalone and installed binary on every release target before the version PR merges", () => {
+	test("refuses, in one line, to publish from main a version that was not released", () => {
+		type Change = NonNullable<Parameters<typeof runMainGuard>[0]>
+		const cases: {
+			name: string
+			version?: string
+			change: Change
+			reason: (target: string) => string | RegExp
+		}[] = [
+			{
+				name: "tag missing",
+				change: ({ git }) => git("tag", "-d", "v1.2.3"),
+				reason: () => "tag v1.2.3 does not exist",
+			},
+			{
+				name: "branch named like the missing tag",
+				change: ({ git, target }) => {
+					git("tag", "-d", "v1.2.3")
+					git("branch", "v1.2.3", target)
+				},
+				reason: () => "tag v1.2.3 does not exist",
+			},
+			{
+				name: "nested tag named like the missing tag",
+				change: ({ git, target }) => {
+					git("tag", "-d", "v1.2.3")
+					git("update-ref", "refs/tags/refs/tags/v1.2.3", target)
+				},
+				reason: () => "tag v1.2.3 does not exist",
+			},
+			{
+				name: "prerelease",
+				version: "1.2.4-beta.1",
+				change: ({ setVersion }) => setVersion("1.2.4-beta.1", newChangelog),
+				reason: () => "it is not a stable version",
+			},
+			{
+				// The lookup matches "version": only, so it misses the second commit's "version" : line.
+				name: "version set by a commit the lookup misses",
+				change: ({ write, commitAll }) => {
+					for (const version of ["1.2.4", "1.2.3"]) {
+						write("apps/house/package.json", `{\n\t"version" : "${version}"\n}\n`)
+						commitAll(`chore: set ${version}`)
+					}
+				},
+				reason: () => /^version commit [0-9a-f]{40} does not set it$/,
+			},
+			{
+				name: "tag on a later commit",
+				change: ({ git }) => git("tag", "-f", "v1.2.3", "HEAD"),
+				reason: (target) =>
+					new RegExp(
+						`^tag v1\\.2\\.3 points at (?!${target})[0-9a-f]{40}, not ${target}, the commit on main that set it$`,
+					),
+			},
+			{
+				name: "tag without a release",
+				change: ({ releaseFile }) => rmSync(releaseFile),
+				reason: () => "tag v1.2.3 has no GitHub Release",
+			},
+			{
+				name: "draft release",
+				change: ({ releaseFile }) =>
+					writeFileSync(releaseFile, JSON.stringify({ tag_name: "v1.2.3", draft: true })),
+				reason: () => "could not read the GitHub Release of v1.2.3",
+			},
+			{
+				name: "release lookup failure",
+				change: ({ releaseFile }) =>
+					writeFileSync(`${releaseFile}.error`, "gh: Bad Gateway (HTTP 502)\n"),
+				reason: () =>
+					"could not look up the GitHub Release of v1.2.3 (gh: Bad Gateway (HTTP 502))",
+			},
+			{
+				name: "history lookup failure",
+				change: ({ dir }) => rmSync(join(dir, "repo/.git"), { recursive: true }),
+				reason: () => "could not find the commit that set it",
+			},
+		]
+		const after =
+			". A version is published from main only after release.yml's release job has tagged it."
+		for (const { name, version = "1.2.3", change, reason } of cases) {
+			const before = `::error title=Publish refused::Not publishing ${version} from main: `
+			const { exitCode, stdout, stderr, target } = runMainGuard(change)
+			expect({ name, exitCode, stdout }).toEqual({ name, exitCode: 1, stdout: "" })
+			const lines = stderr.split("\n").filter((line) => line && !line.startsWith("fatal: "))
+			expect({ name, lines: lines.length }).toEqual({ name, lines: 1 })
+			expect(lines[0]!.startsWith(before) && lines[0]!.endsWith(after)).toBe(true)
+			const said = lines[0]!.slice(before.length, -after.length)
+			const expected = reason(target)
+			if (typeof expected === "string") expect(said).toBe(expected)
+			else expect(said).toMatch(expected)
+		}
+	})
+
+	test("checks only main dispatches for a release, before installing dependencies", () => {
+		const mainDispatch =
+			"github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+		const { steps, permissions } = publishJobs().verify!
+		const guard = stepNamed(publishJobs().verify!, mainGuard)
+		expect(guard.if).toBe(mainDispatch)
+		expect(permissions).toBeUndefined()
+		// The step needs main's history and tags. '0' is a string because 0 counts as false.
+		const checkoutAt = steps.findIndex((step) => step.uses?.startsWith("actions/checkout@"))
+		expect(String(steps[checkoutAt]!.with!["fetch-depth"])).toBe(
+			`\${{ ${mainDispatch} && '0' || '1' }}`,
+		)
+		expect(steps[checkoutAt + 1]!.name).toBe(mainGuard)
+	})
+
+	test("finds the version commit the same way in publish.yml and release.yml", () => {
+		const lookup = (run: string) => [
+			run.match(/^version_at\(\) \{\n[\s\S]*?^\}$/m)?.[0],
+			run.match(/^target="\$\(git log [\s\S]*? -- apps\/house\/package\.json\)"/m)?.[0],
+		]
+		const release = lookup(stepNamed(releaseJobs().release!, "Release a new package version").run!)
+		for (const part of release) expect(part).toBeString()
+		expect(lookup(stepNamed(publishJobs().verify!, mainGuard).run!)).toEqual(release)
+	})
+
+	test("tags a version only after ci.yml passed on the commit that set it", () => {
+		const passed = runReleaseStep(passedRun)
+		expect(passed.stderr).toBe("")
+		expect(passed.exitCode).toBe(0)
+		expect(passed.calls).toEqual(passed.released)
+
+		// A later merge's run also releases a version whose own release run was lost.
+		const later = runReleaseStep(passedRun, { laterMerge: true })
+		expect(later.exitCode).toBe(0)
+		expect(later.calls).toEqual(later.released)
+
+		// A rerun of failed jobs keeps the same run: GitHub lists both attempts' jobs.
+		const rerun = runReleaseStep({
+			...passedRun,
+			jobs: [{ name: "publish-dry-run", conclusion: "failure" }, ...passedRun.jobs],
+		})
+		expect(rerun.exitCode).toBe(0)
+		expect(rerun.calls).toEqual(rerun.released)
+	})
+
+	test("refuses to tag, in one line, when ci.yml failed or did not run on the version commit", () => {
+		const url = "https://github.com/carlesandres/house/actions/runs/42"
+		const ended = (conclusion: string) => (target: string) =>
+			`ci.yml ended with "${conclusion}" on ${target}; rerun it if the failure was temporary: ${url}`
+		const noRun = (target: string) => `found no ci.yml run for the push of ${target}.`
+		const cases: {
+			name: string
+			ci?: CiRun
+			listed?: Record<string, unknown>
+			reason: (target: string) => string
+		}[] = [
+			...["failure", "cancelled", "timed_out", "skipped"].map((conclusion) => ({
+				name: conclusion,
+				ci: { ...passedRun, conclusion },
+				reason: ended(conclusion),
+			})),
+			{ name: "no run", reason: noRun },
+			{ name: "other commit", ci: passedRun, listed: { head_sha: "0".repeat(40) }, reason: noRun },
+			{ name: "pull request run", ci: passedRun, listed: { event: "pull_request" }, reason: noRun },
+			{ name: "other branch", ci: passedRun, listed: { head_branch: "x" }, reason: noRun },
+			{
+				name: "unreadable run",
+				ci: passedRun,
+				listed: { id: 43 },
+				reason: () => `could not read the result of ${url.replace("42", "43")}`,
+			},
+			{
+				name: "unknown status",
+				ci: { ...passedRun, status: "new" },
+				reason: () => `could not read the result of ${url}`,
+			},
+			{
+				name: "rehearsal skipped",
+				ci: { ...passedRun, jobs: [{ name: "publish-dry-run", conclusion: "skipped" }] },
+				reason: () => `publish-dry-run did not pass in ${url}`,
+			},
+		]
+		for (const { name, ci, listed, reason } of cases) {
+			const { exitCode, calls, stderr, target } = runReleaseStep(ci, { listed })
+			expect({ name, exitCode, calls }).toEqual({ name, exitCode: 1, calls: [] })
+			const lines = stderr.split("\n").filter((line) => line && !line.startsWith("gh: "))
+			expect({ name, lines }).toEqual({
+				name,
+				lines: [`::error title=Release refused::Not releasing v1.2.3: ${reason(target)}`],
+			})
+		}
+	})
+
+	test("waits for a ci.yml run that has not finished on the version commit", () => {
+		const running = runReleaseStep(
+			{ status: "in_progress", conclusion: null, jobs: passedRun.jobs },
+			{ laterMerge: true },
+		)
+		expect(running.exitCode).toBe(0)
+		expect(running.calls).toEqual([])
+		expect(running.stdout).toContain(
+			`Not releasing v1.2.3 yet: ci.yml is still running on ${running.target}`,
+		)
+	})
+
+	test("still refuses a version that the version pull request did not set", () => {
+		const bumped = runReleaseStep(passedRun, { subject: "feat: bump by hand" })
+		expect(bumped.exitCode).toBe(1)
+		expect(bumped.calls).toEqual([])
+		expect(bumped.stderr).toContain("not the version pull request")
+	})
+
+	test("starts the release job only from finished ci.yml runs of pushes to main", () => {
+		const release = Bun.YAML.parse(repoFile(".github/workflows/release.yml")) as {
+			on: Record<string, unknown>
+			concurrency: { group: string; "cancel-in-progress": boolean }
+			jobs: Record<string, WorkflowJob>
+		}
+		const ci = Bun.YAML.parse(repoFile(".github/workflows/ci.yml")) as {
+			name: string
+			concurrency: { group: string }
+			env: Record<string, string>
+		}
+		expect(release.on).toEqual({
+			push: { branches: ["main"] },
+			workflow_run: { workflows: [ci.name], types: ["completed"], branches: ["main"] },
+		})
+		// A waiting run is cancelled by a newer one in its group, so the two events must not share one.
+		expect(release.concurrency).toEqual({
+			group: "release-${{ github.event_name }}-${{ github.event.workflow_run.event }}",
+			"cancel-in-progress": false,
+		})
+		const job = release.jobs.release!
+		expect(oneLine(job.if)).toBe(
+			"github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && " +
+				"github.event.workflow_run.head_repository.full_name == github.repository",
+		)
+		expect(job.permissions).toEqual({ actions: "write", contents: "write" })
+		expect(job.steps.map((step) => step.uses?.split("@")[0])).toEqual([
+			"actions/checkout",
+			undefined,
+		])
+		expect(job.steps[0]!.with!.ref).toBe("main")
+		expect(release.jobs.version!.if).toBe("github.event_name == 'push'")
+
+		// A later push to main must not cancel ci.yml's run on a version commit.
+		expect(oneLine(ci.concurrency.group)).toBe(
+			`ci-\${{ ${versionCommit} && github.sha || github.ref }}`,
+		)
+		expect(oneLine(ci.env.VERSION_COMMIT)).toBe(`\${{ ${versionCommit} }}`)
+	})
+
+	test("limits the version pull request to release files", () => {
+		expect(runScopeCheck(() => {})).toEqual({ exitCode: 0, stdout: "" })
+		const cases: Record<string, (repo: ReturnType<typeof createReleaseRepo>) => void> = {
+			"single commit": ({ commitAll, write }) => {
+				commitAll("chore: version packages")
+				write("apps/house/CHANGELOG.md", "# edited\n")
+			},
+			"outside the release": ({ write }) => write("apps/house/src/extra.ts", "export {}\n"),
+			".changeset/README.md": ({ git }) => git("rm", "-q", ".changeset/README.md"),
+			"may change only its version": ({ write }) =>
+				write(
+					"apps/house/package.json",
+					'{\n\t"name": "@carlesandres/house",\n\t"version": "1.2.3",\n\t"private": false\n}\n',
+				),
+		}
+		for (const [message, change] of Object.entries(cases)) {
+			const { exitCode, stdout } = runScopeCheck(change)
+			expect({ message, exitCode, stdout }).toEqual({
+				message,
+				exitCode: 1,
+				stdout: expect.stringContaining(message),
+			})
+		}
+	})
+
+	test("smokes the standalone and installed binary on every release target", () => {
 		type Job = {
 			if?: string
 			"continue-on-error"?: unknown
@@ -475,12 +1039,12 @@ describe("release", () => {
 		const matrix = smoke.strategy.matrix.include
 		expect(matrix.map((entry) => entry.target)).toEqual(releaseTargets.map((target) => target.id))
 		expect(matrix).toEqual(publish.jobs["build-binary"]!.strategy.matrix.include)
-		expect(smoke["runs-on"]).toBe("${{ matrix.runner }}")
+		expect(smoke["runs-on"]).toBe(`\${{ ${fullRun} && matrix.runner || 'ubuntu-latest' }}`)
 		// Runs when opentui-native fails, so the required check fails instead of passing as skipped.
 		expect(smoke.if).toBe("${{ !cancelled() }}")
 		expect(smoke["continue-on-error"]).toBeUndefined()
 		expect(smoke.steps.filter((step) => "continue-on-error" in step)).toEqual([])
-		expect(smoke.steps.map((step) => step.run).filter(Boolean)).toEqual([
+		expect(smoke.steps.slice(1).flatMap((step) => step.run ?? [])).toEqual([
 			"pnpm install --frozen-lockfile",
 			'sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \\\n' +
 				'  "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"\n',
@@ -494,77 +1058,123 @@ describe("release", () => {
 		expect(repoFile("apps/house/dev/smoke-file-navigator.ts")).toContain(
 			'run([process.execPath, "run", resolve(import.meta.dir, "smoke-upgrade.ts"), "prebuilt"])',
 		)
-		const status = ci.jobs["release-status"]!
-		expect(status.needs).toContain("target-smoke")
-		expect(status.steps[0]!.env!.TARGET_RESULT).toBe("${{ needs.target-smoke.result }}")
-		expect(repoFile(".github/workflows/ci.yml")).toContain(
-			'[ "${SCOPE_RESULT}" = "success" ] && [ "${TARGET_RESULT}" = "success" ]',
-		)
 	})
 
-	test("blocks the version pull request on advisories in shipped dependencies", () => {
+	test("blocks the version commit on advisories in shipped dependencies", () => {
 		const ci = repoFile(".github/workflows/ci.yml")
 		const check = ci.slice(ci.indexOf("\n  check:\n"), ci.indexOf("\n  npm-install-smoke:\n"))
 		const step = check.slice(check.indexOf("- name: Audit shipped dependencies"))
-		const blocking = step.slice(step.indexOf("HOUSE_AUDIT_BLOCKING:"), step.indexOf("run:"))
-		expect(blocking.replace(/\s+/g, " ")).toBe(
-			"HOUSE_AUDIT_BLOCKING: >- ${{ github.ref_name == 'changeset-release/main' || " +
-				"github.head_ref == 'changeset-release/main' }} ",
-		)
+		expect(step).toContain("HOUSE_AUDIT_BLOCKING: ${{ env.VERSION_COMMIT }}\n")
 		expect(step).toContain("run: bun run --cwd apps/house audit:shipped\n")
 		expect(step.slice(0, step.indexOf("run:"))).not.toContain("continue-on-error")
 	})
 
-	test("reports every required check on the workflow-created version pull request", () => {
-		const source = repoFile(".github/workflows/ci.yml")
-		const ci = Bun.YAML.parse(source) as {
-			env: { RELEASE_REQUIRED_CHECKS: string }
-			jobs: Record<
-				string,
-				{
-					name?: string
-					needs?: string[]
-					permissions?: Record<string, string>
-					steps: { uses?: string; run?: string }[]
-					strategy?: {
-						matrix: { "node-version"?: (string | number)[]; include?: { target: string }[] }
-					}
-				}
-			>
-		}
-		const install = ci.jobs["npm-install-smoke"]!
-		const smoke = ci.jobs["target-smoke"]!
-		expect(ci.jobs.check!.name).toBeUndefined()
-		expect(install.name).toBeUndefined()
-		expect(smoke.name).toBe("smoke ${{ matrix.target }}")
-		expect(ci.env.RELEASE_REQUIRED_CHECKS.split("\n")).toEqual([
-			"check",
-			...install.strategy!.matrix["node-version"]!.map((node) => `npm-install-smoke (${node})`),
-			...smoke.strategy!.matrix.include!.map((entry) => `smoke ${entry.target}`),
-		])
-
-		const statusJobs = ["release-status-pending", "release-status"]
-		for (const name of statusJobs) {
-			const job = ci.jobs[name]!
-			expect(job.permissions).toEqual({ statuses: "write" })
-			expect(job.steps.filter((step) => step.uses)).toEqual([])
-			const run = job.steps.at(-1)!.run!
-			expect(run).toContain('mapfile -t contexts <<< "${RELEASE_REQUIRED_CHECKS}"')
-			expect(run).toContain('-f context="${context}"')
-		}
-		expect(Object.keys(ci.jobs).filter((name) => ci.jobs[name]!.permissions?.statuses)).toEqual(
-			statusJobs,
+	test("runs every required check's job on the version pull request, with its work skipped", () => {
+		const jobs = ciJobs()
+		// Dispatched, or a pull request from this repo: a fork's branch of that name gets the full run.
+		expect(oneLine(jobs["version-pr-scope"]!.if)).toBe(
+			"(github.event_name == 'workflow_dispatch' && github.ref_name == 'changeset-release/main') || " +
+				"(github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && " +
+				"github.event.pull_request.head.repo.full_name == github.repository)",
 		)
-		expect(ci.jobs["release-status"]!.needs).toEqual([
-			"version-pr-scope",
-			"check",
-			"npm-install-smoke",
-			"target-smoke",
-			"publish-dry-run",
+		expect(jobs["opentui-native"]!.if).toBe(`\${{ !cancelled() && ${fullRun} }}`)
+
+		// The names the jobs report under, matrix included.
+		expect(requiredJobs.map((id) => jobs[id]!.name)).toEqual([
+			undefined,
+			undefined,
+			"smoke ${{ matrix.target }}",
 		])
-		expect(source).not.toContain("context=check")
-		expect(source.match(/github\.ref_name == 'changeset-release\/main'/g)).toHaveLength(7)
-		expect(source).not.toContain("release/v")
+		expect([
+			"check",
+			...jobs["npm-install-smoke"]!.strategy!.matrix["node-version"]!.map(
+				(node) => `npm-install-smoke (${node})`,
+			),
+			...jobs["target-smoke"]!.strategy!.matrix.include!.map((entry) => `smoke ${entry.target}`),
+		]).toEqual(requiredChecks)
+
+		for (const id of requiredJobs) {
+			const job = jobs[id]!
+			expect([id, job.if]).toEqual([id, "${{ !cancelled() }}"])
+			expect([id, job.needs]).toEqual([id, ["version-pr-scope", "opentui-native"]])
+			const [gate, ...work] = job.steps
+			expect(gate!.if).toBe("needs.version-pr-scope.result != 'skipped'")
+			const result = (scope: string) =>
+				Bun.spawnSync(["bash", "-c", gate!.run!], {
+					env: { ...process.env, SCOPE_RESULT: scope },
+				}).exitCode
+			expect(["success", "failure", "cancelled", ""].map(result)).toEqual([0, 1, 1, 1])
+			expect(work.length).toBeGreaterThan(5)
+			for (const step of work) {
+				const label = `${id}: ${step.name ?? step.uses ?? step.run}`
+				// VERSION_COMMIT is only true on a push, which never runs the scope check.
+				const expected = step.name?.startsWith("Upload ") ? "env.VERSION_COMMIT == 'true'" : fullRun
+				expect([label, step.if]).toEqual([label, expected])
+			}
+		}
+	})
+
+	test("copies each required check's real result to the version pull request", () => {
+		const jobs = ciJobs()
+		const job = jobs["release-status"]!
+		expect(oneLine(job.if)).toBe(
+			"${{ !cancelled() && github.event_name == 'workflow_dispatch' && " +
+				"github.ref_name == 'changeset-release/main' }}",
+		)
+		expect(job.needs).toEqual(["version-pr-scope", ...requiredJobs])
+		expect(job.permissions).toEqual({ actions: "read", statuses: "write" })
+		expect(job.steps.filter((step) => step.uses)).toEqual([])
+		expect(job.env!.RELEASE_REQUIRED_CHECKS!.split("\n")).toEqual(requiredChecks)
+		// No other job can post a status.
+		for (const [id, other] of Object.entries({ ...jobs, ...releaseJobs() })) {
+			if (id !== "release-status")
+				expect([id, other.permissions?.statuses]).toEqual([id, undefined])
+		}
+
+		const passed: Record<string, string | null> = {
+			"version-pr-scope": "success",
+			"opentui-native": "skipped",
+			...Object.fromEntries(requiredChecks.map((name) => [name, "success"])),
+		}
+		const status = (name: string, state: string, conclusion: string) =>
+			`api --method POST repos/carlesandres/house/statuses/${"a".repeat(40)} -f state=${state} ` +
+			`-f context=${name} -f description=Job result: ${conclusion} ` +
+			`-f target_url=https://github.com/job/${Object.keys(passed).indexOf(name)}`
+		expect(runStatusStep(passed)).toEqual({
+			exitCode: 0,
+			stdout: "",
+			calls: requiredChecks.map((name) => status(name, "success", "success")),
+		})
+
+		// Each status follows its own job.
+		for (const conclusion of ["failure", "cancelled", "timed_out"]) {
+			const mixed = runStatusStep({ ...passed, "smoke darwin-x64": conclusion })
+			expect(mixed.exitCode).toBe(0)
+			expect(mixed.calls).toEqual(
+				requiredChecks.map((name) =>
+					name === "smoke darwin-x64"
+						? status(name, "failure", conclusion)
+						: status(name, "success", "success"),
+				),
+			)
+		}
+
+		// A job that did not run gets no status, and the run shows why.
+		const { check: _, ...withoutCheck } = passed
+		const cases: [Record<string, string | null>, string][] = [
+			[{ ...passed, check: "skipped" }, "skipped"],
+			[{ ...passed, check: null }, "none"],
+			[withoutCheck, "no such job"],
+		]
+		for (const [conclusions, reason] of cases) {
+			const result = runStatusStep(conclusions)
+			expect([reason, result.exitCode]).toEqual([reason, 1])
+			expect(result.stdout).toBe(
+				`::error::check has no result (${reason}), so no status was posted\n`,
+			)
+			expect(result.calls).toHaveLength(requiredChecks.length - 1)
+			expect(result.calls.join("\n")).not.toContain("context=check")
+		}
 	})
 
 	test("writes changelog entries as plain bullets", async () => {
@@ -774,7 +1384,7 @@ describe("release", () => {
 		expect(stuck.stderr).toContain("gh run rerun <run-id> --failed")
 		expect(stuck.stdout).toMatch(/^Waiting for npm \(4[3-4] min\)/m)
 
-		// The version PR's dry run reads the registry once and does not wait.
+		// The version commit's dry run reads the registry once and does not wait.
 		const dryRun = runPublishStep(wait, () => {}, { npm_config_dry_run: "true" })
 		expect(dryRun.exitCode).toBe(0)
 		expect(dryRun.stdout).toContain(

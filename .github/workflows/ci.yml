@@ -6,46 +6,27 @@ on:
   pull_request:
   workflow_dispatch:
 
+# release.yml tags a version commit only after this workflow passes on it, so a version commit gets
+# its own group: a later push to main must not cancel its run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: >-
+    ci-${{ github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, 'chore: version packages') &&
+      github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  # The required checks in main's ruleset. Runs started by workflow_dispatch aren't linked to the
-  # version pull request, so release-status posts each of these as a commit status on its commit.
-  RELEASE_REQUIRED_CHECKS: |-
-    check
-    npm-install-smoke (22.0.0)
-    npm-install-smoke (26)
-    smoke darwin-arm64
-    smoke darwin-x64
-    smoke linux-arm64
-    smoke linux-x64
+  # The push of a merged version pull request to main: the commit release.yml tags. Only there does
+  # the audit fail the run and publish-dry-run run. release.yml refuses to tag a run without a
+  # passed publish-dry-run. Job-level `if` and `concurrency` can't read env, so they repeat this.
+  VERSION_COMMIT: >-
+    ${{ github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, 'chore: version packages') }}
 
 jobs:
-  release-status-pending:
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'changeset-release/main'
-    permissions:
-      statuses: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Mark release CI as pending
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mapfile -t contexts <<< "${RELEASE_REQUIRED_CHECKS}"
-          for context in "${contexts[@]}"; do
-            gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-              -f state=pending \
-              -f context="${context}" \
-              -f description="Release CI is running" \
-              -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          done
-
   changeset:
     if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
@@ -70,6 +51,13 @@ jobs:
             echo "> [!WARNING]"$'\n'"> ${message}" >> "${GITHUB_STEP_SUMMARY}"
           fi
 
+  # Runs only on the version pull request, which changes nothing but release files. Its result decides
+  # what the jobs below do. "skipped" means any other run: they do their full work. "success" means
+  # they skip that work, because it runs on the merged commit before release.yml tags it. On any
+  # other result they fail. A fork's branch with the same name gets "skipped", so the full work.
+  # A skipped matrix job reports one check under its plain name, not the names main's ruleset
+  # requires, and a skipped job has no result for release-status to mirror. So the jobs behind the
+  # required checks always run, and skip their steps.
   version-pr-scope:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref_name == 'changeset-release/main') ||
@@ -121,6 +109,8 @@ jobs:
   # the two in step.
   opentui-native:
     name: opentui-native ${{ matrix.target }}
+    needs: version-pr-scope
+    if: ${{ !cancelled() && needs.version-pr-scope.result == 'skipped' }}
     strategy:
       fail-fast: false
       matrix:
@@ -190,38 +180,58 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Require the version pull request scope check
-        if: needs.version-pr-scope.result == 'failure'
-        run: exit 1
+      - name: Require the scope check on the version pull request
+        if: needs.version-pr-scope.result != 'skipped'
+        env:
+          SCOPE_RESULT: ${{ needs.version-pr-scope.result }}
+        run: |
+          if [ "${SCOPE_RESULT}" != "success" ]; then
+            echo "::error::The version pull request scope check ended with \"${SCOPE_RESULT}\"."
+            exit 1
+          fi
+          echo "Version pull request: skipping the other steps. They run on the merged commit."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: needs.version-pr-scope.result == 'skipped'
       - run: pnpm install --frozen-lockfile
+        if: needs.version-pr-scope.result == 'skipped'
       - name: Audit shipped dependencies
+        if: needs.version-pr-scope.result == 'skipped'
         env:
-          HOUSE_AUDIT_BLOCKING: >-
-            ${{ github.ref_name == 'changeset-release/main' ||
-              github.head_ref == 'changeset-release/main' }}
+          HOUSE_AUDIT_BLOCKING: ${{ env.VERSION_COMMIT }}
         run: bun run --cwd apps/house audit:shipped
       - run: bun run typecheck
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run lint
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run format:check
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run test
+        if: needs.version-pr-scope.result == 'skipped'
       - run: pnpm exec playwright install --with-deps chromium
+        if: needs.version-pr-scope.result == 'skipped'
         working-directory: apps/house
       - run: bun run test:preview
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run test:pty
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run verify:github
+        if: needs.version-pr-scope.result == 'skipped'
       - name: Download the OpenTUI native library
+        if: needs.version-pr-scope.result == 'skipped'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opentui-native-linux-x64
           path: ${{ runner.temp }}/opentui-native-download
       - name: Check the OpenTUI native library's hash and unpack it
+        if: needs.version-pr-scope.result == 'skipped'
         env:
           OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs.sha256-linux-x64 }}
           TARGET: linux-x64
@@ -229,13 +239,15 @@ jobs:
           sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
             "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - run: bun run build:standalone
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run --cwd apps/house smoke:preview:artifact standalone
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run --cwd apps/house smoke:file-navigator:standalone
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run npm:pack
+        if: needs.version-pr-scope.result == 'skipped'
       - name: Upload main npm package
-        if: >-
-          github.ref_name == 'changeset-release/main' ||
-          github.head_ref == 'changeset-release/main'
+        if: env.VERSION_COMMIT == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-main
@@ -243,7 +255,7 @@ jobs:
           if-no-files-found: error
 
   npm-install-smoke:
-    needs: opentui-native
+    needs: [version-pr-scope, opentui-native]
     # Runs, and fails, when opentui-native fails: a skipped job would pass as a required check.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -254,23 +266,40 @@ jobs:
         # The oldest Node in apps/house/package.json engines.node, and the newest.
         node-version: [22.0.0, 26]
     steps:
+      - name: Require the scope check on the version pull request
+        if: needs.version-pr-scope.result != 'skipped'
+        env:
+          SCOPE_RESULT: ${{ needs.version-pr-scope.result }}
+        run: |
+          if [ "${SCOPE_RESULT}" != "success" ]; then
+            echo "::error::The version pull request scope check ended with \"${SCOPE_RESULT}\"."
+            exit 1
+          fi
+          echo "Version pull request: skipping the other steps. They run on the merged commit."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           node-version: 26
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: needs.version-pr-scope.result == 'skipped'
       - run: pnpm install --frozen-lockfile
+        if: needs.version-pr-scope.result == 'skipped'
       - name: Download the OpenTUI native library
+        if: needs.version-pr-scope.result == 'skipped'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opentui-native-linux-x64
           path: ${{ runner.temp }}/opentui-native-download
       - name: Check the OpenTUI native library's hash and unpack it
+        if: needs.version-pr-scope.result == 'skipped'
         env:
           OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs.sha256-linux-x64 }}
           TARGET: linux-x64
@@ -278,6 +307,7 @@ jobs:
           sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
             "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - name: Build npm tarball
+        if: needs.version-pr-scope.result == 'skipped'
         run: |
           bun run build:standalone linux-x64
           bun run build:npm-packages linux-x64
@@ -286,9 +316,11 @@ jobs:
           npm pack ./apps/house/dist/npm/main --pack-destination .
       # Build with the repo's Node, then install and run with the Node under test.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           node-version: ${{ matrix.node-version }}
       - name: Enforce engine compatibility
+        if: needs.version-pr-scope.result == 'skipped'
         env:
           NODE_UNDER_TEST: ${{ matrix.node-version }}
         run: |
@@ -298,6 +330,7 @@ jobs:
           esac
           npm config set engine-strict true
       - name: Global install smoke test from tarball
+        if: needs.version-pr-scope.result == 'skipped'
         run: |
           version="$(node -p "require('./apps/house/package.json').version")"
           npm install -g \
@@ -312,10 +345,11 @@ jobs:
             bun run --cwd apps/house smoke:preview:artifact installed
 
   # Same targets and runners as publish.yml's build-binary, so a binary that breaks on one
-  # platform fails the version pull request instead of the release.
+  # platform fails the pull request, or at the latest the version commit before it is tagged.
+  # On the version pull request no step needs the target's own runner, so a Linux one reports.
   target-smoke:
     name: smoke ${{ matrix.target }}
-    needs: opentui-native
+    needs: [version-pr-scope, opentui-native]
     # Runs, and fails, when opentui-native fails: a skipped job would pass as a required check.
     if: ${{ !cancelled() }}
     strategy:
@@ -330,26 +364,43 @@ jobs:
             runner: ubuntu-24.04-arm
           - target: linux-x64
             runner: ubuntu-24.04
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ needs.version-pr-scope.result == 'skipped' && matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
+      - name: Require the scope check on the version pull request
+        if: needs.version-pr-scope.result != 'skipped'
+        env:
+          SCOPE_RESULT: ${{ needs.version-pr-scope.result }}
+        run: |
+          if [ "${SCOPE_RESULT}" != "success" ]; then
+            echo "::error::The version pull request scope check ended with \"${SCOPE_RESULT}\"."
+            exit 1
+          fi
+          echo "Version pull request: skipping the other steps. They run on the merged commit."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           node-version: 26
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.version-pr-scope.result == 'skipped'
         with:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: needs.version-pr-scope.result == 'skipped'
       - run: pnpm install --frozen-lockfile
+        if: needs.version-pr-scope.result == 'skipped'
       - name: Download the OpenTUI native library
+        if: needs.version-pr-scope.result == 'skipped'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opentui-native-${{ matrix.target }}
           path: ${{ runner.temp }}/opentui-native-download
       - name: Check the OpenTUI native library's hash and unpack it
+        if: needs.version-pr-scope.result == 'skipped'
         env:
           OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs[format('sha256-{0}', matrix.target)] }}
           TARGET: ${{ matrix.target }}
@@ -357,34 +408,37 @@ jobs:
           sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
             "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - run: bun run build:standalone ${{ matrix.target }}
+        if: needs.version-pr-scope.result == 'skipped'
       - name: Run TUI startup and File Navigator mutation smoke on the standalone binary
+        if: needs.version-pr-scope.result == 'skipped'
         run: bun run --cwd apps/house smoke:file-navigator:standalone
       - run: bun run build:npm-packages ${{ matrix.target }}
+        if: needs.version-pr-scope.result == 'skipped'
       - run: bun run build:npm-main
+        if: needs.version-pr-scope.result == 'skipped'
       - name: Install the npm tarballs and run the same smoke on the installed house
+        if: needs.version-pr-scope.result == 'skipped'
         run: bun run --cwd apps/house smoke:file-navigator:installed
       - name: Upload npm binary package
-        if: >-
-          github.ref_name == 'changeset-release/main' ||
-          github.head_ref == 'changeset-release/main'
+        if: env.VERSION_COMMIT == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-binary-${{ matrix.target }}
           path: apps/house/dist/npm/binaries/${{ matrix.target }}/
           if-no-files-found: error
 
-  # On the version pull request, runs publish.yml's publish steps, copied verbatim, against the
-  # packages built above, so a broken publish command blocks the release instead of failing after
-  # the release tag exists. npm_config_dry_run turns every npm publish into a dry run, and the job
-  # holds no npm token or id-token, so it can't publish. release.test.ts keeps the copied steps
-  # identical to publish.yml's. A dry run never generates provenance, so
-  # publishConfig.provenance is only exercised by a real publish.
+  # On the version commit, runs publish.yml's publish steps, copied verbatim, against the packages
+  # built above, so a broken publish command blocks the release instead of failing after the
+  # release tag exists: release.yml tags only once this job has passed. npm_config_dry_run turns
+  # every npm publish into a dry run, and the job holds no npm token or id-token, so it can't
+  # publish. release.test.ts keeps the copied steps identical to publish.yml's. A dry run never
+  # generates provenance, so publishConfig.provenance is only exercised by a real publish.
   publish-dry-run:
     needs: [check, target-smoke]
     if: >-
       ${{ !cancelled() &&
-        (github.ref_name == 'changeset-release/main' ||
-          github.head_ref == 'changeset-release/main') &&
+        github.event_name == 'push' &&
+        startsWith(github.event.head_commit.message, 'chore: version packages') &&
         needs.check.result == 'success' && needs.target-smoke.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -515,39 +569,55 @@ jobs:
             echo "npm already has ${name}@${version}: an earlier run published it."
           fi
 
+  # GitHub doesn't link a run started by workflow_dispatch to the version pull request, so this job
+  # copies the real result of each required check's job to a commit status. It posts nothing for a
+  # job that didn't run, which leaves the pull request blocked.
   release-status:
     if: >-
-      always() &&
-      github.event_name == 'workflow_dispatch' &&
-      github.ref_name == 'changeset-release/main'
-    needs: [version-pr-scope, check, npm-install-smoke, target-smoke, publish-dry-run]
+      ${{ !cancelled() &&
+        github.event_name == 'workflow_dispatch' &&
+        github.ref_name == 'changeset-release/main' }}
+    needs: [version-pr-scope, check, npm-install-smoke, target-smoke]
     permissions:
+      actions: read
       statuses: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      # The required checks in main's ruleset.
+      RELEASE_REQUIRED_CHECKS: |-
+        check
+        npm-install-smoke (22.0.0)
+        npm-install-smoke (26)
+        smoke darwin-arm64
+        smoke darwin-x64
+        smoke linux-arm64
+        smoke linux-x64
     steps:
-      - name: Report release CI result
+      - name: Copy each required check's result to a commit status
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECK_RESULT: ${{ needs.check.result }}
-          INSTALL_RESULT: ${{ needs.npm-install-smoke.result }}
-          SCOPE_RESULT: ${{ needs.version-pr-scope.result }}
-          TARGET_RESULT: ${{ needs.target-smoke.result }}
-          PUBLISH_DRY_RUN_RESULT: ${{ needs.publish-dry-run.result }}
         run: |
-          state=failure
-          description="Release CI failed"
-          if [ "${CHECK_RESULT}" = "success" ] && [ "${INSTALL_RESULT}" = "success" ] &&
-            [ "${SCOPE_RESULT}" = "success" ] && [ "${TARGET_RESULT}" = "success" ] &&
-            [ "${PUBLISH_DRY_RUN_RESULT}" = "success" ]; then
-            state=success
-            description="Release CI passed"
-          fi
-          mapfile -t contexts <<< "${RELEASE_REQUIRED_CHECKS}"
-          for context in "${contexts[@]}"; do
+          set -euo pipefail
+          jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | [.name, .conclusion // "none", .html_url] | @tsv' --paginate)"
+          incomplete=0
+          while IFS= read -r context; do
+            row="$(awk -F '\t' -v name="${context}" '$1 == name' <<< "${jobs}")"
+            IFS=$'\t' read -r _ conclusion url <<< "${row}"
+            case "${conclusion}" in
+              success) state=success ;;
+              failure | cancelled | timed_out) state=failure ;;
+              *)
+                echo "::error::${context} has no result (${conclusion:-no such job}), so no status was posted"
+                incomplete=1
+                continue
+                ;;
+            esac
             gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
               -f state="${state}" \
               -f context="${context}" \
-              -f description="${description}" \
-              -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          done
+              -f description="Job result: ${conclusion}" \
+              -f target_url="${url}"
+          done <<< "${RELEASE_REQUIRED_CHECKS}"
+          exit "${incomplete}"

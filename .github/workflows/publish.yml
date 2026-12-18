@@ -46,7 +46,52 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A main dispatch needs main's history and tags for the next step. 1 is the default.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && '0' || '1' }}
           persist-credentials: false
+
+      # A main dispatch only recovers a version that release.yml's release job already released.
+      # Keep version_at and target in step with that job; a test compares them. This runs before any
+      # dependency is installed.
+      - name: Verify main's version was released
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="an unknown version"
+          refuse() {
+            echo "::error title=Publish refused::Not publishing ${version} from main: $1. A version is published from main only after release.yml's release job has tagged it." >&2
+            exit 1
+          }
+          version="$(node -p "require('./apps/house/package.json').version" 2>/dev/null)" ||
+            { version="an unknown version"; refuse "could not read apps/house/package.json"; }
+          [[ "${version}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+            refuse "it is not a stable version"
+          tag="v${version}"
+          version_at() {
+            git show "$1:apps/house/package.json" |
+              node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>console.log(JSON.parse(s).version))"
+          }
+          target="$(git log -1 --first-parent --diff-merges=first-parent --no-patch --format=%H \
+            -G'"version":' -- apps/house/package.json)" || target=""
+          [[ "${target}" =~ ^[0-9a-f]{40}$ ]] || refuse "could not find the commit that set it"
+          target_version="$(version_at "${target}")" || refuse "could not read the version at ${target}"
+          [ "${target_version}" = "${version}" ] || refuse "version commit ${target} does not set it"
+          git show-ref --verify --quiet "refs/tags/${tag}" || refuse "tag ${tag} does not exist"
+          tag_commit="$(git rev-list -n 1 "refs/tags/${tag}")" || refuse "could not read tag ${tag}"
+          [ "${tag_commit}" = "${target}" ] ||
+            refuse "tag ${tag} points at ${tag_commit}, not ${target}, the commit on main that set it"
+          gh_error="$(mktemp)"
+          if ! release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" \
+            --jq '"\(.tag_name) \(.draft)"' 2>"${gh_error}")"; then
+            if grep -q 'HTTP 404' "${gh_error}"; then
+              refuse "tag ${tag} has no GitHub Release"
+            fi
+            refuse "could not look up the GitHub Release of ${tag} ($(tail -n 1 "${gh_error}"))"
+          fi
+          [ "${release}" = "${tag} false" ] || refuse "could not read the GitHub Release of ${tag}"
+          echo "${tag} is released at ${target}."
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
