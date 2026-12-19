@@ -1601,8 +1601,8 @@ export const Browser = ({
 		[readerEmptyStateTipRotation, readerEmptyStateTips],
 	)
 
-	// Pane borders draw a connected frame: each pane's top/bottom edges
-	// and the sidebar's right edge are rendered by opentui in one pass.
+	// Pane borders draw a connected frame: the sidebar's right edge is the divider, and its ends join
+	// these lines (see DIVIDER_BORDER_CHARS in Sidebar.tsx).
 	const readerBorderSides: BorderSides[] = ["top", "bottom"]
 	const INACTIVE_PANE_OPACITY = 0.62
 

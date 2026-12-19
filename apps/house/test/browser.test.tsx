@@ -14,6 +14,7 @@ import {
 	resetReaderEmptyStateTipRotationForTests,
 	setReaderEmptyStateTipRotationForTests,
 } from "../src/Browser.tsx"
+import { defaultPreferredWidth, resolveSidebarWidth } from "../src/layout/resolve.ts"
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
 import type { EditorRunResult, OpenInEditorOptions } from "../src/io/editor.ts"
 import { DiscoverShell } from "../src/index.tsx"
@@ -1008,7 +1009,7 @@ describe("Browser — focus", () => {
 		await stepFrame(setup!.renderOnce)
 		spans = setup!.captureSpans()
 		const topRule = setup!.captureCharFrame().split("\n")[1] ?? ""
-		const readerBorderCol = topRule.indexOf("┐") + 1
+		const readerBorderCol = topRule.indexOf("┬") + 1
 
 		expect(fgAt(spans, 1, 1)?.equals(RGBA.fromHex(colors.border))).toBe(true)
 		expect(readerBorderCol).toBeGreaterThan(0)
@@ -1831,6 +1832,104 @@ describe("Browser — #22 layout v2", () => {
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("q quit")
 		expect(frame).not.toContain("[filter:")
+	})
+})
+
+describe("Browser — pane frame joints", () => {
+	const HEADER_ROWS = 1
+	const FOOTER_ROWS = 1
+
+	/** The top and bottom frame lines. Everything between them is pane content. */
+	const frameRules = (height: number) => {
+		const rows = setup!.captureCharFrame().split("\n")
+		return { top: rows[HEADER_ROWS] ?? "", bottom: rows[height - FOOTER_ROWS - 1] ?? "" }
+	}
+
+	const expectJoined = ({ width, height }: { width: number; height: number }) => {
+		const sidebarWidth = resolveSidebarWidth(width, defaultPreferredWidth(width))
+		const left = "─".repeat(sidebarWidth - 1)
+		const right = "─".repeat(width - sidebarWidth)
+		expect(frameRules(height)).toEqual({
+			top: `${left}┬${right}`,
+			bottom: `${left}┴${right}`,
+		})
+		// The joints share one colour with the lines on both sides of them.
+		const spans = setup!.captureSpans()
+		for (const row of [HEADER_ROWS, height - FOOTER_ROWS - 1]) {
+			for (const col of [sidebarWidth - 2, sidebarWidth - 1, sidebarWidth]) {
+				expect(fgAt(spans, row, col)?.equals(RGBA.fromHex(colors.border))).toBe(true)
+			}
+		}
+	}
+
+	const expectPlain = ({ width, height }: { width: number; height: number }) => {
+		const rule = "─".repeat(width)
+		expect(frameRules(height)).toEqual({ top: rule, bottom: rule })
+	}
+
+	const open = async (viewport: { width: number; height: number }) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["a.md", "b.md"])}
+					readFile={makeReader({ "a.md": "x", "b.md": "y" })}
+					onQuit={() => {}}
+				/>,
+				viewport,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	const press = async (key: string) => {
+		await act(async () => {
+			if (key === "tab") setup!.mockInput.pressTab()
+			else setup!.mockInput.pressKey(key)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	const resize = async (viewport: { width: number; height: number }) => {
+		await act(async () => {
+			setup!.resize(viewport.width, viewport.height)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	for (const viewport of [
+		{ width: 69, height: 20 },
+		{ width: 80, height: 24 },
+		{ width: 200, height: 50 },
+	]) {
+		test(`the lines join at the divider at ${viewport.width}x${viewport.height}, whichever pane has focus`, async () => {
+			await open(viewport)
+			expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(true)
+			expectJoined(viewport)
+			await press("tab")
+			expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(false)
+			expectJoined(viewport)
+		})
+	}
+
+	test("the lines stay whole when the sidebar is hidden and shown again", async () => {
+		const viewport = { width: 80, height: 24 }
+		await open(viewport)
+		await press("s")
+		expectPlain(viewport)
+		await press("s")
+		expectJoined(viewport)
+	})
+
+	test("the lines stay whole when a resize switches between two panes and one", async () => {
+		const wide = { width: 80, height: 24 }
+		const narrow = { width: 60, height: 20 }
+		await open(wide)
+		await resize(narrow)
+		expectPlain(narrow)
+		await press("tab")
+		expectPlain(narrow)
+		await resize(wide)
+		expectJoined(wide)
 	})
 })
 
