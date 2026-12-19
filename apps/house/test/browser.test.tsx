@@ -14,6 +14,7 @@ import {
 	resetReaderEmptyStateTipRotationForTests,
 	setReaderEmptyStateTipRotationForTests,
 } from "../src/Browser.tsx"
+import { defaultPreferredWidth, resolveSidebarWidth } from "../src/layout/resolve.ts"
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
 import type { EditorRunResult, OpenInEditorOptions } from "../src/io/editor.ts"
 import { DiscoverShell } from "../src/index.tsx"
@@ -1800,6 +1801,201 @@ describe("Browser — #22 layout v2", () => {
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("q quit")
 		expect(frame).not.toContain("[filter:")
+	})
+})
+
+describe("Browser — reader right edge", () => {
+	type Viewport = { width: number; height: number }
+	const WRAP_WIDTH = 80
+	const SCROLLBAR = /[█▀▄]/
+
+	const readerPaneWidth = (width: number, sidebar: boolean) =>
+		sidebar ? width - resolveSidebarWidth(width, defaultPreferredWidth(width)) : width
+
+	/** What is left for text after the padding on both sides and the scrollbar's column. */
+	const readerTextWidth = (width: number, sidebar: boolean) => readerPaneWidth(width, sidebar) - 3
+
+	/** The reader's rows, without the pane's borders and padding. */
+	const readerRows = ({ width, height }: Viewport, sidebar: boolean): string[] => {
+		const paneWidth = readerPaneWidth(width, sidebar)
+		return setup!
+			.captureCharFrame()
+			.split("\n")
+			.slice(3, height - 3)
+			.map((row) => [...row].slice(width - paneWidth + 1, width - 1).join(""))
+	}
+
+	const hasScrollbar = (rows: readonly string[]) => rows.some((row) => SCROLLBAR.test(row))
+
+	/** A paragraph that fills exactly `cells` columns and ends in `Z`. */
+	const fullLine = (cells: number) =>
+		"ab ".repeat(Math.floor((cells - 1) / 3)).padEnd(cells - 1, "c") + "Z"
+
+	const paragraphs = (count: number, cells: number) =>
+		Array.from({ length: count }, () => fullLine(cells)).join("\n\n")
+
+	const count = (rows: readonly string[], char: string) => rows.join("").split(char).length - 1
+
+	const open = async (
+		content: string | (() => string),
+		viewport: Viewport,
+		props: Partial<React.ComponentProps<typeof Browser>> = {},
+	) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["a.md"])}
+					readFile={async () => (typeof content === "string" ? content : content())}
+					initialWrap
+					wrapWidth={WRAP_WIDTH}
+					onQuit={() => {}}
+					{...props}
+				/>,
+				viewport,
+			)
+		})
+		await waitForFrame((frame) => frame.includes("ab ab"))
+	}
+
+	/** The words on screen must be the document's first words, in order and whole. */
+	const expectWhole = (rows: readonly string[], content: string) => {
+		const shown = rows.flatMap((row) => row.replace(SCROLLBAR, " ").split(" ").filter(Boolean))
+		expect(shown.length).toBeGreaterThan(0)
+		expect(shown).toEqual(content.split(/\s+/).slice(0, shown.length))
+	}
+
+	const resize = async (viewport: Viewport) => {
+		await act(async () => {
+			setup!.resize(viewport.width, viewport.height)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	const layouts = [
+		{ name: "beside the sidebar at 80x24", viewport: { width: 80, height: 24 }, sidebar: true },
+		{ name: "in the narrow one-pane view", viewport: { width: 50, height: 16 }, sidebar: false },
+		{ name: "with the sidebar hidden", viewport: { width: 80, height: 24 }, sidebar: false },
+	]
+
+	for (const { name, viewport, sidebar } of layouts) {
+		const textWidth = readerTextWidth(viewport.width, sidebar)
+
+		const openLayout = async (content: string) => {
+			const narrow = viewport.width < 69
+			await open(content, viewport, narrow ? { startupFocus: "reader" } : {})
+			if (!sidebar && !narrow) {
+				await act(async () => {
+					setup!.mockInput.pressKey("s")
+				})
+				await stepFrame(setup!.renderOnce)
+			}
+		}
+
+		test(`a full line is whole next to the scrollbar ${name}`, async () => {
+			await openLayout(paragraphs(30, textWidth))
+			const rows = readerRows(viewport, sidebar)
+			expect(rows[0]).toMatch(new RegExp(`^${fullLine(textWidth)}${SCROLLBAR.source}$`))
+		})
+
+		test(`a line one column too wide wraps ${name}, with and without a scrollbar`, async () => {
+			for (const paragraphCount of [30, 1]) {
+				const content = paragraphs(paragraphCount, textWidth + 1)
+				await openLayout(content)
+				const rows = readerRows(viewport, sidebar)
+				expect(hasScrollbar(rows)).toBe(paragraphCount === 30)
+				expectWhole(rows, content)
+				expect(rows[0]).not.toContain("Z")
+				expect(rows[1]).toContain("Z")
+				await destroyTestRenderer(setup)
+				setup = null
+			}
+		})
+
+		test(`front matter is whole next to the scrollbar ${name}`, async () => {
+			const value = fullLine(textWidth + 1)
+			await openLayout(`---\ntitle: ${value}\n---\n${paragraphs(30, 10).replaceAll("Z", "c")}`)
+			const rows = readerRows(viewport, sidebar)
+			expect(hasScrollbar(rows)).toBe(true)
+			expect(count(rows, "Z")).toBe(1)
+		})
+	}
+
+	test("text stays whole at every width while the terminal is resized", async () => {
+		const content = Array.from({ length: 40 }, (_, n) => fullLine(20 + n * 2)).join("\n\n")
+		await open(content, { width: 60, height: 24 }, { startupFocus: "reader" })
+		for (const width of [30, 31, 32, 47, 60, 68, 69, 70, 81, 100, 108, 109, 110, 111, 160, 50]) {
+			const viewport = { width, height: 24 }
+			await resize(viewport)
+			const rows = readerRows(viewport, width >= 69)
+			expect(hasScrollbar(rows)).toBe(true)
+			expectWhole(rows, content)
+		}
+	}, 20_000)
+
+	test("the scrollbar never changes where text wraps, so showing it can't make it needed", async () => {
+		const width = 50
+		const textWidth = readerTextWidth(width, false)
+		// 5 one-row paragraphs, which would take 2 rows each in a narrower text area, and 4 blank rows.
+		const content = paragraphs(5, textWidth)
+		const fits = { width, height: 9 + 6 }
+		const overflows = { width, height: fits.height - 1 }
+		await open(content, fits, { startupFocus: "reader" })
+
+		for (const viewport of [fits, overflows, fits]) {
+			await resize(viewport)
+			const first = readerRows(viewport, false)
+			expect(hasScrollbar(first)).toBe(viewport === overflows)
+			const visible = content.split("\n").slice(0, first.length)
+			expect(first.map((row) => row.slice(0, textWidth).trimEnd())).toEqual(visible)
+			for (let i = 0; i < 3; i++) {
+				await stepFrame(setup!.renderOnce)
+				expect(readerRows(viewport, false)).toEqual(first)
+			}
+		}
+	})
+
+	test("text stays whole when the document grows and shrinks past the scrollbar", async () => {
+		const viewport = { width: 80, height: 24 }
+		const lineWidth = readerTextWidth(viewport.width, true) + 1
+		const short = paragraphs(2, lineWidth)
+		const long = paragraphs(30, lineWidth)
+		const watcher = installFakeWatcher()
+		const root = makeFiles(["a.md"])
+		let content = short
+		await open(() => content, viewport, { root, watch: true })
+
+		for (const next of [long, short]) {
+			content = next
+			await act(async () => {
+				writeFileSync(join(root, "a.md"), next)
+				watcher.emit([{ type: "update", path: join(root, "a.md") }])
+			})
+			const scrollbar = next === long
+			await waitForFrame(() => hasScrollbar(readerRows(viewport, true)) === scrollbar)
+			const rows = readerRows(viewport, true)
+			expect(hasScrollbar(rows)).toBe(scrollbar)
+			expectWhole(rows, next)
+		}
+	})
+
+	test("wrapping still stops at the wrap width in a wide reader", async () => {
+		const viewport = { width: 200, height: 24 }
+		const content = `${"ab ".repeat(100)}Z`
+		await open(content, viewport)
+		const widest = () =>
+			Math.max(
+				...readerRows(viewport, true).map((row) => row.replace(SCROLLBAR, "").trimEnd().length),
+			)
+		expect(widest()).toBe(WRAP_WIDTH)
+
+		for (const wrapped of [false, true]) {
+			await act(async () => {
+				setup!.mockInput.pressKey("w")
+			})
+			await waitForFrame(() => widest() <= WRAP_WIDTH === wrapped)
+			expect(widest() <= WRAP_WIDTH).toBe(wrapped)
+			expectWhole(readerRows(viewport, true), content)
+		}
 	})
 })
 
