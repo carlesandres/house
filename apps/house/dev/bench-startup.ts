@@ -317,7 +317,7 @@ const main = async (): Promise<void> => {
 			console.log(
 				`\n${tooSlow ? "**Too slow**" : "Within the limit"}: the interval for ${limited}'s first screen ` +
 					`starts at ${low.toFixed(1)} ms, and the limit is ${allowed.toFixed(1)} ms ` +
-					`(${SLOWDOWN_LIMIT * 100}% of ${baseline!.label}'s median).`,
+					`(${Number((SLOWDOWN_LIMIT * 100).toFixed(1))}% of ${baseline!.label}'s median).`,
 			)
 			if (tooSlow) process.exitCode = 1
 		}

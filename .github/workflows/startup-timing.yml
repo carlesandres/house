@@ -28,7 +28,8 @@ on:
         required: true
 
 # A newer hand run replaces an older one of the same kind on the same branch. A called run sees its
-# caller's event and gets a group of its own, so nothing can cancel a release's timing.
+# caller's event and gets a group of its own, so no other run of this workflow can cancel a release's
+# timing.
 concurrency:
   group: "startup-timing-${{ github.event_name == 'workflow_dispatch' && format('{0}-{1}', github.ref, inputs.compare-with) || github.run_id }}"
   cancel-in-progress: true
@@ -104,8 +105,9 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       # Each version is built with its own Bun and OpenTUI library. The library comes from ci.yml's
-      # cache, with the same path and key. This workflow saves no cache, Bun's included: OpenTUI's build
-      # code can run in this job, and publish.yml trusts main's caches.
+      # cache, with the same path and key. No step here saves a cache, Bun's included: OpenTUI's build
+      # code can run in this job, and publish.yml trusts main's caches. That is no barrier against
+      # hostile code in the job, which could save one itself.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: inputs.compare-with == 'merge-base'
         with:

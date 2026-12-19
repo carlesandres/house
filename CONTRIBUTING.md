@@ -62,9 +62,9 @@ Run the comparison by hand before you merge the version PR: a version commit tha
 
 To accept a slowdown on purpose:
 
-1. Raise `SLOWDOWN_LIMIT` in a PR that says how much slower house gets and why. If the version commit has already failed, add a changeset to that PR, because only a changeset opens the next version PR.
+1. Raise `SLOWDOWN_LIMIT` in a PR that says how much slower house gets and why. Update the "startup limit" tests in `apps/house/test/startup-timing.test.ts` too: they fix the value on purpose. If the version commit has already failed, add a changeset to that PR, because only a changeset opens the next version PR.
 2. Release.
-3. Set `SLOWDOWN_LIMIT` back. The next release is compared with the slower one, so it needs no exception.
+3. Set `SLOWDOWN_LIMIT` and its tests back. The next release is compared with the slower one, so it needs no exception.
 
 Any PR has to pass `typecheck`, `lint`, `format:check`, `test`, `npm:pack`, and the
 GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces.

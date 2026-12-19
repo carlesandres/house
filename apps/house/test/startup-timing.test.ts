@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import {
 	chmodSync,
 	existsSync,
@@ -11,6 +11,9 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { compareStartup, SLOWDOWN_LIMIT } from "../dev/startup-limit.ts"
+
+// Most tests here start several processes, which can take long on a busy machine.
+setDefaultTimeout(60_000)
 
 const repoFile = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8")
@@ -166,11 +169,13 @@ describe("bench-startup --limit", () => {
 		const result = runBench({ base: 0, head: "broken" }, "--limit", "head", "--runs", "6")
 		expect(result.exitCode).not.toBe(0)
 		expect(result.stdout).not.toContain("Within the limit")
-	}, 60_000)
+	})
 
 	test("fails a slower build only when asked to apply the limit", () => {
 		const slower = { base: 0, head: 0.5 }
-		const limited = runBench(slower, "--limit", "head", "--runs", "6")
+		// With 12 rounds, the interval leaves out the two lowest differences, so one or two stalled
+		// launches of base can't hide the slowdown.
+		const limited = runBench(slower, "--limit", "head", "--runs", "12")
 		expect(limited.stdout).toContain("**Too slow**: the interval for head's first screen")
 		expect(limited.exitCode).toBe(1)
 		const faster = runBench({ base: 0.5, head: 0 }, "--limit", "head", "--runs", "6")
@@ -179,7 +184,7 @@ describe("bench-startup --limit", () => {
 		const reported = runBench(slower, "--runs", "6")
 		expect(reported.stdout).not.toContain("limit")
 		expect(reported.exitCode).toBe(0)
-	}, 60_000)
+	})
 })
 
 describe("startup-timing.yml", () => {
