@@ -9,6 +9,7 @@ import pkg from "../package.json" with { type: "json" }
 import { resolveBinaryPath } from "../src/cli/npm-bin.js"
 import { hostReleaseTarget } from "./release-targets.ts"
 import { checkCodeHighlighting } from "./smoke-code-highlighting.ts"
+import { checkTempLibraries } from "./smoke-temp-library.ts"
 
 const mode = Bun.argv[2]
 if (mode !== "standalone" && mode !== "installed") {
@@ -170,6 +171,7 @@ try {
 	}
 
 	await checkCodeHighlighting(mode, binary, artifactEnv)
+	await checkTempLibraries(mode, binary, artifactEnv)
 
 	const smoke = Bun.spawnSync({
 		cmd: [binary],
