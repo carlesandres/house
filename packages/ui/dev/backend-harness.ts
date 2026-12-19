@@ -16,13 +16,15 @@ import {
 import { watch, type FSWatcher } from "chokidar"
 import fuzzysort from "fuzzysort"
 import ignore, { type Ignore } from "ignore"
+import pkg from "../package.json" with { type: "json" }
 import { runDependencyImportProbe } from "./dependency-import-probe.ts"
 
+// package.json pins exact versions, so these are the installed ones.
 const DEPENDENCY_VERSIONS = {
-	chokidar: "5.0.0",
-	fuzzysort: "3.1.0",
-	ignore: "7.0.5",
-} as const
+	chokidar: pkg.devDependencies.chokidar,
+	fuzzysort: pkg.devDependencies.fuzzysort,
+	ignore: pkg.devDependencies.ignore,
+}
 const DEFAULT_TIMEOUT_MS = 5_000
 const RECONCILE_DELAY_MS = 35
 
