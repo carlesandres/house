@@ -167,6 +167,9 @@ describe("browserBindings — discovery.toggleAll", () => {
 		toggleWrap: noop,
 		cycleTheme: noop,
 		toggleTone: noop,
+		cycleOrder: noop,
+		hasScanWarning: false,
+		showScanWarning: noop,
 		quit: noop,
 		serveCurrent: noop,
 		editCurrent: noop,
@@ -196,19 +199,15 @@ describe("browserBindings — discovery.toggleAll", () => {
 
 	test("`?` dispatches palette.open when the palette is closed", () => {
 		let fired = 0
-		const binding = dispatch(
-			browserBindings,
-			stubCtx({ openPalette: () => (fired += 1) }),
-			k("?"),
-		)
+		const binding = dispatch(browserBindings, stubCtx({ openPalette: () => (fired += 1) }), k("?"))
 		expect(binding?.id).toBe("palette.open")
 		expect(fired).toBe(1)
 	})
 
-	test("ctrl+p remains the primary key for footer / shortcut display", () => {
-		const palette = browserBindings.find((b) => b.id === "palette.open")
-		expect(palette?.keys[0]).toBe("ctrl+p")
-		expect(palette?.keys).toContain("?")
+	test("the footer's shortcuts are `? help` then `q quit`; ctrl+p still opens the palette", () => {
+		const hinted = browserBindings.filter((b) => b.hint !== undefined)
+		expect(hinted.map((b) => `${b.keys[0]} ${b.hint}`)).toEqual(["? help", "q quit"])
+		expect(hinted[0]?.keys).toContain("ctrl+p")
 	})
 
 	test("`?` does not dispatch palette.open when the palette is already open", () => {
@@ -278,6 +277,30 @@ describe("browserBindings — discovery.toggleAll", () => {
 		expect(sidebarIds.has("sidebar.top")).toBe(true)
 		expect(sidebarIds.has("sidebar.bottom")).toBe(true)
 		expect(sidebarIds.has("sidebar.open")).toBe(true)
+	})
+
+	test("wrap, theme and file order can all be changed from the palette", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		let cycled = 0
+		const commands = buildCommands(stubCtx({ cycleOrder: () => (cycled += 1) }))
+		const ids = commands.map((c) => c.id)
+		expect(ids).toContain("reader.wrap.toggle")
+		expect(ids).toContain("theme.next")
+		const order = commands.find((c) => c.id === "order.cycle")
+		expect(order).toMatchObject({ title: "Toggle file order (recent / tree)", category: "View" })
+		order?.run()
+		expect(cycled).toBe(1)
+	})
+
+	test("the scan warning command exists only while there is a warning", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		const find = (ctx: BrowserCtx) => buildCommands(ctx).find((c) => c.id === "scanWarning.show")
+		expect(find(stubCtx())).toBeUndefined()
+		let shown = 0
+		const command = find(stubCtx({ hasScanWarning: true, showScanWarning: () => (shown += 1) }))
+		expect(command).toMatchObject({ title: "Show scan warning", category: "View" })
+		command?.run()
+		expect(shown).toBe(1)
 	})
 
 	test("palette commands use the supported intent categories", async () => {

@@ -68,14 +68,6 @@ _Avoid_: Current selection, focused row
 A typed catalog entry whose initial value is resolved from CLI, env, file, or default and then held in a runtime session.
 _Avoid_: Setting, config key (when meaning the live typed value), preference
 
-**Footer control**:
-A compact, clickable footer chrome chip that reflects and mutates one Option that opted into the footer.
-_Avoid_: Footer hint, StatusIndicator (generic chip; a footer control may render as one), keymap hint
-
-**Activate**:
-The primary click interaction on a Footer control that toggles, cycles, or otherwise advances that Option's value.
-_Avoid_: Click handler, toggle (too narrow — Activate also covers cycle)
-
 **Notice**:
 A short message in the footer that clears itself after a default display time. Every Notice has a kind: Success Notice, Error Notice or Info Notice. One Notice shows at a time; a new one replaces it.
 _Avoid_: Toast, status message, flash, footer notice, footer message
@@ -86,7 +78,7 @@ _Avoid_: Confirmation (reserved for the planned confirmation dialog), toast
 
 **Error Notice**:
 A Notice saying that an action failed: what failed and, where it isn't obvious, what the user can do, e.g. `$EDITOR "vimm" not found`.
-_Avoid_: Error toast, alert, warning (the footer's `!` warning indicator is a separate surface)
+_Avoid_: Error toast, alert, warning (the footer's `!` scan warning is a separate surface)
 
 **Info Notice**:
 A Notice reporting a state change rather than the end of an action, e.g. `theme: vesper` or the update-available nudge.
@@ -112,7 +104,6 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
   **File Identity** before it can be selected and opened in the editor.
 - **Rename** replaces one **File Identity** with another in the same parent directory; it is not a **Move**.
 - An **Action Target** is captured when **Rename** (and future confirmed file actions) open; submit operates on that target, not on whatever the live selection has become.
-- An **Option** may opt into one **Footer control**; **Activate** advances that Option's session value.
 - Every asynchronous user action (open in editor, **New file**, **Rename**, copy, serve) ends with a
   **Success Notice** or an **Error Notice**. Changing an **Option** such as the theme shows an
   **Info Notice**.
@@ -133,9 +124,6 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 
 > **Dev:** "The copy finished. Do we show a confirmation?"
 > **Domain expert:** "We show a **Success Notice**. 'Confirmation' means the dialog that asks before a destructive action."
-
-> **Dev:** "Is the wrap `W` in the footer a keymap hint?"
-> **Domain expert:** "No. It is a **Footer control** for the wrap **Option**; clicking it **Activate**s a toggle. Keymap hints are a separate footer row for essential keys."
 
 ## Flagged ambiguities
 

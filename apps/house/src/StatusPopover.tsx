@@ -1,23 +1,8 @@
 import { useTerminalDimensions } from "@opentui/react"
-import { useMemo, useState } from "react"
-import { StatusIndicator, statusIndicatorFg } from "./StatusIndicator.tsx"
+import { useMemo } from "react"
 import { colors } from "./theme/colors.ts"
 
 export type StatusPopoverVariant = "info" | "warning" | "error" | "success"
-
-export interface StatusPopoverProps {
-	readonly icon: string
-	readonly content: string
-	readonly variant?: StatusPopoverVariant
-	readonly open?: boolean
-	readonly defaultOpen?: boolean
-	readonly onOpenChange?: (open: boolean) => void
-	readonly showPanel?: boolean
-	readonly minWidth?: number
-	readonly maxWidth?: number
-	readonly maxHeight?: number
-	readonly zIndex?: number
-}
 
 export interface StatusPopoverPanelProps {
 	readonly content: string
@@ -44,73 +29,17 @@ const wrapLine = (line: string, width: number): string[] => {
 	return out
 }
 
-export const StatusPopover = ({
-	icon,
-	content,
-	variant = "warning",
-	open,
-	defaultOpen = false,
-	onOpenChange,
-	showPanel = true,
-	minWidth = 14,
-	maxWidth = 40,
-	maxHeight = 12,
-	zIndex = 30,
-}: StatusPopoverProps) => {
-	const { width: viewportWidth, height: viewportHeight } = useTerminalDimensions()
-	const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen)
-	const isOpen = open ?? uncontrolledOpen
-	const setOpen = (next: boolean) => {
-		if (open === undefined) setUncontrolledOpen(next)
-		onOpenChange?.(next)
+const variantColor = (variant: StatusPopoverVariant): string => {
+	switch (variant) {
+		case "info":
+			return colors.info
+		case "warning":
+			return colors.warning
+		case "error":
+			return colors.error
+		case "success":
+			return colors.success
 	}
-
-	const lines = useMemo(() => content.split(/\r?\n/), [content])
-	const textWidth = useMemo(() => {
-		const widest = Math.max(1, ...lines.map(measureLine))
-		return clamp(widest, minWidth, Math.min(maxWidth, Math.max(1, viewportWidth - 4)))
-	}, [content, lines, maxWidth, minWidth, viewportWidth])
-
-	const wrapped = useMemo(
-		() => lines.flatMap((line) => wrapLine(line, textWidth)),
-		[lines, textWidth],
-	)
-	const bodyHeight = Math.min(maxHeight, Math.max(1, wrapped.length))
-	const popoverWidth = Math.min(textWidth + 2, Math.max(1, viewportWidth - 2))
-	const popoverHeight = Math.min(bodyHeight + 2, Math.max(3, viewportHeight - 2))
-
-	const left = 1
-	const top = Math.max(0, viewportHeight - popoverHeight - 2)
-
-	const linesToRender = wrapped.slice(0, Math.max(0, popoverHeight - 2))
-	while (linesToRender.length < popoverHeight - 2) linesToRender.push("")
-	const borderColor = statusIndicatorFg(variant)
-
-	return (
-		<>
-			<StatusIndicator icon={icon} variant={variant} active onMouseUp={() => setOpen(!isOpen)} />
-			{showPanel && isOpen && (
-				<box
-					position="absolute"
-					left={left}
-					top={top}
-					width={popoverWidth}
-					height={popoverHeight}
-					zIndex={zIndex}
-					style={{
-						border: true,
-						borderColor,
-						backgroundColor: colors.backgroundPanel,
-						flexDirection: "column",
-					}}
-				>
-					{linesToRender.map((line, i) => (
-						<text key={i} content={line} wrapMode="none" style={{ fg: colors.text }} />
-					))}
-				</box>
-			)}
-		</>
-	)
 }
 
 export const StatusPopoverPanel = ({
@@ -137,7 +66,7 @@ export const StatusPopoverPanel = ({
 	const linesToRender = wrapped.slice(0, Math.max(0, popoverHeight - 2))
 	while (linesToRender.length < popoverHeight - 2) linesToRender.push("")
 
-	const borderColor = statusIndicatorFg(variant)
+	const borderColor = variantColor(variant)
 
 	return (
 		<box
@@ -147,6 +76,7 @@ export const StatusPopoverPanel = ({
 			width={popoverWidth}
 			height={popoverHeight}
 			zIndex={zIndex}
+			bottomTitle=" esc close "
 			style={{
 				border: true,
 				borderColor,

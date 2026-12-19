@@ -13,7 +13,6 @@
 import { join } from "node:path"
 import { SyntaxStyle } from "@opentui/core"
 import type { BorderSides, CliRenderer } from "@opentui/core"
-import { nextFooterValue } from "@house/options"
 import {
 	type BrowseOrder,
 	type DiscoveryPolicy,
@@ -83,7 +82,6 @@ import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
 import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
-import { footerControlsFromSession } from "./config/footerControls.ts"
 import { FILE_NAVIGATOR_ORDERS, houseOptions, type FileNavigatorOrder } from "./config/options.ts"
 import { persistHouseOption } from "./config/persist.ts"
 
@@ -228,7 +226,7 @@ type FloatingOverlayAction =
 	| { readonly type: "close" }
 	| { readonly type: "open-command-palette" }
 	| { readonly type: "open-prompt" }
-	| { readonly type: "toggle-status-popover"; readonly content: string }
+	| { readonly type: "open-status-popover"; readonly content: string }
 	| { readonly type: "update-status-popover"; readonly content: string }
 
 const noFloatingOverlay: FloatingOverlay = { kind: "none" }
@@ -244,10 +242,8 @@ const floatingOverlayReducer = (
 			return { kind: "command-palette" }
 		case "open-prompt":
 			return { kind: "prompt" }
-		case "toggle-status-popover":
-			return state.kind === "status-popover"
-				? noFloatingOverlay
-				: { kind: "status-popover", content: action.content }
+		case "open-status-popover":
+			return { kind: "status-popover", content: action.content }
 		case "update-status-popover":
 			return state.kind === "status-popover"
 				? { kind: "status-popover", content: action.content }
@@ -323,7 +319,7 @@ export const Browser = ({
 	const toggleWrap = () => {
 		const session = optionsSession.current
 		if (session === null) return
-		void session.set("wrap", nextFooterValue(houseOptions.specs.wrap, session.get("wrap")))
+		void session.set("wrap", !session.get("wrap"))
 	}
 	const [loaded, setLoaded] = useState<{ path: string; content: string; epoch: number } | null>(
 		null,
@@ -684,7 +680,11 @@ export const Browser = ({
 	const cycleOrder = () => {
 		const session = optionsSession.current
 		if (session === null) return
-		const next = nextFooterValue(houseOptions.specs.order, session.get("order"))
+		const current = asFileNavigatorOrder(session.get("order"))
+		const next =
+			FILE_NAVIGATOR_ORDERS[
+				(FILE_NAVIGATOR_ORDERS.indexOf(current) + 1) % FILE_NAVIGATOR_ORDERS.length
+			]!
 		void session.set("order", next)
 		notify.info(`order: ${next}`)
 	}
@@ -1202,6 +1202,12 @@ export const Browser = ({
 		toggleWrap,
 		cycleTheme,
 		toggleTone,
+		cycleOrder,
+		hasScanWarning: discoveryWarningStatus !== null,
+		showScanWarning: () => {
+			if (discoveryWarningStatus === null) return
+			dispatchFloatingOverlay({ type: "open-status-popover", content: discoveryWarningStatus })
+		},
 		toggleAll: () => {
 			// Snapshot the currently displayed selection unless a snapshot is
 			// already armed (a prior toggle's selection survived the re-walk
@@ -1395,6 +1401,14 @@ export const Browser = ({
 			return
 		}
 
+		// The scan warning's details take only Esc; every other key keeps its usual
+		// meaning, so reading them never blocks navigation.
+		if (floatingOverlayRef.current.kind === "status-popover" && key.name === "escape") {
+			key.preventDefault()
+			closeFloatingOverlay()
+			return
+		}
+
 		// Filter modal: overlay chords stay here (Esc / Return / Tab / ctrl+p /
 		// ctrl+\ / empty-backspace / Up/Down). Typing and caret motion go to
 		// the focused OpenTUI <input> in PromptRow. Ctrl+U/D are still not
@@ -1569,32 +1583,17 @@ export const Browser = ({
 		bindings: browserBindings,
 		ctx,
 		width,
+		// `?` and `q` are typed characters wherever text is entered.
+		showHints: !floatingModalOpen && !(filterOpen && focus === "sidebar"),
 		notice,
 		discoveryStatus: effectiveDiscoveryStatus,
 		discoveryFailed,
 		discoveryWarning: discoveryWarningStatus !== null,
-		indicators:
-			optionsSession.current === null
-				? []
-				: footerControlsFromSession(houseOptions, optionsSession.current, {
-						wrap: { onActivate: toggleWrap },
-						theme: { onActivate: () => cycleTheme(1) },
-						order: { onActivate: cycleOrder },
-					}),
 		...(discoverySpinnerIntervalMs === undefined ? {} : { discoverySpinnerIntervalMs }),
 		...(discoverySpinnerInitialFrameIndex === undefined
 			? {}
 			: { discoverySpinnerInitialFrameIndex }),
 		...(discoverySpinnerRegisterTick === undefined ? {} : { discoverySpinnerRegisterTick }),
-		...(discoveryWarningStatus === null
-			? {}
-			: {
-					onDiscoveryWarningToggle: () =>
-						dispatchFloatingOverlay({
-							type: "toggle-status-popover",
-							content: discoveryWarningStatus,
-						}),
-				}),
 	} satisfies FooterProps<BrowserCtx>
 	const readerEmptyStateTips = useMemo(() => buildReaderEmptyStateTips(browserBindings, ctx), [ctx])
 	const readerEmptyStateTip = useMemo(
