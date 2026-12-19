@@ -18,8 +18,8 @@ coverage/
 # logs
 *.log
 
-# generated terminal recordings
-**/recordings/*.termctrl
+# generated demo recordings
+/apps/house/recordings/out/
 
 # editor and OS files
 .DS_Store
