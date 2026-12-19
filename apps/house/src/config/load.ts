@@ -13,7 +13,13 @@ import { join } from "node:path"
 import { formatResolveError } from "@house/options"
 import { Config, ConfigProvider, Effect, Schema } from "effect"
 import { parseShowList, SHOW_CATEGORIES, type ShowCategory } from "../discovery/show.ts"
-import { FILE_NAVIGATOR_ORDERS, houseOptions, type FileNavigatorOrder } from "./options.ts"
+import {
+	FILE_NAVIGATOR_ORDERS,
+	houseOptions,
+	READER_ALIGNS,
+	type FileNavigatorOrder,
+	type ReaderAlign,
+} from "./options.ts"
 
 export interface HouseConfig {
 	/** Whether Open file hides the Sidebar after focusing the Reader. */
@@ -25,6 +31,8 @@ export interface HouseConfig {
 	readonly width: number
 	/** Whether the reader starts with fixed-width wrapping enabled. */
 	readonly wrap: boolean
+	/** Where the reader column sits in its pane when wrapping is enabled. */
+	readonly align: ReaderAlign
 	/** Default discovery-root strategy when no explicit `--root` flag is passed. */
 	readonly defaultRoot: "cwd" | "git"
 	/** Categories of normally-skipped entries to opt into. See
@@ -50,6 +58,7 @@ export interface CliOverrides {
 	readonly focus: string | null
 	readonly width: number | null
 	readonly wrap: boolean | null
+	readonly align: string | null
 	readonly order: string | null
 }
 
@@ -71,6 +80,7 @@ const KNOWN_FILE_KEYS: ReadonlySet<string> = new Set([
 	"focus",
 	"width",
 	"wrap",
+	"align",
 	"defaultRoot",
 	"order",
 ])
@@ -260,6 +270,7 @@ export const loadConfig = (
 			focus: null,
 			width: null,
 			wrap: null,
+			align: null,
 			order: null,
 		}
 		const onWarning = options.onWarning ?? ((msg) => process.stderr.write(`${msg}\n`))
@@ -289,6 +300,7 @@ export const loadConfig = (
 			cli: {
 				autoHideSidebar: cli.autoHideSidebar,
 				wrap: cli.wrap,
+				align: cli.align,
 				width: cli.width,
 				theme: cli.theme,
 				tone: cli.tone,
@@ -298,6 +310,7 @@ export const loadConfig = (
 			env: {
 				autoHideSidebar: env["HOUSE_AUTO_HIDE_SIDEBAR"],
 				wrap: env["HOUSE_WRAP"],
+				align: env["HOUSE_ALIGN"],
 				width: env["HOUSE_WIDTH"],
 				theme: env["HOUSE_THEME"],
 				tone: env["HOUSE_TONE"],
@@ -308,6 +321,7 @@ export const loadConfig = (
 			file: {
 				autoHideSidebar: fileData?.["autoHideSidebar"],
 				wrap: fileData?.["wrap"],
+				align: fileData?.["align"],
 				width: fileData?.["width"],
 				theme: fileData?.["theme"],
 				tone: fileData?.["tone"],
@@ -323,6 +337,7 @@ export const loadConfig = (
 		const focus = resolved.value.focus
 		const defaultRoot = resolved.value.defaultRoot
 		const order = resolved.value.order
+		const align = resolved.value.align
 		if (tone !== "dark" && tone !== "light") {
 			return yield* Effect.fail(
 				new Error(`tone: expected one of dark, light, got ${JSON.stringify(tone)}`),
@@ -345,6 +360,13 @@ export const loadConfig = (
 				),
 			)
 		}
+		if (align !== "left" && align !== "center") {
+			return yield* Effect.fail(
+				new Error(
+					`align: expected one of ${READER_ALIGNS.join(", ")}, got ${JSON.stringify(align)}`,
+				),
+			)
+		}
 		return {
 			autoHideSidebar: resolved.value.autoHideSidebar,
 			theme: resolved.value.theme,
@@ -352,6 +374,7 @@ export const loadConfig = (
 			defaultRoot,
 			width: resolved.value.width,
 			wrap: resolved.value.wrap,
+			align,
 			order,
 			extensions:
 				raw.extensions === ""

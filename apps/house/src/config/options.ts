@@ -4,12 +4,16 @@ import { themeDefinitions } from "../theme/registry.ts"
 export const FILE_NAVIGATOR_ORDERS = ["tree", "recently-modified"] as const
 export type FileNavigatorOrder = (typeof FILE_NAVIGATOR_ORDERS)[number]
 
+/** Where the reader column sits in its pane when wrapping is enabled. `c` steps through these. */
+export const READER_ALIGNS = ["left", "center"] as const
+export type ReaderAlign = (typeof READER_ALIGNS)[number]
+
 const themeIds = themeDefinitions.map((theme) => theme.id)
 
 /**
  * House options whose initial values come from CLI / env / config.
- * Browser holds a session for runtime wrap/theme/tone/order; theme/tone persist
- * through `persistHouseOption`, while order changes stay session-only.
+ * Browser holds a session for runtime wrap/align/theme/tone/order; theme/tone persist
+ * through `persistHouseOption`, while wrap/align/order changes stay session-only.
  * Lists (`show`, `extensions`) stay on the Effect Config path until
  * `@house/options` has a list type.
  */
@@ -28,6 +32,12 @@ export const houseOptions = defineOptions({
 		default: 80,
 		integer: true,
 		min: 1,
+	},
+	align: {
+		type: "string",
+		default: "left",
+		choices: READER_ALIGNS,
+		persist: "session",
 	},
 	theme: {
 		type: "string",

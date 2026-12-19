@@ -165,6 +165,7 @@ describe("browserBindings — discovery.toggleAll", () => {
 		clearAndOpenFilter: noop,
 		openPalette: noop,
 		toggleWrap: noop,
+		cycleAlign: noop,
 		cycleTheme: noop,
 		toggleTone: noop,
 		cycleOrder: noop,
@@ -294,6 +295,22 @@ describe("browserBindings — discovery.toggleAll", () => {
 		expect(order).toMatchObject({ title: "Toggle file order (recent / tree)", category: "View" })
 		order?.run()
 		expect(cycled).toBe(1)
+	})
+
+	test("c and its palette command step the reader alignment; ctrl+c still quits", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		const calls: string[] = []
+		const ctx = stubCtx({ cycleAlign: () => calls.push("align"), quit: () => calls.push("quit") })
+		dispatch(browserBindings, ctx, k("c"))
+		dispatch(browserBindings, ctx, k("c", { ctrl: true }))
+		const command = buildCommands(ctx).find((c) => c.id === "reader.align.cycle")
+		expect(command).toMatchObject({
+			title: "Toggle reader alignment (left / center)",
+			category: "View",
+			shortcut: "c",
+		})
+		command?.run()
+		expect(calls).toEqual(["align", "quit", "align"])
 	})
 
 	test("the scan warning command exists only while there is a warning", async () => {

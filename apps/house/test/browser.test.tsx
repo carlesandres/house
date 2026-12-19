@@ -1170,6 +1170,7 @@ describe("Browser — focus", () => {
 						extensions={[]}
 						wrapWidth={80}
 						initialWrap={false}
+						initialAlign="left"
 						initialAutoHideSidebar={false}
 						startupFocus="sidebar"
 						order="tree"
@@ -1584,6 +1585,7 @@ describe("Browser — #22 layout v2", () => {
 						extensions={[]}
 						wrapWidth={80}
 						initialWrap={false}
+						initialAlign="left"
 						initialAutoHideSidebar={true}
 						startupFocus="sidebar"
 					/>
@@ -2196,6 +2198,126 @@ describe("Browser — reader right edge", () => {
 			expect(widest() <= WRAP_WIDTH).toBe(wrapped)
 			expectWhole(readerRows(viewport, true), content)
 		}
+	})
+
+	describe("column alignment", () => {
+		const NOTICE = "centering shows when wrap is on"
+		const WIDE = { width: 200, height: 24 }
+		const body = paragraphs(30, WRAP_WIDTH)
+		const withFrontmatter = `---\nstatus: draft\nsummary: ${"ab ".repeat(50)}Y\n---\n${body}`
+
+		const press = async (key: string) => {
+			await act(async () => {
+				setup!.mockInput.pressKey(key)
+			})
+			await stepFrame(setup!.renderOnce)
+		}
+
+		/** Empty columns on each side of the pane's full-width body line. */
+		const margins = (viewport: Viewport, sidebar: boolean) => {
+			const row = readerRows(viewport, sidebar).find((candidate) => candidate.includes("Z"))!
+			const left = 1 + row.search(/\S/)
+			return { left, right: readerPaneWidth(viewport.width, sidebar) - left - WRAP_WIDTH }
+		}
+
+		const expectCentred = (viewport: Viewport, sidebar: boolean) => {
+			const { left, right } = margins(viewport, sidebar)
+			expect(Math.abs(left - right), `${left} and ${right} at ${viewport.width}`).toBeLessThan(2)
+		}
+
+		test("center gives equal margins in the pane as the sidebar and window change", async () => {
+			await open(body, WIDE, { initialAlign: "center" })
+			expectCentred(WIDE, true)
+			expect(margins(WIDE, true).left).toBeGreaterThan(20)
+
+			for (const width of [201, 202, 203, 150, 151]) {
+				await resize({ width, height: 24 })
+				expectCentred({ width, height: 24 }, true)
+			}
+			await press("s")
+			for (const width of [151, 150, 87, 86, 85, 84, 83, 200]) {
+				await resize({ width, height: 24 })
+				expectCentred({ width, height: 24 }, false)
+			}
+			expect(margins(WIDE, false)).toEqual({ left: 60, right: 60 })
+			await press("s")
+			expectCentred(WIDE, true)
+		}, 20_000)
+
+		test("lines inside a centred column stay left-aligned", async () => {
+			await open(`${fullLine(WRAP_WIDTH)}\n\nab ab short`, WIDE, { initialAlign: "center" })
+			const rows = readerRows(WIDE, true)
+			const short = rows.find((row) => row.includes("short"))!
+			expect(short.search(/\S/)).toBe(rows[0]!.search(/\S/))
+		})
+
+		for (const initialAlign of ["left", "center"] as const) {
+			test(`front matter shares the column's position and width with ${initialAlign}`, async () => {
+				await open(withFrontmatter, WIDE, { initialAlign })
+				const rows = readerRows(WIDE, true).map((row) => row.replace(SCROLLBAR, " "))
+				const indent = rows.find((row) => row.includes("Z"))!.search(/\S/)
+				expect(indent === 0).toBe(initialAlign === "left")
+				const metadata = rows
+					.slice(0, rows.findIndex((row) => row.includes("Y")) + 1)
+					.filter((row) => row.trim() !== "")
+				expect(metadata[0]).toContain("status: draft")
+				expect(metadata.length).toBeGreaterThan(2)
+				for (const row of metadata) {
+					expect(row.search(/\S/)).toBe(indent)
+					expect(row.trimEnd().length).toBeLessThanOrEqual(indent + WRAP_WIDTH)
+				}
+			})
+		}
+
+		test("c switches between center and left without a notice while wrap is on", async () => {
+			await open(withFrontmatter, WIDE)
+			const left = setup!.captureCharFrame()
+			expect(margins(WIDE, true).left).toBe(1)
+			await press("c")
+			expectCentred(WIDE, true)
+			expect(setup!.captureCharFrame()).not.toContain(NOTICE)
+			await press("c")
+			expect(setup!.captureCharFrame()).toBe(left)
+		})
+
+		test("with wrap off, center changes no text and says when it will show", async () => {
+			const content = `---\nstatus: draft\n---\n${"ab ".repeat(100)}Z`
+			await open(content, WIDE, { initialWrap: false, disableNoticeAutoClear: true })
+			const before = readerRows(WIDE, true)
+			await press("c")
+			expect(setup!.captureCharFrame()).toContain(NOTICE)
+			expect(readerRows(WIDE, true)).toEqual(before)
+
+			// Centering was remembered, and shows once wrap is on.
+			await press("w")
+			const row = readerRows(WIDE, true).find((candidate) => candidate.includes("status: draft"))!
+			expect(row.search(/\S/)).toBeGreaterThan(20)
+		})
+
+		test("with wrap off, going back to left shows no notice", async () => {
+			await open("ab ab", WIDE, { initialWrap: false, initialAlign: "center" })
+			await press("c")
+			expect(setup!.captureCharFrame()).not.toContain(NOTICE)
+		})
+
+		test("center neither clips nor shifts text in a pane no wider than the column", async () => {
+			const content = `---\nsummary: ${"ab ".repeat(50)}Y\n---\n${paragraphs(30, 120)}`
+			for (const [viewport, startupFocus] of [
+				[{ width: 50, height: 24 }, "reader"],
+				[{ width: 80, height: 24 }, "sidebar"],
+				[{ width: 110, height: 24 }, "sidebar"],
+			] as const) {
+				const frames: string[] = []
+				for (const initialAlign of ["left", "center"] as const) {
+					await open(content, viewport, { initialAlign, startupFocus })
+					frames.push(setup!.captureCharFrame())
+					await destroyTestRenderer(setup)
+					setup = null
+				}
+				expect(frames[1]).toBe(frames[0]!)
+				expect(frames[1]).toContain("Y")
+			}
+		})
 	})
 })
 
@@ -4963,7 +5085,7 @@ describe("Browser — command palette", () => {
 				<Browser root={files} readFile={makeReader({ "README.md": "x" })} onQuit={() => {}} />,
 				// Height must fit every empty-query row (commands + category
 				// headers + spacers), including Rename… in the File group.
-				{ width: 120, height: 42 },
+				{ width: 120, height: 43 },
 			)
 		})
 		await stepFrame(setup!.renderOnce)
@@ -5617,6 +5739,7 @@ describe("Browser — discovery policy (DESIGN §6)", () => {
 						extensions={[]}
 						wrapWidth={80}
 						initialWrap={false}
+						initialAlign="left"
 						initialAutoHideSidebar={false}
 						startupFocus="sidebar"
 						order="tree"
