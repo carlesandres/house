@@ -1,0 +1,154 @@
+name: startup-timing
+
+# Times how long house takes to reach its first screen (DESIGN.md §10.1), before and after a change.
+# Each job builds both versions and times them in turn on the same machine. Compare numbers only
+# within one job: runners differ from each other and from a user's computer. It reports, and never
+# fails on a slow result.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    # The entry points and build files. Most other source loads at startup too, but timing every PR
+    # isn't worth its cost: start the workflow by hand for a change elsewhere that may matter.
+    paths:
+      - .github/workflows/startup-timing.yml
+      - .bun-version
+      - pnpm-lock.yaml
+      - apps/house/package.json
+      - apps/house/dev/bench-startup.ts
+      - apps/house/dev/build-cli.ts
+      - apps/house/dev/build-standalone.ts
+      - apps/house/dev/ci-install-house.sh
+      - apps/house/dev/opentui-native.env
+      - apps/house/dev/standalone-host.ts
+      - apps/house/src/Browser.tsx
+      - apps/house/src/cli/**
+      - apps/house/src/config/**
+      - apps/house/src/index.tsx
+      - apps/house/src/standalone.ts
+
+concurrency:
+  group: startup-timing-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  time:
+    name: startup ${{ matrix.target }}
+    # The version pull request changes only the version and the changelog.
+    if: github.event_name != 'pull_request' || github.head_ref != 'changeset-release/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        # ci.yml's runners for these targets.
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: linux-x64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request's own head, not its merge with main.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the version to compare with
+        working-directory: head
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          base="$(git merge-base origin/main HEAD)"
+          # On main itself, compare with the commit before.
+          if [ "${base}" = "${head}" ]; then base="$(git rev-parse HEAD^)"; fi
+          git worktree add --detach ../base "${base}"
+          {
+            echo "## Startup on ${TARGET}"
+            echo
+            echo "\`base\` is ${base} and \`head\` is ${head}, timed in turn on one CI runner."
+            echo "The difference is the result; a real computer gives other absolute numbers."
+            echo "\`base-again\` is \`base\` timed twice: its difference is noise."
+          } >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: head/package.json
+
+      # Each version is built with its own Bun and OpenTUI library. The library comes from ci.yml's
+      # cache, with the same path and key. This workflow saves no cache, Bun's included: OpenTUI's build
+      # code can run in this job, and publish.yml trusts main's caches.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: base/.bun-version
+          no-cache: true
+      - name: Read base's pinned OpenTUI and Zig versions
+        id: base-pins
+        run: |
+          sed -n -e 's/^OPENTUI_VERSION=/opentui=/p' -e 's/^ZIG_VERSION=/zig=/p' \
+            base/apps/house/dev/opentui-native.env >> "${GITHUB_OUTPUT}"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/opentui-native-out
+          key: >-
+            opentui-native-${{ steps.base-pins.outputs.opentui }}-zig-${{ steps.base-pins.outputs.zig }}-${{
+            matrix.target }}-${{ hashFiles('base/apps/house/dev/opentui-native.env',
+            'base/apps/house/dev/ci-build-opentui-native.sh', 'base/apps/house/dev/build-opentui-native.sh') }}
+      - name: Build and install base
+        run: |
+          sh head/apps/house/dev/ci-install-house.sh "${GITHUB_WORKSPACE}/base" "${TARGET}" \
+            "${RUNNER_TEMP}/opentui-native-out/opentui-native-${TARGET}.tar" "${RUNNER_TEMP}/base"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: head/.bun-version
+          no-cache: true
+      - name: Read head's pinned OpenTUI and Zig versions
+        id: head-pins
+        run: |
+          sed -n -e 's/^OPENTUI_VERSION=/opentui=/p' -e 's/^ZIG_VERSION=/zig=/p' \
+            head/apps/house/dev/opentui-native.env >> "${GITHUB_OUTPUT}"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/opentui-native-out
+          key: >-
+            opentui-native-${{ steps.head-pins.outputs.opentui }}-zig-${{ steps.head-pins.outputs.zig }}-${{
+            matrix.target }}-${{ hashFiles('head/apps/house/dev/opentui-native.env',
+            'head/apps/house/dev/ci-build-opentui-native.sh', 'head/apps/house/dev/build-opentui-native.sh') }}
+      - name: Build and install head
+        run: |
+          sh head/apps/house/dev/ci-install-house.sh "${GITHUB_WORKSPACE}/head" "${TARGET}" \
+            "${RUNNER_TEMP}/opentui-native-out/opentui-native-${TARGET}.tar" "${RUNNER_TEMP}/head"
+
+      - name: Time both versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          measure() {
+            title="$1"
+            shift
+            { echo; echo "### ${title}"; echo; } >> "${GITHUB_STEP_SUMMARY}"
+            bun run head/apps/house/dev/bench-startup.ts "$@" | tee -a "${GITHUB_STEP_SUMMARY}"
+          }
+          base="${GITHUB_WORKSPACE}/base/apps/house/dist/release/${TARGET}/house"
+          head="${GITHUB_WORKSPACE}/head/apps/house/dist/release/${TARGET}/house"
+          base_npm="${RUNNER_TEMP}/base/npm/bin/house"
+          head_npm="${RUNNER_TEMP}/head/npm/bin/house"
+          measure "Standalone binary, later launches" --runs 42 \
+            "base=${base}" "base-again=${base}" "head=${head}"
+          measure "Installed npm package, later launches" --runs 42 \
+            "base=${base_npm}" "base-again=${base_npm}" "head=${head_npm}"
+          measure "Standalone binary, after a pause" --runs 12 --pause 15 \
+            "base=${base}" "base-again=${base}" "head=${head}"
+          measure "Installed npm package, after a pause" --runs 12 --pause 15 \
+            "base=${base_npm}" "base-again=${base_npm}" "head=${head_npm}"

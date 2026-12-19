@@ -47,6 +47,7 @@
 		"build:standalone": "bun run dev/build-standalone.ts",
 		"build:themes": "bun run dev/build-themes.ts",
 		"bench:file-navigator": "bun run dev/bench-file-navigator.tsx",
+		"bench:startup": "bun run dev/bench-startup.ts",
 		"dev": "bun --watch src/index.tsx",
 		"format": "oxfmt src/",
 		"format:check": "oxfmt --check src/",
