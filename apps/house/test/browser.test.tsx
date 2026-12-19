@@ -1804,6 +1804,77 @@ describe("Browser — #22 layout v2", () => {
 	})
 })
 
+describe("Browser — jump and page keys", () => {
+	const tenPaths = Array.from({ length: 10 }, (_, i) => `f${i}.md`)
+	const tenFiles = makeFiles(tenPaths, true)
+	const reader = makeReader(Object.fromEntries(tenPaths.map((path) => [path, path])))
+
+	test("shift+j jumps 8 lines down", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={tenFiles} readFile={reader} onQuit={() => {}} />,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+
+		await act(async () => {
+			setup!.mockInput.pressKey("j", { shift: true })
+		})
+		await stepFrame(setup!.renderOnce)
+		expect(readerTitleContains(setup!.captureCharFrame(), "f8.md")).toBe(true)
+	})
+
+	test("shift+k jumps 8 lines up", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={tenFiles} initialIndex={9} readFile={reader} onQuit={() => {}} />,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "f9.md"))
+
+		await act(async () => {
+			setup!.mockInput.pressKey("k", { shift: true })
+		})
+		const frame = await waitForFrame((candidate) => readerTitleContains(candidate, "f1.md"))
+		expect(readerTitleContains(frame, "f1.md")).toBe(true)
+	})
+
+	test("space pages selection down by 8", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={tenFiles} readFile={reader} onQuit={() => {}} />,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+
+		await act(async () => {
+			// pressKey expects a single-char string for space — not the literal "space".
+			setup!.mockInput.pressKey(" ")
+		})
+		await stepFrame(setup!.renderOnce)
+		expect(readerTitleContains(setup!.captureCharFrame(), "f8.md")).toBe(true)
+	})
+
+	test("b pages selection up by 8", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={tenFiles} initialIndex={9} readFile={reader} onQuit={() => {}} />,
+				VIEWPORT,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+
+		await act(async () => {
+			setup!.mockInput.pressKey("b")
+		})
+		await stepFrame(setup!.renderOnce)
+		expect(readerTitleContains(setup!.captureCharFrame(), "f1.md")).toBe(true)
+	})
+})
+
 describe("Browser — reader right edge", () => {
 	type Viewport = { width: number; height: number }
 	const WRAP_WIDTH = 80
@@ -1996,77 +2067,6 @@ describe("Browser — reader right edge", () => {
 			expect(widest() <= WRAP_WIDTH).toBe(wrapped)
 			expectWhole(readerRows(viewport, true), content)
 		}
-	})
-})
-
-describe("Browser — jump and page keys", () => {
-	const tenPaths = Array.from({ length: 10 }, (_, i) => `f${i}.md`)
-	const tenFiles = makeFiles(tenPaths, true)
-	const reader = makeReader(Object.fromEntries(tenPaths.map((path) => [path, path])))
-
-	test("shift+j jumps 8 lines down", async () => {
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser root={tenFiles} readFile={reader} onQuit={() => {}} />,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		await act(async () => {
-			setup!.mockInput.pressKey("j", { shift: true })
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(readerTitleContains(setup!.captureCharFrame(), "f8.md")).toBe(true)
-	})
-
-	test("shift+k jumps 8 lines up", async () => {
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser root={tenFiles} initialIndex={9} readFile={reader} onQuit={() => {}} />,
-				VIEWPORT,
-			)
-		})
-		await waitForFrame((frame) => readerTitleContains(frame, "f9.md"))
-
-		await act(async () => {
-			setup!.mockInput.pressKey("k", { shift: true })
-		})
-		const frame = await waitForFrame((candidate) => readerTitleContains(candidate, "f1.md"))
-		expect(readerTitleContains(frame, "f1.md")).toBe(true)
-	})
-
-	test("space pages selection down by 8", async () => {
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser root={tenFiles} readFile={reader} onQuit={() => {}} />,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		await act(async () => {
-			// pressKey expects a single-char string for space — not the literal "space".
-			setup!.mockInput.pressKey(" ")
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(readerTitleContains(setup!.captureCharFrame(), "f8.md")).toBe(true)
-	})
-
-	test("b pages selection up by 8", async () => {
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser root={tenFiles} initialIndex={9} readFile={reader} onQuit={() => {}} />,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		await act(async () => {
-			setup!.mockInput.pressKey("b")
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(readerTitleContains(setup!.captureCharFrame(), "f1.md")).toBe(true)
 	})
 })
 
