@@ -22,8 +22,8 @@ const within = async <T>(promise: Promise<T>, failure: () => string): Promise<T>
 
 /**
  * Fails if launches pile up files in the temp folder (HOU-356). Bun copies each embedded native
- * library there to load it, and on Linux Bun 1.3.14 left a new 5 MB copy of OpenTUI's on every
- * launch. One copy of each that all launches share is fine, so this compares the folder after two
+ * library there to load it, and Bun 1.3.14 left a new 5 MB copy of OpenTUI's on every launch. One
+ * copy of each that all launches share is fine, so this compares the folder after two
  * launches at once, which start with it empty, with the folder after more, one of them killed.
  */
 export const checkTempLibraries = async (
