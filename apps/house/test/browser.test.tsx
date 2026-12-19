@@ -513,6 +513,35 @@ const waitForCondition = async (predicate: () => boolean, label: string): Promis
 	throw new Error(`timed out waiting for ${label}`)
 }
 
+/** Open the palette, search for `query` and run the first match. */
+const runPaletteCommand = async (query: string): Promise<void> => {
+	await act(async () => {
+		setup!.mockInput.pressKey("p", { ctrl: true })
+	})
+	await stepFrame(setup!.renderOnce)
+	await act(async () => {
+		for (const character of query) setup!.mockInput.pressKey(character)
+	})
+	await stepFrame(setup!.renderOnce)
+	await act(async () => {
+		setup!.mockInput.pressEnter()
+	})
+	await stepFrame(setup!.renderOnce)
+}
+
+const footerText = (): string =>
+	setup!
+		.captureSpans()
+		.lines.at(-1)!
+		.spans.map((span) => span.text)
+		.join("")
+		.trim()
+
+/** Every background colour used in a screen row. */
+const rowBackgrounds = (frame: CapturedFrame, row: number): readonly string[] => [
+	...new Set(frame.lines[row]!.spans.map((span) => span.bg.toString())),
+]
+
 const expectSidebarBlankLineBetween = (frame: string, before: string, after: string): void => {
 	const lines = frame.split("\n")
 	const beforeIndex = lines.findIndex((line) => line.includes(before))
@@ -1615,14 +1644,12 @@ describe("Browser — #22 layout v2", () => {
 		expect(frame).not.toContain("watch failed")
 		expect(frame).not.toContain("Scanning")
 
-		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
-		})
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/live updates stopped: FSEvents stream dr[\s\S]*opped/)
 	})
 
-	test("renders partial discovery warnings behind the compact footer trigger", async () => {
+	test("renders partial discovery warnings behind the footer mark and opens them from the palette", async () => {
 		const warning = "scan incomplete: skipped 1 directory: locked"
 		await act(async () => {
 			setup = await renderBrowser(
@@ -1640,16 +1667,24 @@ describe("Browser — #22 layout v2", () => {
 		)
 		expect(frame).not.toContain(warning)
 
+		// The mark is plain text: clicking it does nothing.
 		await act(async () => {
 			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
 		})
+		await stepFrame(setup!.renderOnce)
+		expect(setup!.captureCharFrame()).not.toContain("scan incomplete")
+
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 
+		// Esc closes the details and nothing else: focus stays where it was.
 		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
+			setup!.mockInput.pressEscape()
+			await new Promise<void>((resolve) => setTimeout(resolve, 60))
 		})
 		await stepFrame(setup!.renderOnce)
+		expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(true)
 		expect(setup!.captureCharFrame()).not.toMatch(
 			/scan incomplete: skipped 1 directory: lo[\s\S]*cked/,
 		)
@@ -1670,9 +1705,7 @@ describe("Browser — #22 layout v2", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
-		})
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 
@@ -1700,9 +1733,7 @@ describe("Browser — #22 layout v2", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
-		})
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 
@@ -2449,10 +2480,7 @@ describe("Browser — footer", () => {
 		await stepFrame(setup!.renderOnce)
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("? help  q quit")
 		// Other actions stay discoverable through the command palette, not the footer.
 		expect(frame).not.toContain("↵ open")
 		expect(frame).not.toContain("[ prev")
@@ -2532,47 +2560,7 @@ describe("Browser — footer", () => {
 		}
 	})
 
-	test("shows a persistent wrap indicator and toggles it with w", async () => {
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser
-					root={makeFiles(["a.md"])}
-					readFile={makeReader({ "a.md": "x" })}
-					initialWrap={false}
-					wrapWidth={80}
-					order="recently-modified"
-					onQuit={() => {}}
-				/>,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		let frame = setup!.captureCharFrame()
-		let spans = setup!.captureSpans()
-		const footerRow = VIEWPORT.height - 1
-		expect(frame.split("\n")[footerRow]).toContain(" W ")
-		// Choice options show declared abbreviations of the current value.
-		expect(frame.split("\n")[footerRow]).toContain(" OP ")
-		expect(frame.split("\n")[footerRow]).toContain(" RE ")
-		// Indicators are separated by a single space between chips.
-		expect(frame.split("\n")[footerRow]).toMatch(/W\s{2,}OP\s{2,}RE/)
-		expect(frame).not.toContain("w wrap")
-		expect(fgAt(spans, footerRow, 2)?.equals(RGBA.fromHex(colors.textMuted))).toBe(true)
-
-		await act(async () => {
-			setup!.mockInput.pressKey("w")
-		})
-		await stepFrame(setup!.renderOnce)
-
-		frame = setup!.captureCharFrame()
-		spans = setup!.captureSpans()
-		expect(frame.split("\n")[footerRow]).toContain(" W ")
-		expect(bgAt(spans, footerRow, 2)?.equals(RGBA.fromHex(colors.info))).toBe(true)
-		expect(fgAt(spans, footerRow, 2)?.equals(RGBA.fromHex(colors.backgroundPanel))).toBe(true)
-	})
-
-	test("cycles browse order from the footer O control and reorders the sidebar", async () => {
+	test("the palette changes file order and reorders the sidebar", async () => {
 		const root = makeFiles(["a.md", "z.md", "nested/mid.md"])
 		const now = Math.floor(Date.now() / 1000)
 		await utimes(join(root, "a.md"), now - 30, now - 30)
@@ -2606,62 +2594,86 @@ describe("Browser — footer", () => {
 			return z >= 0 && mid > z && a > mid
 		})
 
-		// After 1-cell padding: W(3) + gap(1) + OP(4) + gap(1) + RE(4).
-		// Click the center of the order chip (" RE ").
-		await act(async () => {
-			await setup!.mockMouse.click(12, VIEWPORT.height - 1)
-		})
-
+		await runPaletteCommand("toggle file order")
 		const treeFrame = await waitForFrame((candidate) => {
-			if (!candidate.includes("order: tree")) return false
-			const footer = candidate.split("\n")[VIEWPORT.height - 1] ?? ""
-			if (!footer.includes(" TR ")) return false
 			const { a, z, mid } = sidebarIndexes(candidate)
 			// Tree: root files before nested paths, then path order → a, z, nested/mid.
-			return a >= 0 && z > a && mid > z
+			return candidate.includes("order: tree") && a >= 0 && z > a && mid > z
 		})
 		expect(treeFrame).toContain("order: tree")
-		expect(treeFrame.split("\n")[VIEWPORT.height - 1]).toContain(" TR ")
 
-		await act(async () => {
-			await setup!.mockMouse.click(12, VIEWPORT.height - 1)
-		})
-
+		await runPaletteCommand("toggle file order")
 		const recentFrame = await waitForFrame((candidate) => {
-			if (!candidate.includes("order: recently-modified")) return false
-			const footer = candidate.split("\n")[VIEWPORT.height - 1] ?? ""
-			if (!footer.includes(" RE ")) return false
 			const { z, mid, a } = sidebarIndexes(candidate)
-			return z >= 0 && mid > z && a > mid
+			return candidate.includes("order: recently-modified") && z >= 0 && mid > z && a > mid
 		})
 		expect(recentFrame).toContain("order: recently-modified")
-		expect(recentFrame.split("\n")[VIEWPORT.height - 1]).toContain(" RE ")
 	})
 
-	test("cycles theme forward from the footer theme abbrev control", async () => {
+	test.each([
+		["no warning", null],
+		["a scan warning", "scan incomplete: skipped 1 directory: locked"],
+		["scan progress", "indexing… 1"],
+	])("every header and footer cell shares its row's background with %s", async (_, status) => {
+		for (const width of [120, 80, 34, 12]) {
+			await destroyTestRenderer(setup)
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={makeFiles(["a.md"])}
+						readFile={makeReader({ "a.md": "x" })}
+						discoveryStatus={status}
+						disableNoticeAutoClear
+						onQuit={() => {}}
+					/>,
+					{ width, height: 24 },
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+			const panel = RGBA.fromHex(colors.backgroundPanel).toString()
+			expect(rowBackgrounds(setup!.captureSpans(), 0)).toEqual([panel])
+			expect(rowBackgrounds(setup!.captureSpans(), 23)).toEqual([panel])
+
+			// A Notice uses the same row.
+			await act(async () => {
+				setup!.mockInput.pressKey("l", { shift: true })
+			})
+			await stepFrame(setup!.renderOnce)
+			const tonedPanel = RGBA.fromHex(colors.backgroundPanel).toString()
+			expect(tonedPanel).not.toBe(panel)
+			expect(rowBackgrounds(setup!.captureSpans(), 0)).toEqual([tonedPanel])
+			expect(rowBackgrounds(setup!.captureSpans(), 23)).toEqual([tonedPanel])
+			Object.assign(colors, structuredClone(initialColors))
+		}
+	})
+
+	test("footer promises `?` and `q` only where they work", async () => {
 		await act(async () => {
-			setup = await renderBrowser(
+			setup = await renderBrowserFast(
 				<Browser
 					root={makeFiles(["a.md"])}
 					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
-					disableNoticeAutoClear
 				/>,
-				VIEWPORT,
 			)
 		})
 		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame().split("\n")[VIEWPORT.height - 1]).toContain(" OP ")
+		expect(footerText()).toBe("? help  q quit")
 
-		// Click the center of the theme chip (" OP ") after W + gap.
-		await act(async () => {
-			await setup!.mockMouse.click(6, VIEWPORT.height - 1)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		const frame = setup!.captureCharFrame()
-		expect(frame).toMatch(/theme: /)
-		expect(frame.split("\n")[VIEWPORT.height - 1]).not.toContain(" OP ")
+		for (const open of ["?", "R"]) {
+			await act(async () => {
+				if (open === "R") setup!.mockInput.pressKey("r", { shift: true })
+				else setup!.mockInput.pressKey(open)
+			})
+			await stepFrame(setup!.renderOnce)
+			expect(footerText()).toBe("")
+			await act(async () => {
+				setup!.mockInput.pressEscape()
+				await new Promise<void>((resolve) => setTimeout(resolve, 60))
+			})
+			await stepFrame(setup!.renderOnce)
+			expect(footerText()).toBe("? help  q quit")
+		}
 	})
 
 	test("clamps enabled wrap width to the visible reader pane", async () => {
@@ -2708,10 +2720,7 @@ describe("Browser — footer", () => {
 		await stepFrame(setup!.renderOnce)
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("? help  q quit")
 		expect(frame).not.toContain("[ prev")
 		expect(frame).not.toContain("] next")
 		expect(frame).not.toContain("↵ open")
@@ -2738,10 +2747,7 @@ describe("Browser — footer", () => {
 		await stepFrame(setup!.renderOnce)
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("? help  q quit")
 		expect(frame).not.toContain("esc back")
 		expect(frame).not.toContain("[ prev")
 		expect(frame).not.toContain("] next")
@@ -2768,29 +2774,7 @@ describe("Browser — footer", () => {
 
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("theme:")
-		// hint row is replaced while the notice is live, but persistent indicators remain.
 		expect(frame).not.toContain("q quit")
-		expect(frame.split("\n")[VIEWPORT.height - 1]).toContain(" W ")
-	})
-
-	test("keeps the wrap indicator on ultra-narrow viewports", async () => {
-		// Ultra-narrow viewport: after the persistent W indicator there is no room
-		// for a full text hint. The compact state chip is the footer's priority.
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser
-					root={makeFiles(["a.md"])}
-					readFile={makeReader({ "a.md": "x" })}
-					onQuit={() => {}}
-				/>,
-				{ width: 6, height: 12 },
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		const frame = setup!.captureCharFrame()
-		expect(frame).not.toContain("q quit")
-		expect(frame.split("\n")[11]).toContain("W")
 	})
 })
 
@@ -4250,7 +4234,7 @@ describe("Browser — filter modal", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("Commands")
+		expect(frame).toContain("Commands (ctrl+p)")
 		expect(frame).toContain("Navigation")
 		expect(frame).not.toContain("> intp")
 	})
@@ -4328,7 +4312,7 @@ describe("Browser — filter modal", () => {
 		expect(frame).toContain("> int")
 	})
 
-	test("footer keeps the fixed essential hints visible while the filter modal is open", async () => {
+	test("footer shows no shortcuts while the filter is open, because `?` and `q` are typed there", async () => {
 		const files = makeFiles(["README.md", "notes.md", "docs/intro.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4351,17 +4335,14 @@ describe("Browser — filter modal", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("")
 		expect(frame).not.toContain("↵ open")
 		expect(frame).not.toContain("t theme")
 		expect(frame).not.toContain("shift+o html")
 		expect(frame).not.toContain("shift+e edit")
 	})
 
-	test("footer stays fixed while the filter modal has no selected match", async () => {
+	test("footer shows no shortcuts while the filter has no match", async () => {
 		const files = makeFiles(["README.md", "notes.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4383,10 +4364,7 @@ describe("Browser — filter modal", () => {
 		await waitForFrameContaining("No files match: z")
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("")
 		expect(frame).not.toContain("↵ open")
 	})
 

@@ -164,7 +164,7 @@ The file is optional — a missing file is fine. Invalid keys, unknown themes, i
 
 ## Keys
 
-The footer only shows essential app controls (`W`, `q`, `tab`, `s`, `ctrl+p`) to stay quiet. Use the command palette for the rest.
+The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. File order has no key: change it there with **Toggle file order**. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
 
 ### Global
 
@@ -173,7 +173,7 @@ The footer only shows essential app controls (`W`, `q`, `tab`, `s`, `ctrl+p`) to
 | `q` / `ctrl+c` | Quit                                                        |
 | `tab`          | Toggle focus (sidebar ↔ reader)                             |
 | `s`            | Toggle sidebar visibility                                   |
-| `ctrl+p` / `?` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
+| `?` / `ctrl+p` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
 | `w`            | Toggle reader wrap                                          |
 | `O`            | Open current file in browser as HTML                        |
 | `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence; if neither is set or both are empty, the first of `vim`, `nano`, `vi` that is installed) |

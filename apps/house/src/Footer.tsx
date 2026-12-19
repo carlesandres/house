@@ -1,22 +1,25 @@
 /**
  * Footer — single-row chrome under the two-pane area.
  *
- * Renders either a Notice (when one is active) or a compact hint row
- * derived from the small set of keymap bindings that opt into footer hints.
- * Most actions stay discoverable through the command palette; the footer is
- * reserved for essential chrome. Overflow is handled by truncating from the
- * right (later-in-array bindings drop off first).
+ * Renders either a Notice (when one is active) or discovery status followed by
+ * the shortcuts from the keymap bindings that opt into a hint: `? help` and
+ * `q quit`. Every other action is listed in the command palette, which `?` opens.
+ *
+ * Every cell keeps the row's own background, and state shows only through text
+ * colour or weight: some terminals extend the colour of the edge cells into the
+ * window margin, so a coloured cell here would spill out of its line. Nothing in
+ * the row is clickable, because nothing in it looks clickable.
  *
  * Empty vault: the footer renders normally even when no markdown files
- * were discovered. Intentional — `q quit` and `ctrl+p palette` are exactly
- * what an empty-vault user needs as an exit and discoverability anchor.
+ * were discovered. Intentional — `? help` and `q quit` are exactly what an
+ * empty-vault user needs as a discoverability anchor and an exit.
  *
  * The filter input does not live here — it renders as a row inside the
  * sidebar (see Browser.tsx). The pattern mirrors ghui's PR list, where the
  * filter is part of the list it filters.
  *
  * Width math uses terminal-style string width instead of raw string length so
- * ambiguous glyphs such as `↵` don't steal spacing from the label beside them.
+ * wide characters in an error message don't push the shortcuts off the row.
  */
 
 import stringWidth from "string-width"
@@ -24,11 +27,6 @@ import type React from "react"
 import type { KeyBinding } from "./keymap/keymap.ts"
 import { displayKey } from "./keymap/displayKey.ts"
 import { Spinner } from "./Spinner.tsx"
-import {
-	StatusIndicator,
-	statusIndicatorWidth,
-	type StatusIndicatorProps,
-} from "./StatusIndicator.tsx"
 import type { Notice } from "./notice.ts"
 import { colors } from "./theme/colors.ts"
 
@@ -40,6 +38,8 @@ export interface FooterProps<C> {
 	readonly bindings: readonly KeyBinding<C>[]
 	readonly ctx: C
 	readonly width: number
+	/** False while a text input owns the keyboard: the shortcuts would be typed, not run. */
+	readonly showHints?: boolean
 	readonly notice?: Pick<Notice, "kind" | "text"> | null
 	/** Persistent status line (e.g. "indexing… 42"). Distinct from `notice`:
 	 *  it never clears itself; the caller clears it when the underlying
@@ -48,24 +48,23 @@ export interface FooterProps<C> {
 	readonly discoveryStatus?: string | null
 	/** The status reports a failure: discovery has stopped, so it shows no spinner. */
 	readonly discoveryFailed?: boolean
-	/** The status is a warning: it shows behind the "!" indicator instead of as text. A status
+	/** The status is a warning: it shows as a "!" instead of as text. A status
 	 *  starting with "scan incomplete:" is treated as a warning without this flag. */
 	readonly discoveryWarning?: boolean
-	/** Persistent compact state/status indicators, rendered after built-in warning indicators. */
-	readonly indicators?: readonly (StatusIndicatorProps & { readonly id: string })[]
 	/** Test seam: override spinner tick speed so tests don't sleep on the full
 	 *  production interval. Ignored when discoveryStatus is null. */
 	readonly discoverySpinnerIntervalMs?: number
 	readonly discoverySpinnerInitialFrameIndex?: number
 	/** Test seam: deterministic footer spinner driver. */
 	readonly discoverySpinnerRegisterTick?: ((tick: () => void) => void) | null
-	/** Optional toggle callback for the discovery-warning popover. */
-	readonly onDiscoveryWarningToggle?: () => void
 }
 
 const normalizeStatusLine = (status: string): string => status.replace(/\s+/g, " ").trim()
 
 const HINT_SEPARATOR = "  "
+const STATUS_SEPARATOR = " · "
+const WARNING_MARK = "!"
+const SPINNER_PREFIX_WIDTH = 2 // 1-cell spinner + 1-cell spacer
 
 interface Hint {
 	readonly key: string
@@ -73,6 +72,10 @@ interface Hint {
 }
 
 const hintWidth = (h: Hint): number => stringWidth(h.key) + 1 + stringWidth(h.label) // key + " " + label
+
+const hintsWidth = (hints: readonly Hint[]): number =>
+	hints.reduce((sum, h) => sum + hintWidth(h), 0) +
+	Math.max(0, hints.length - 1) * HINT_SEPARATOR.length
 
 const formatHint = <C,>(b: KeyBinding<C>): Hint | null => {
 	if (!b.hint) return null
@@ -84,25 +87,26 @@ const formatHint = <C,>(b: KeyBinding<C>): Hint | null => {
 /** Drop hints from the end until they fit within `width`. If not even the
  *  first hint fits, fall back to the bare key truncated to width, so the row
  *  is never silently blank on tight viewports. */
-const fitHints = (hints: readonly Hint[], width: number): Hint[] => {
+const fitHints = (hints: readonly Hint[], width: number): readonly Hint[] => {
 	if (width <= 0 || hints.length === 0) return []
-	const acc: Hint[] = []
-	let used = 0
-	for (const h of hints) {
-		const add = acc.length === 0 ? hintWidth(h) : HINT_SEPARATOR.length + hintWidth(h)
-		if (used + add > width) break
-		acc.push(h)
-		used += add
+	for (let count = hints.length; count > 0; count--) {
+		const candidate = hints.slice(0, count)
+		if (hintsWidth(candidate) <= width) return candidate
 	}
-	if (acc.length > 0) return acc
-	const first = hints[0]!
-	return [{ key: first.key.slice(0, width), label: "" }]
+	return [{ key: hints[0]!.key.slice(0, width), label: "" }]
 }
 
-const STATUS_SEPARATOR = " · "
-const INDICATOR_SEPARATOR = " "
-const INDICATOR_SEPARATOR_WIDTH = 1
-const SPINNER_PREFIX_WIDTH = 2 // 1-cell spinner + 1-cell spacer
+/** Cut `text` to `width` cells, ending in "…" when anything was cut. */
+const truncate = (text: string, width: number): string => {
+	if (width <= 0) return ""
+	if (stringWidth(text) <= width) return text
+	let out = ""
+	for (const character of text) {
+		if (stringWidth(out + character) > width - 1) break
+		out += character
+	}
+	return `${out.trimEnd()}…`
+}
 
 const isPartialDiscoveryWarning = (status: string | null): boolean =>
 	status?.startsWith("scan incomplete:") ?? false
@@ -111,15 +115,14 @@ export const Footer = <C,>({
 	bindings,
 	ctx,
 	width,
+	showHints = true,
 	notice,
 	discoveryStatus,
 	discoveryFailed = false,
 	discoveryWarning = false,
-	indicators = [],
 	discoverySpinnerIntervalMs,
 	discoverySpinnerInitialFrameIndex,
 	discoverySpinnerRegisterTick,
-	onDiscoveryWarningToggle,
 }: FooterProps<C>) => {
 	const usableWidth = Math.max(0, width - 2) // 1-cell horizontal padding each side
 
@@ -133,132 +136,27 @@ export const Footer = <C,>({
 		backgroundColor: colors.backgroundPanel,
 	} as const
 
-	const hints: Hint[] = []
-	for (const b of bindings) {
-		// Hint visibility prefers `hintWhen` (binding-specific) over `when`
-		// (dispatch gate). Falling back to `when` keeps the original
-		// "hint shows when binding is enabled" behavior for the common case.
-		const visibleGate = b.hintWhen ?? b.when
-		if (visibleGate && !visibleGate(ctx)) continue
-		const h = formatHint(b)
-		if (h !== null) hints.push(h)
-	}
-
-	// Discovery status sits left of the hints, separated by " · ". On tight
-	// viewports it claims its budget first; hints fit into the remainder so
-	// the indicator stays visible while less-essential hints drop off.
 	const status =
 		discoveryStatus && discoveryStatus.length > 0 ? normalizeStatusLine(discoveryStatus) : null
 	const isWarning = status !== null && (discoveryWarning || isPartialDiscoveryWarning(status))
-	const renderedIndicators = [
-		...(isWarning
-			? [
-					{
-						id: "discovery-warning",
-						icon: "!",
-						variant: "warning" as const,
-						active: true,
-						...(onDiscoveryWarningToggle === undefined
-							? {}
-							: { onMouseUp: onDiscoveryWarningToggle }),
-					},
-				]
-			: []),
-		...indicators,
-	]
-	const indicatorWidths = renderedIndicators.map((indicator) =>
-		statusIndicatorWidth(indicator.icon),
+	const warningMark = (
+		<text
+			content={WARNING_MARK}
+			wrapMode="none"
+			style={{ fg: colors.warning, attributes: 1 /* bold */ }}
+		/>
 	)
-	const indicatorSeparatorBudget =
-		renderedIndicators.length > 1 ? (renderedIndicators.length - 1) * INDICATOR_SEPARATOR_WIDTH : 0
-	const indicatorBudget = Math.min(
-		usableWidth,
-		indicatorWidths.reduce((sum, width) => sum + width, 0) + indicatorSeparatorBudget,
-	)
-	const hasContentAfterIndicators = notice !== null || status !== null || hints.length > 0
-	const indicatorContentGapBudget =
-		renderedIndicators.length > 0 && hasContentAfterIndicators && indicatorBudget < usableWidth
-			? 1
-			: 0
-	const contentBudget = Math.max(0, usableWidth - indicatorBudget - indicatorContentGapBudget)
-	const statusPrefixWidth = status && !isWarning && !discoveryFailed ? SPINNER_PREFIX_WIDTH : 0
-	const statusChromeWidth = status ? statusPrefixWidth + STATUS_SEPARATOR.length : 0
-	const statusBudget = status
-		? Math.min((isWarning ? 0 : status.length) + statusChromeWidth, contentBudget)
-		: 0
-	const hintsWidth = Math.max(0, contentBudget - statusBudget)
-	const visibleHints = fitHints(hints, hintsWidth)
-	const statusPrefixBudget = Math.min(statusPrefixWidth, statusBudget)
-	const statusContent = status ? status.slice(0, Math.max(0, statusBudget - statusChromeWidth)) : ""
-	const statusSeparatorContent = status
-		? STATUS_SEPARATOR.slice(
-				0,
-				Math.max(0, statusBudget - statusPrefixBudget - statusContent.length),
-			)
-		: ""
+
+	// Priority: Notice > (status + hints). A warning mark stays beside a Notice.
 	const noticeText = notice?.text ?? ""
-	const noticeContent =
-		noticeText.length > 0
-			? noticeText.length > contentBudget
-				? noticeText.slice(0, contentBudget)
-				: noticeText
-			: null
-	const renderIndicators = () =>
-		renderedIndicators.flatMap(({ id, ...props }, index) => {
-			const chip = <StatusIndicator key={id} {...props} />
-			if (index === 0) return [chip]
-			return [
-				<text
-					key={`indicator-sep-${id}`}
-					content={INDICATOR_SEPARATOR}
-					wrapMode="none"
-					style={{ fg: colors.textMuted }}
-				/>,
-				chip,
-			]
-		})
-	const renderIndicatorContentGap = () =>
-		indicatorContentGapBudget > 0 ? (
-			<text content=" " wrapMode="none" style={{ fg: colors.textMuted }} />
-		) : null
-
-	// Two-tone hint row: keys render in `text` (foreground-strength), the
-	// `:label` portion in `textMuted`. Matches ghui's footer treatment so
-	// the key — the actionable token — visually leads each hint.
-	const renderHints = () =>
-		visibleHints.flatMap((h, i) => {
-			const sep =
-				i > 0
-					? [
-							<text
-								key={`s${i}`}
-								content={HINT_SEPARATOR}
-								wrapMode="none"
-								style={{ fg: colors.textMuted }}
-							/>,
-						]
-					: []
-			return [
-				...sep,
-				<text key={`k${i}`} content={h.key} wrapMode="none" style={{ fg: colors.text }} />,
-				<text
-					key={`l${i}`}
-					content={` ${h.label}`}
-					wrapMode="none"
-					style={{ fg: colors.textMuted }}
-				/>,
-			]
-		})
-
-	// Priority: Notice > (status + hints). Discovery status uses the secondary
-	// token (active metadata), or the error token once discovery has failed.
-	if (noticeContent !== null) {
+	if (noticeText.length > 0) {
+		const noticeWidth = Math.max(0, usableWidth - (isWarning ? WARNING_MARK.length + 1 : 0))
 		return (
 			<box style={rowStyle}>
-				{renderIndicators()}
-				{renderIndicatorContentGap()}
+				{isWarning ? warningMark : null}
+				{isWarning ? <text content=" " wrapMode="none" /> : null}
 				<text
-					content={noticeContent}
+					content={noticeText.slice(0, noticeWidth)}
 					wrapMode="none"
 					style={{ fg: notice?.kind === "error" ? colors.error : colors.primary }}
 				/>
@@ -266,48 +164,71 @@ export const Footer = <C,>({
 		)
 	}
 
-	if (status !== null) {
-		const spinnerProps = {
-			fg: colors.secondary,
-			...(discoverySpinnerIntervalMs === undefined
-				? {}
-				: { intervalMs: discoverySpinnerIntervalMs }),
-			...(discoverySpinnerInitialFrameIndex === undefined
-				? {}
-				: { initialFrameIndex: discoverySpinnerInitialFrameIndex }),
-			...(discoverySpinnerRegisterTick === undefined
-				? {}
-				: { registerTick: discoverySpinnerRegisterTick }),
-		} satisfies React.ComponentProps<typeof Spinner>
+	const hints = showHints
+		? bindings
+				.filter((b) => !b.when || b.when(ctx))
+				.map(formatHint)
+				.filter((h): h is Hint => h !== null)
+		: []
 
-		return (
-			<box style={rowStyle}>
-				{renderIndicators()}
-				{renderIndicatorContentGap()}
-				{statusPrefixBudget >= 1 ? <Spinner {...spinnerProps} /> : null}
-				{statusPrefixBudget >= 2 ? (
-					<text content=" " wrapMode="none" style={{ fg: colors.textMuted }} />
-				) : null}
-				{isWarning ? null : (
-					<text
-						content={statusContent}
-						wrapMode="none"
-						style={{ fg: discoveryFailed ? colors.error : colors.secondary }}
-					/>
-				)}
-				{statusSeparatorContent.length > 0 && (
-					<text content={statusSeparatorContent} wrapMode="none" style={{ fg: colors.textMuted }} />
-				)}
-				{renderHints()}
-			</box>
-		)
-	}
+	// When space runs out: status text shortens first, then the last hint drops,
+	// then the warning mark, and the first hint goes last.
+	const separatorWidth = hints.length > 0 ? STATUS_SEPARATOR.length : 0
+	const warningWidth = WARNING_MARK.length + separatorWidth
+	const showWarning =
+		isWarning && warningWidth + (hints[0] ? hintWidth(hints[0]) : 0) <= usableWidth
+	const visibleHints = fitHints(hints, usableWidth - (showWarning ? warningWidth : 0))
+
+	const statusWidth =
+		status === null || isWarning ? 0 : usableWidth - hintsWidth(visibleHints) - separatorWidth
+	const showSpinner = !discoveryFailed && statusWidth > 0
+	const statusText =
+		status === null
+			? ""
+			: truncate(status, statusWidth - (discoveryFailed ? 0 : SPINNER_PREFIX_WIDTH))
+	const showSeparator =
+		visibleHints.length > 0 && (showWarning || showSpinner || statusText.length > 0)
+
+	const spinnerProps = {
+		fg: colors.secondary,
+		...(discoverySpinnerIntervalMs === undefined ? {} : { intervalMs: discoverySpinnerIntervalMs }),
+		...(discoverySpinnerInitialFrameIndex === undefined
+			? {}
+			: { initialFrameIndex: discoverySpinnerInitialFrameIndex }),
+		...(discoverySpinnerRegisterTick === undefined
+			? {}
+			: { registerTick: discoverySpinnerRegisterTick }),
+	} satisfies React.ComponentProps<typeof Spinner>
 
 	return (
 		<box style={rowStyle}>
-			{renderIndicators()}
-			{renderIndicatorContentGap()}
-			{renderHints()}
+			{showWarning ? warningMark : null}
+			{showSpinner ? <Spinner {...spinnerProps} /> : null}
+			{statusText.length > 0 ? (
+				<text
+					content={showSpinner ? ` ${statusText}` : statusText}
+					wrapMode="none"
+					style={{ fg: discoveryFailed ? colors.error : colors.secondary }}
+				/>
+			) : null}
+			{showSeparator ? (
+				<text content={STATUS_SEPARATOR} wrapMode="none" style={{ fg: colors.textMuted }} />
+			) : null}
+			{/* Keys render in `text`, labels in `textMuted`, so the key leads each hint. */}
+			{visibleHints.flatMap((h, i) => [
+				<text
+					key={`k${i}`}
+					content={i > 0 ? `${HINT_SEPARATOR}${h.key}` : h.key}
+					wrapMode="none"
+					style={{ fg: colors.text }}
+				/>,
+				<text
+					key={`l${i}`}
+					content={h.label.length > 0 ? ` ${h.label}` : ""}
+					wrapMode="none"
+					style={{ fg: colors.textMuted }}
+				/>,
+			])}
 		</box>
 	)
 }
