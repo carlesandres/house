@@ -199,7 +199,11 @@ describe("browserBindings — discovery.toggleAll", () => {
 
 	test("`?` dispatches palette.open when the palette is closed", () => {
 		let fired = 0
-		const binding = dispatch(browserBindings, stubCtx({ openPalette: () => (fired += 1) }), k("?"))
+		const binding = dispatch(
+			browserBindings,
+			stubCtx({ openPalette: () => (fired += 1) }),
+			k("?"),
+		)
 		expect(binding?.id).toBe("palette.open")
 		expect(fired).toBe(1)
 	})

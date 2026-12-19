@@ -1820,9 +1820,7 @@ export const Browser = ({
 					inputEnabled={!promptSubmitting}
 				/>
 			)}
-			{activeStatusPopover && (
-				<StatusPopoverPanel content={activeStatusPopover.content} variant="warning" />
-			)}
+			{activeStatusPopover && <StatusPopoverPanel content={activeStatusPopover.content} />}
 		</box>
 	)
 }

@@ -2,11 +2,8 @@ import { useTerminalDimensions } from "@opentui/react"
 import { useMemo } from "react"
 import { colors } from "./theme/colors.ts"
 
-export type StatusPopoverVariant = "info" | "warning" | "error" | "success"
-
 export interface StatusPopoverPanelProps {
 	readonly content: string
-	readonly variant?: StatusPopoverVariant
 	readonly minWidth?: number
 	readonly maxWidth?: number
 	readonly maxHeight?: number
@@ -29,22 +26,8 @@ const wrapLine = (line: string, width: number): string[] => {
 	return out
 }
 
-const variantColor = (variant: StatusPopoverVariant): string => {
-	switch (variant) {
-		case "info":
-			return colors.info
-		case "warning":
-			return colors.warning
-		case "error":
-			return colors.error
-		case "success":
-			return colors.success
-	}
-}
-
 export const StatusPopoverPanel = ({
 	content,
-	variant = "warning",
 	minWidth = 14,
 	maxWidth = 40,
 	maxHeight = 12,
@@ -66,8 +49,6 @@ export const StatusPopoverPanel = ({
 	const linesToRender = wrapped.slice(0, Math.max(0, popoverHeight - 2))
 	while (linesToRender.length < popoverHeight - 2) linesToRender.push("")
 
-	const borderColor = variantColor(variant)
-
 	return (
 		<box
 			position="absolute"
@@ -79,7 +60,7 @@ export const StatusPopoverPanel = ({
 			bottomTitle=" esc close "
 			style={{
 				border: true,
-				borderColor,
+				borderColor: colors.warning,
 				backgroundColor: colors.backgroundPanel,
 				flexDirection: "column",
 			}}

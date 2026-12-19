@@ -1190,7 +1190,10 @@ describe("Browser — focus", () => {
 
 	test("Open with no selected file preserves the visible sidebar", async () => {
 		await act(async () => {
-			setup = await renderBrowser(<Browser root={makeFiles([])} onQuit={() => {}} />, VIEWPORT)
+			setup = await renderBrowser(
+				<Browser root={makeFiles([])} onQuit={() => {}} />,
+				VIEWPORT,
+			)
 		})
 		await stepFrame(setup!.renderOnce)
 
@@ -1643,9 +1646,7 @@ describe("Browser — #22 layout v2", () => {
 
 		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).toMatch(
-			/live updates stopped: FSEvents stream dr[\s\S]*opped/,
-		)
+		expect(setup!.captureCharFrame()).toMatch(/live updates stopped: FSEvents stream dr[\s\S]*opped/)
 	})
 
 	test("renders partial discovery warnings behind the footer mark and opens them from the palette", async () => {
@@ -2377,9 +2378,7 @@ describe("Browser — editor", () => {
 				launched,
 				result: { ok: false, reason: "not-found", detail: "ENOENT" },
 			})
-			expect(await waitForFrameContaining('$EDITOR "vimm" not found')).toContain(
-				'$EDITOR "vimm" not found',
-			)
+			expect(await waitForFrameContaining('$EDITOR "vimm" not found')).toContain('$EDITOR "vimm" not found')
 		}))
 
 	test("E whose $VISUAL editor exits non-zero names the program and the variable", () =>
@@ -2391,9 +2390,7 @@ describe("Browser — editor", () => {
 				launched,
 				result: { ok: false, reason: "non-zero", detail: "1" },
 			})
-			expect(await waitForFrameContaining("vim (from $VISUAL) exited 1")).toContain(
-				"vim (from $VISUAL) exited 1",
-			)
+			expect(await waitForFrameContaining("vim (from $VISUAL) exited 1")).toContain("vim (from $VISUAL) exited 1")
 		}))
 
 	test("E whose fallback editor exits non-zero says it was the fallback", () =>
