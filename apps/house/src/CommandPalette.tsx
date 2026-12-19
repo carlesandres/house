@@ -152,7 +152,8 @@ export const CommandPalette = ({
 				top={top}
 				width={overlayWidth}
 				height={overlayHeight}
-				title=" Commands "
+				// Names `ctrl+p` because the footer only shows `?`.
+				title=" Commands (ctrl+p) "
 				titleAlignment="left"
 				paddingLeft={1}
 				paddingRight={1}

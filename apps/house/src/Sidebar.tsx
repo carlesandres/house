@@ -1,3 +1,4 @@
+import { BorderChars } from "@opentui/core"
 import { FileNavigator } from "@house/ui/file-navigator"
 import type {
 	BrowseOrder,
@@ -39,6 +40,14 @@ export interface SidebarProps {
 }
 
 const HORIZONTAL_PADDING = 1
+
+// The right border is the divider, drawn only when the reader is beside the sidebar. A corner would
+// stop in the middle of its cell and leave a gap before the reader's lines, so draw a joint instead.
+const DIVIDER_BORDER_CHARS = {
+	...BorderChars.single,
+	topRight: BorderChars.single.topT,
+	bottomRight: BorderChars.single.bottomT,
+}
 
 /** Maps House product copy, dimensions, and theme tokens into the shared navigator. */
 export const Sidebar = ({
@@ -132,6 +141,7 @@ export const Sidebar = ({
 					})}
 			appearance={{
 				border: narrow ? (["top", "bottom"] as const) : (["top", "bottom", "right"] as const),
+				borderChars: DIVIDER_BORDER_CHARS,
 				borderColor: colors.border,
 				backgroundColor: colors.background,
 				panelColor: colors.backgroundPanel,

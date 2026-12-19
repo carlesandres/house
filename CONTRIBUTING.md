@@ -60,6 +60,8 @@ Playwright pinned in its `package.json`: `pnpm exec playwright install chromium`
 The artifact preview smoke starts the actual compiled executable with Bun removed from `PATH`,
 requests its embedded asset graph, and renders a real Mermaid SVG.
 
+The File Navigator smoke commands also fail if launches pile up files in the temp folder. Bun copies each native library embedded in the binary there to load it. With Bun 1.4.5, launches share one copy of each, named `.bun-<user id>-<hash>`, unless another user already owns that name; Bun 1.3.14 left a new 5 MB copy of OpenTUI's library on every launch. Never delete these copies from house: another running program may be using them.
+
 The File Navigator smoke commands first start the built House artifact's real TUI in a PTY from a
 temporary directory with no `node_modules`, then invoke its private headless mode; they do not
 compile a workspace-only substitute. Installed mode packs the staged main and host platform packages
@@ -150,7 +152,7 @@ HTML plus headings, Mermaid presence, and diagnostics, and owns only its lazy hi
 I/O, URLs, serving, live reload, and asset building in `serve/`. Its content CSS and browser enhancer
 are separate exports; importing the renderer must not initialize Mermaid or require a DOM.
 
-For reader empty-state guidance, test the product contract rather than the exact source shape: the footer should continue to reflect currently actionable controls, while the reader tips should read like short English guidance about features/workflows and usually mention the relevant key inside the sentence. Only one reader tip should appear at a time; tips are ordered by relevance and rotate each time the reader empty state appears. Prefer asserting on representative sentences in the generic empty state and the zero-match filtered state, plus at least one leave/re-enter rotation check.
+For reader empty-state guidance, test the product contract rather than the exact source shape: the footer should keep its two shortcuts (none while text is being typed), while the reader tips should read like short English guidance about features/workflows and usually mention the relevant key inside the sentence. Only one reader tip should appear at a time; tips are ordered by relevance and rotate each time the reader empty state appears. Prefer asserting on representative sentences in the generic empty state and the zero-match filtered state, plus at least one leave/re-enter rotation check.
 
 ### Validating rendered output deeper than text
 
@@ -190,7 +192,7 @@ Tagged fenced-code blocks are covered by `apps/house/test/markdown-codeblock.tes
 
 ## Keymap changes
 
-Bindings are data: `apps/house/src/keymap/browser.ts` is the single source for `useKeyboard` and command-palette derivation. To add a binding, append a `KeyBinding` to `browserBindings` with `id`, `description`, `keys`, an optional `group`, optional `when` predicate, and `run`. Only add `hint` for the small fixed footer set of essential app controls; otherwise rely on the palette for discoverability.
+Bindings are data: `apps/house/src/keymap/browser.ts` is the single source for `useKeyboard` and command-palette derivation. To add a binding, append a `KeyBinding` to `browserBindings` with `id`, `description`, `keys`, an optional `group`, optional `when` predicate, and `run`. Do not add `hint`: the footer shows only `? help` and `q quit`, and the palette lists everything else.
 
 Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ctrl+[` and `ctrl+]`. `/` is taken by the filter.
 
