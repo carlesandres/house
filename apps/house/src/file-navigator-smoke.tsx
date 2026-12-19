@@ -49,8 +49,8 @@ const expectFiles = (snapshot: FileNavigatorSnapshot, expected: readonly string[
 /** Mounts with `createRoot`, as the TUI does: the binary has React's production build, which has
  *  no `act`, so `testRender` can't run in it. */
 export const runFileNavigatorSmoke = async (): Promise<void> => {
-	const root = await mkdtemp(join(tmpdir(), "house-file-navigator-smoke-"))
 	const setup = await createTestRenderer({ width: 40, height: 10 })
+	const root = await mkdtemp(join(tmpdir(), "house-file-navigator-smoke-"))
 	const reactRoot = createRoot(setup.renderer)
 	const handle = createRef<FileNavigatorHandle>()
 	const diagnostics: Diagnostic[] = []

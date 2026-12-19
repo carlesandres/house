@@ -8,8 +8,8 @@ name: startup-timing
 on:
   workflow_dispatch:
   pull_request:
-    # What decides which code loads at startup and how it is built. Start the workflow by hand for a
-    # change elsewhere that may matter.
+    # The entry points and build files. Most other source loads at startup too, but timing every PR
+    # isn't worth its cost: start the workflow by hand for a change elsewhere that may matter.
     paths:
       - .github/workflows/startup-timing.yml
       - .bun-version
@@ -144,11 +144,11 @@ jobs:
           head="${GITHUB_WORKSPACE}/head/apps/house/dist/release/${TARGET}/house"
           base_npm="${RUNNER_TEMP}/base/npm/bin/house"
           head_npm="${RUNNER_TEMP}/head/npm/bin/house"
-          measure "Standalone binary, later launches" --runs 40 \
+          measure "Standalone binary, later launches" --runs 42 \
             "base=${base}" "base-again=${base}" "head=${head}"
-          measure "Installed npm package, later launches" --runs 40 \
+          measure "Installed npm package, later launches" --runs 42 \
             "base=${base_npm}" "base-again=${base_npm}" "head=${head_npm}"
-          measure "Standalone binary, after a pause" --runs 10 --pause 20 \
-            "base=${base}" "head=${head}"
-          measure "Installed npm package, after a pause" --runs 10 --pause 20 \
-            "base=${base_npm}" "head=${head_npm}"
+          measure "Standalone binary, after a pause" --runs 12 --pause 15 \
+            "base=${base}" "base-again=${base}" "head=${head}"
+          measure "Installed npm package, after a pause" --runs 12 --pause 15 \
+            "base=${base_npm}" "base-again=${base_npm}" "head=${head_npm}"

@@ -16,14 +16,16 @@ const FILE_COUNT = 200
 const TARGET_MS = 150
 const WARM_UP_RUNS = 3
 const RUN_LIMIT_MS = 15_000
-const QUIT_LIMIT_MS = 3_000
+const QUIT_LIMIT_MS = 10_000
+const MAX_RUNS = 1_000
 
 const usage = `usage: bun run dev/bench-startup.ts [options] [label=path ...]
 
 Times each house executable from launch to its first screen. Give several to compare them: each
 round launches every one, in a changing order, and the second table shows how far each is from the
-first within the same round. Give the same path twice to see how large the noise is. Without one, it times the host's dist/release/<target-id>/house. For the installed
-package, give the path of the installed \`house\` command.
+first within the same round. Give the same path twice to see how large the noise is. Without one,
+it times the host's dist/release/<target-id>/house. For the installed package, give the path of the
+installed \`house\` command.
 
   --runs <n>           rounds, each with one timed launch of every executable (default 30)
   --pause <seconds>    wait this long before every launch, to time first launches after a pause
@@ -105,8 +107,11 @@ const withoutEscapes = (output: string): string =>
 		"",
 	)
 
-/** Quits with `q`, so the npm launcher's child exits with it; kills the terminal's group if not. */
-const quit = async (proc: Bun.Subprocess): Promise<void> => {
+/**
+ * Quits with `q`, so the npm launcher's child exits with it and its processor time is counted. Kills
+ * the terminal's group if that fails, and returns whether it quit by itself.
+ */
+const quit = async (proc: Bun.Subprocess): Promise<boolean> => {
 	proc.terminal?.write("q")
 	const exited = await Promise.race([
 		proc.exited.then(() => true),
@@ -117,6 +122,7 @@ const quit = async (proc: Bun.Subprocess): Promise<void> => {
 		await proc.exited
 	}
 	proc.terminal?.close()
+	return exited
 }
 
 const launch = async (
@@ -150,7 +156,7 @@ const launch = async (
 	})
 	await Promise.race([shown.promise, proc.exited, Bun.sleep(RUN_LIMIT_MS)])
 	const exitCode = proc.exitCode
-	await quit(proc)
+	const quitItself = await quit(proc)
 	for (const name of await readdir(env.TMPDIR))
 		await rm(resolve(env.TMPDIR, name), { recursive: true, force: true })
 	const missing = MARKS.filter((mark) => timing[mark] === undefined)
@@ -160,12 +166,13 @@ const launch = async (
 				withoutEscapes(output).slice(-2000),
 		)
 	}
+	if (!quitItself) throw new Error(`${build.label}: did not quit within ${QUIT_LIMIT_MS} ms`)
 	const usage = proc.resourceUsage()
 	if (usage === undefined) throw new Error(`${build.label}: no resource usage`)
 	return { ...timing, [PROCESSOR]: Number(usage.cpuTime.total) / 1000 } as Timing
 }
 
-/** Every build takes every place in a round, and follows every other build, equally often. */
+/** Over a multiple of 2 × builds rounds, every build takes every place in a round equally often. */
 const roundOrder = (builds: readonly Build[], round: number): readonly Build[] => {
 	const first = Math.floor(round / 2) % builds.length
 	const order = [...builds.slice(first), ...builds.slice(0, first)]
@@ -185,11 +192,21 @@ const median = (sorted: readonly number[]): number => {
 const ascending = (samples: readonly number[]): readonly number[] =>
 	[...samples].sort((left, right) => left - right)
 
-/** The order statistics that hold the true median 95% of the time (normal approximation). */
-const medianInterval = (sorted: readonly number[]): readonly [number, number] => {
-	const count = sorted.length
-	const low = Math.max(0, Math.floor(count / 2 - 0.98 * Math.sqrt(count)) - 1)
-	return [sorted[low]!, sorted[count - 1 - low]!]
+/**
+ * How many samples to leave out at each end so that the range of the rest holds the true median at
+ * least 95% of the time, and that range's exact coverage (binomial). Under 6 samples, even the full
+ * range covers less than 95%.
+ */
+const medianInterval = (count: number): { readonly trim: number; readonly coverage: number } => {
+	let trim = 0
+	let term = 0.5 ** count
+	let tail = term
+	for (;;) {
+		term *= (count - trim) / (trim + 1)
+		if (1 - 2 * (tail + term) < 0.95) return { trim, coverage: 1 - 2 * tail }
+		tail += term
+		trim++
+	}
 }
 
 const printRow = (
@@ -214,7 +231,8 @@ const main = async (): Promise<void> => {
 	}
 	const runs = Number(values.runs)
 	const pause = Number(values.pause)
-	if (!Number.isInteger(runs) || runs < 1) fail("--runs must be a positive integer")
+	if (!Number.isInteger(runs) || runs < 1 || runs > MAX_RUNS)
+		fail(`--runs must be a whole number from 1 to ${MAX_RUNS}`)
 	if (!Number.isFinite(pause) || pause < 0) fail("--pause must be a number of seconds")
 	const builds = buildsFromArgs()
 	if (new Set(builds.map(({ label }) => label)).size < builds.length) fail("labels must differ")
@@ -228,7 +246,9 @@ const main = async (): Promise<void> => {
 		await mkdir(temporary)
 		// Empty settings, so the machine's own house and git configuration can't change the result.
 		const env = {
-			...process.env,
+			...Object.fromEntries(
+				Object.entries(process.env).filter(([name]) => !name.startsWith("HOUSE_")),
+			),
 			TERM: "xterm-256color",
 			XDG_CONFIG_HOME: resolve(directory, "config"),
 			XDG_CACHE_HOME: resolve(directory, "cache"),
@@ -273,7 +293,9 @@ const main = async (): Promise<void> => {
 		if (others.length > 0) {
 			const baselineTimings = timings.get(baseline!.label)!
 			console.log(`\nDifference from ${baseline!.label} in the same round; negative is faster.\n`)
-			console.log("| ms | build | p25 | median | p75 | 95% interval of the median |")
+			const { trim, coverage } = medianInterval(runs)
+			const interval = `${(coverage * 100).toFixed(1)}% interval of the median`
+			console.log(`| ms | build | p25 | median | p75 | ${interval} |`)
 			console.log("| --- | --- | --- | --- | --- | --- |")
 			for (const measure of MEASURES) {
 				for (const { label } of others) {
@@ -282,7 +304,8 @@ const main = async (): Promise<void> => {
 							.get(label)!
 							.map((timing, round) => timing[measure] - baselineTimings[round]![measure]),
 					)
-					const [low, high] = medianInterval(differences)
+					const low = differences[trim]!
+					const high = differences[runs - 1 - trim]!
 					printRow(
 						measure,
 						label,

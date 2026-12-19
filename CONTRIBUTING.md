@@ -49,7 +49,7 @@ mutation metrics remain unsupported because pre-migration production had no watc
 
 `bench:startup` times the standalone binary you built last, from launch to its first screen, on a generated repo of 200 files (DESIGN.md §10.1). Pass `label=path` pairs to compare builds or to time an installed `house` command: each round launches every one, and a second table shows the differences within a round. `--pause <seconds>` waits before every launch, to time first launches after a pause. Run it on an idle machine, with no build or test running.
 
-`.github/workflows/startup-timing.yml` uses it to compare a PR with its merge base on Linux, Apple silicon and Intel Mac runners, and puts the tables in the job summary. It runs on PRs that touch what loads at startup, and by hand for any other branch (`gh workflow run startup-timing.yml --ref <branch>`). Trust the differences, not the absolute numbers: a runner is not a user's computer. It never fails on a slow result.
+`.github/workflows/startup-timing.yml` uses it to compare a PR with its merge base on Linux, Apple silicon and Intel Mac runners, and puts the tables in the job summary. It runs on PRs that touch house's entry points or build files, and by hand for any other branch, such as one that changes what `packages/ui` loads (`gh workflow run startup-timing.yml --ref <branch>`). Trust the differences, not the absolute numbers: a runner is not a user's computer. It never fails on a slow result.
 
 Any PR has to pass `typecheck`, `lint`, `format:check`, `test`, `npm:pack`, and the
 GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces.
