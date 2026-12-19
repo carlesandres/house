@@ -572,7 +572,7 @@ describe("release", () => {
 	})
 
 	test("keeps the job token out of every checkout's git config", () => {
-		for (const workflow of ["ci.yml", "publish.yml", "release.yml"]) {
+		for (const workflow of ["ci.yml", "publish.yml", "release.yml", "startup-timing.yml"]) {
 			const steps = repoFile(`.github/workflows/${workflow}`).split(/\n(?= +- )/)
 			const checkouts = steps.filter((step) => step.includes("uses: actions/checkout@"))
 			expect(checkouts.length).toBeGreaterThan(0)
@@ -580,12 +580,12 @@ describe("release", () => {
 		}
 	})
 
-	test("sets a timeout on every CI, release and publish job", () => {
-		for (const workflow of ["ci.yml", "publish.yml", "release.yml"]) {
+	test("sets a timeout on every job of every workflow", () => {
+		for (const workflow of ["ci.yml", "publish.yml", "release.yml", "startup-timing.yml"]) {
 			const { jobs } = Bun.YAML.parse(repoFile(`.github/workflows/${workflow}`)) as {
 				jobs: Record<string, { "timeout-minutes"?: unknown }>
 			}
-			expect(Object.keys(jobs).length).toBeGreaterThan(2)
+			expect(Object.keys(jobs).length).toBeGreaterThan(0)
 			for (const [id, job] of Object.entries(jobs)) {
 				const minutes = job["timeout-minutes"]
 				expect([`${workflow} ${id}`, typeof minutes]).toEqual([`${workflow} ${id}`, "number"])
