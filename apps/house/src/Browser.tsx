@@ -528,10 +528,17 @@ export const Browser = ({
 	const autoHideSidebar = optionsSession.current.get("autoHideSidebar")
 	const openSelectedFile = (): void => {
 		if (autoHideSidebar && navigator.getSnapshot().selectedFile !== null) setShown(false)
+		focusReader()
+	}
+	const restoreFilterOnSidebarFocusRef = useRef(startInFilter)
+	/** Move to the Reader, setting an open filter aside until the Sidebar has focus again. */
+	const focusReader = (): void => {
+		if (filterOpenRef.current) restoreFilterOnSidebarFocusRef.current = true
+		filterOpenRef.current = false
+		setFilterOpen(false)
 		focusRef.current = "reader"
 		setFocus("reader")
 	}
-	const restoreFilterOnSidebarFocusRef = useRef(startInFilter)
 	const [notice, setNotice] = useState<Notice | null>(null)
 	const notify = createNotify(setNotice)
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
@@ -1450,11 +1457,7 @@ export const Browser = ({
 			}
 			if (key.name === "tab" || (key.ctrl && key.name === "i" && !key.shift && !key.meta)) {
 				key.preventDefault()
-				focusRef.current = "reader"
-				restoreFilterOnSidebarFocusRef.current = true
-				filterOpenRef.current = false
-				setFilterOpen(false)
-				setFocus("reader")
+				focusReader()
 				return
 			}
 			if (key.ctrl && !key.meta && key.name === "p") {
@@ -1745,6 +1748,9 @@ export const Browser = ({
 									// listed because it force-focuses the sidebar (readerActive
 									// is already false).
 									focused={readerActive && !floatingModalOpen}
+									// A click gives the scrollbox opentui's keyboard focus, so `focus` must follow,
+									// or one `j` would scroll here and also select the next file in the sidebar.
+									onMouseDown={focusReader}
 								>
 									{parsedContent.fields.length > 0 && (
 										<box style={{ flexDirection: "column", marginBottom: 1 }}>
