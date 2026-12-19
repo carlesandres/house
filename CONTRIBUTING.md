@@ -60,7 +60,7 @@ Playwright pinned in its `package.json`: `pnpm exec playwright install chromium`
 The artifact preview smoke starts the actual compiled executable with Bun removed from `PATH`,
 requests its embedded asset graph, and renders a real Mermaid SVG.
 
-The File Navigator smoke commands also fail if launches pile up files in the temp folder. Bun copies each native library embedded in the binary there to load it. Since 1.4.5 (the version we checked), launches share one copy of each, named `.bun-<user id>-<hash>`; Bun 1.3.14 left a new 5 MB copy of OpenTUI's library on every launch. Never delete these copies from house: another running program may be using them.
+The File Navigator smoke commands also fail if launches pile up files in the temp folder. Bun copies each native library embedded in the binary there to load it. With Bun 1.4.5, launches share one copy of each, named `.bun-<user id>-<hash>`, unless another user already owns that name; on Linux, Bun 1.3.14 left a new 5 MB copy of OpenTUI's library on every launch. Never delete these copies from house: another running program may be using them.
 
 The File Navigator smoke commands first start the built House artifact's real TUI in a PTY from a
 temporary directory with no `node_modules`, then invoke its private headless mode; they do not

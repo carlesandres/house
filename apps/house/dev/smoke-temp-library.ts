@@ -22,9 +22,9 @@ const within = async <T>(promise: Promise<T>, failure: () => string): Promise<T>
 
 /**
  * Fails if launches pile up files in the temp folder (HOU-356). Bun copies each embedded native
- * library there to load it, and Bun 1.3.14 left a new 5 MB copy of OpenTUI's on every launch. One
- * copy of each that all launches share is fine, so this compares the folder after the first launch
- * with the folder after more launches, two at once and one killed among them.
+ * library there to load it, and on Linux Bun 1.3.14 left a new 5 MB copy of OpenTUI's on every
+ * launch. One copy of each that all launches share is fine, so this compares the folder after two
+ * launches at once, which start with it empty, with the folder after more, one of them killed.
  */
 export const checkTempLibraries = async (
 	mode: string,
@@ -46,7 +46,7 @@ export const checkTempLibraries = async (
 			let output = ""
 			const proc = Bun.spawn([binary, "--no-update-check", "--root", root], {
 				cwd: root,
-				env: { ...env, TERM: "xterm-256color", TMPDIR: temporary },
+				env: { ...env, TERM: "xterm-256color", TMPDIR: temporary, BUN_TMPDIR: temporary },
 				terminal: {
 					cols: 120,
 					rows: 24,
@@ -71,6 +71,7 @@ export const checkTempLibraries = async (
 				// The whole group, so the npm launcher's child dies too.
 				else process.kill(-proc.pid, how)
 				await within(proc.exited, () => describe(`did not end after ${how}`))
+				if (how === "quit" && proc.exitCode !== 0) throw new Error(describe("did not quit cleanly"))
 				proc.terminal?.close()
 				running.delete(proc)
 			}
@@ -78,15 +79,21 @@ export const checkTempLibraries = async (
 		}
 		const files = async () => (await readdir(temporary)).sort()
 
-		await (await launch())("quit")
-		const first = await files()
-		await (await launch())("quit")
-		await (await launch())("SIGKILL")
 		const together = await Promise.all([launch(), launch()])
 		for (const end of together) await end("quit")
+		const first = await files()
+		await (
+			await launch()
+		)("quit")
+		await (
+			await launch()
+		)("SIGKILL")
+		await (
+			await launch()
+		)("quit")
 		const last = await files()
 
-		const summary = `${first.length} after 1 launch, ${last.length} after 5`
+		const summary = `${first.length} after 2 launches at once, ${last.length} after 5`
 		if (first.length > EMBEDDED_LIBRARIES || last.join("\n") !== first.join("\n"))
 			throw new Error(
 				`temp library smoke: ${mode} launches leave files in the temp folder: ${summary}\n` +
@@ -97,6 +104,7 @@ export const checkTempLibraries = async (
 		for (const proc of running) {
 			try {
 				process.kill(-proc.pid, "SIGKILL")
+				await proc.exited
 			} catch {
 				// Already gone.
 			}
