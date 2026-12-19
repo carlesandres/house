@@ -5519,7 +5519,7 @@ describe("Browser — click in the reader", () => {
 	test("regression: the first j scrolls the open file instead of selecting the next one", async () => {
 		await openAndClickReader()
 		await press("j")
-		const frame = setup!.captureCharFrame()
+		const frame = await waitForFrame((next) => !next.includes("a.md-line00"))
 		expect(readerTitleContains(frame, "a.md")).toBe(true)
 		expect(frame).not.toContain("a.md-line00")
 		expect(frame).toContain("a.md-line05")
@@ -5528,7 +5528,8 @@ describe("Browser — click in the reader", () => {
 	test("leaves the filter as Tab does, so j scrolls and / opens the filter again", async () => {
 		await openAndClickReader(() => setup!.mockInput.pressKey("/"))
 		await press("j")
-		expect(setup!.captureCharFrame()).not.toContain("a.md-line00")
+		const scrolled = await waitForFrame((frame) => !frame.includes("a.md-line00"))
+		expect(scrolled).toContain("a.md-line05")
 		await press("/")
 		await press("b")
 		expect(await waitForFrameContaining("b.md-line00")).toContain("> b")
