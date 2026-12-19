@@ -1872,8 +1872,10 @@ describe("Browser — pane frame joints", () => {
 	]) {
 		test(`the lines join at the divider at ${viewport.width}x${viewport.height}, whichever pane has focus`, async () => {
 			await open(viewport)
+			expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(true)
 			expectJoined(viewport)
 			await press("tab")
+			expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(false)
 			expectJoined(viewport)
 		})
 	}
