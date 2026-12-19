@@ -428,7 +428,7 @@ Numbers below are guesses informed by "feels fast" expectations; treat them as t
 
 A benchmark script checks these against a fixture corpus checked into `apps/house/test/fixtures/`.
 
-`bun run --cwd apps/house bench:startup` measures the cold-start row: from launch until a file name shows, on a generated 200-file repo. It repeats launches, so the files are usually already in the disk cache.
+`bun run --cwd apps/house bench:startup` measures the cold-start row: from launch until a file name shows, on a generated 200-file repo. It repeats launches, so the files are usually already in the disk cache. The target itself doesn't block a release, but a first screen clearly slower than the last release's does (`CONTRIBUTING.md`, "Startup limit").
 
 ### 10.2 Tests
 

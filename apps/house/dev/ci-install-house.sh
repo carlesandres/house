@@ -5,8 +5,8 @@
 # usage: dev/ci-install-house.sh <checkout> <target-id> <opentui-native-tar> <out-dir>
 #
 # Builds the OpenTUI library with the checkout's own pins when <opentui-native-tar> is missing.
-# Leaves the standalone binary in the checkout's dist/release/<target-id>/house and the installed
-# command in <out-dir>/npm/bin/house.
+# Leaves the standalone binary in <out-dir>/house and the installed command in <out-dir>/npm/bin/house,
+# as ci-install-release.sh does for a published version.
 set -eu
 
 [ $# -eq 4 ] || { sed -n '5p' "$0"; exit 2; }
@@ -35,3 +35,4 @@ bun run build:npm-main
 npm pack "./apps/house/dist/npm/binaries/$target" --pack-destination "$out/tarballs"
 npm pack ./apps/house/dist/npm/main --pack-destination "$out/tarballs"
 npm install -g "$out"/tarballs/*.tgz --omit=optional --prefix "$out/npm"
+cp "apps/house/dist/release/$target/house" "$out/house"

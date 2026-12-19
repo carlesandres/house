@@ -11,6 +11,14 @@ import { loadavg, tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { hostReleaseTarget } from "./release-targets.ts"
+import {
+	ascending,
+	compareStartup,
+	median,
+	medianInterval,
+	MIN_LIMIT_RUNS,
+	SLOWDOWN_LIMIT,
+} from "./startup-limit.ts"
 
 const FILE_COUNT = 200
 const TARGET_MS = 150
@@ -29,6 +37,8 @@ installed \`house\` command.
 
   --runs <n>           rounds, each with one timed launch of every executable (default 30)
   --pause <seconds>    wait this long before every launch, to time first launches after a pause
+  --limit <label>      fail if this build's first screen is slower than the first build's by more
+                       than dev/startup-limit.ts allows (needs at least ${MIN_LIMIT_RUNS} rounds)
   --help
 
 Run it on an idle machine; it prints the load average before and after. On a busy one, only the
@@ -40,6 +50,7 @@ const { values, positionals } = parseArgs({
 	options: {
 		runs: { type: "string", default: "30" },
 		pause: { type: "string", default: "0" },
+		limit: { type: "string" },
 		help: { type: "boolean", short: "h", default: false },
 	},
 })
@@ -182,33 +193,6 @@ const roundOrder = (builds: readonly Build[], round: number): readonly Build[] =
 const percentile = (sorted: readonly number[], fraction: number): number =>
 	sorted[Math.ceil(sorted.length * fraction) - 1]!
 
-const median = (sorted: readonly number[]): number => {
-	const middle = sorted.length / 2
-	return sorted.length % 2 === 1
-		? sorted[Math.floor(middle)]!
-		: (sorted[middle - 1]! + sorted[middle]!) / 2
-}
-
-const ascending = (samples: readonly number[]): readonly number[] =>
-	[...samples].sort((left, right) => left - right)
-
-/**
- * How many samples to leave out at each end so that the range of the rest holds the true median at
- * least 95% of the time, and that range's exact coverage (binomial). Under 6 samples, even the full
- * range covers less than 95%.
- */
-const medianInterval = (count: number): { readonly trim: number; readonly coverage: number } => {
-	let trim = 0
-	let term = 0.5 ** count
-	let tail = term
-	for (;;) {
-		term *= (count - trim) / (trim + 1)
-		if (1 - 2 * (tail + term) < 0.95) return { trim, coverage: 1 - 2 * tail }
-		tail += term
-		trim++
-	}
-}
-
 const printRow = (
 	measure: Measure,
 	label: string,
@@ -236,6 +220,12 @@ const main = async (): Promise<void> => {
 	if (!Number.isFinite(pause) || pause < 0) fail("--pause must be a number of seconds")
 	const builds = buildsFromArgs()
 	if (new Set(builds.map(({ label }) => label)).size < builds.length) fail("labels must differ")
+	const limited = values.limit
+	if (limited !== undefined) {
+		if (!builds.slice(1).some(({ label }) => label === limited))
+			fail(`--limit must name a build after the first, got "${limited}"`)
+		if (runs < MIN_LIMIT_RUNS) fail(`--limit needs --runs ${MIN_LIMIT_RUNS} or more`)
+	}
 	for (const { path } of builds) if (!(await Bun.file(path).exists())) fail(`no file at ${path}`)
 
 	const directory = await mkdtemp(resolve(tmpdir(), "house-bench-startup-"))
@@ -316,10 +306,25 @@ const main = async (): Promise<void> => {
 			}
 		}
 		console.log(`\ntarget for the first screen (DESIGN.md §10.1): under ${TARGET_MS} ms`)
+
+		if (limited !== undefined) {
+			const firstScreens = (label: string): readonly number[] =>
+				timings.get(label)!.map((timing) => timing["first screen"])
+			const { low, allowed, tooSlow } = compareStartup(
+				firstScreens(baseline!.label),
+				firstScreens(limited),
+			)
+			console.log(
+				`\n${tooSlow ? "**Too slow**" : "Within the limit"}: the interval for ${limited}'s first screen ` +
+					`starts at ${low.toFixed(1)} ms, and the limit is ${allowed.toFixed(1)} ms ` +
+					`(${SLOWDOWN_LIMIT * 100}% of ${baseline!.label}'s median).`,
+			)
+			if (tooSlow) process.exitCode = 1
+		}
 	} finally {
 		await rm(directory, { recursive: true, force: true })
 	}
 }
 
 await main()
-process.exit(0)
+process.exit()
