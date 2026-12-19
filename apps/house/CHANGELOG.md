@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0
+
+### Minor Changes
+
+- The footer now shows only `? help` and `q quit`, without coloured badges that spilled into the window margin in some terminals. The Commands window, which `?` opens, lists every other action and can now change the file order and show the details of a scan warning.
+
+### Patch Changes
+
+- house reaches its first screen sooner: it now ships React's production build, and no longer reads the browser preview's code on every launch.
+- house no longer leaves a new copy of a 5 MB library in the temp folder on every launch, and reaches its first screen sooner: its binaries are now built with Bun 1.4.5.
+
 ## 0.14.0
 
 ### Minor Changes
