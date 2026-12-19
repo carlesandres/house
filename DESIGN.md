@@ -424,6 +424,8 @@ Numbers below are guesses informed by "feels fast" expectations; treat them as t
 
 A benchmark script checks these against a fixture corpus checked into `apps/house/test/fixtures/`.
 
+`bun run --cwd apps/house bench:startup` measures the cold-start row: from launch until a file name shows, on a generated 200-file repo. It repeats launches, so the files are usually already in the disk cache.
+
 ### 10.2 Tests
 
 - The theme's tree-sitter scope map (`buildSyntaxMap` in `apps/house/src/theme/colors.ts`) has an entry for every markdown node type §5.1.3 promises. This is the integration surface we own; opentui's own test suite covers the renderer end. Regression-style tests for _our_ uses of `<markdown>` (e.g. the code-block invisibility bug in `apps/house/test/markdown-codeblock.test.tsx`) are kept as targeted coverage, not blanket per-node snapshots.

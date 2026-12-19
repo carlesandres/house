@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { testRender } from "@opentui/react/test-utils"
-import { act, createRef } from "react"
+import { createTestRenderer } from "@opentui/core/testing"
+import { createRoot } from "@opentui/react"
+import { createRef } from "react"
 import { FileNavigator } from "@house/ui/file-navigator"
 import type {
 	Diagnostic,
@@ -15,18 +16,22 @@ const timeoutMs = 10_000
 const names = (snapshot: FileNavigatorSnapshot): readonly string[] =>
 	snapshot.files.map((file) => file.relativePath)
 
+type TestSetup = Awaited<ReturnType<typeof createTestRenderer>>
+
+const settle = async (setup: TestSetup): Promise<void> => {
+	await setup.renderer.idle()
+	await new Promise<void>((resolve) => setImmediate(resolve))
+}
+
 const waitFor = async (
-	setup: Awaited<ReturnType<typeof testRender>>,
+	setup: TestSetup,
 	handle: FileNavigatorHandle,
 	predicate: (snapshot: FileNavigatorSnapshot) => boolean,
 	description: string,
 ): Promise<FileNavigatorSnapshot> => {
 	const deadline = Date.now() + timeoutMs
 	while (Date.now() < deadline) {
-		await act(async () => {
-			await setup.renderer.idle()
-			await new Promise<void>((resolve) => setImmediate(resolve))
-		})
+		await settle(setup)
 		const snapshot = handle.getSnapshot()
 		if (predicate(snapshot)) return snapshot
 	}
@@ -41,10 +46,12 @@ const expectFiles = (snapshot: FileNavigatorSnapshot, expected: readonly string[
 	}
 }
 
+/** Mounts with `createRoot`, as the TUI does: the binary has React's production build, which has
+ *  no `act`, so `testRender` can't run in it. */
 export const runFileNavigatorSmoke = async (): Promise<void> => {
-	;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+	const setup = await createTestRenderer({ width: 40, height: 10 })
 	const root = await mkdtemp(join(tmpdir(), "house-file-navigator-smoke-"))
-	let setup: Awaited<ReturnType<typeof testRender>> | null = null
+	const reactRoot = createRoot(setup.renderer)
 	const handle = createRef<FileNavigatorHandle>()
 	const diagnostics: Diagnostic[] = []
 	let snapshotCount = 0
@@ -57,27 +64,26 @@ export const runFileNavigatorSmoke = async (): Promise<void> => {
 		const init = Bun.spawnSync(["git", "init", "-q"], { cwd: root, stderr: "pipe" })
 		if (init.exitCode !== 0) throw new Error(`git init failed: ${init.stderr.toString()}`)
 
-		await act(async () => {
-			setup = await testRender(
-				<FileNavigator
-					ref={handle}
-					root={root}
-					query=""
-					watch
-					policy={{ revision: 1, respectGitignore: true }}
-					consistencyIntervalMs={25}
-					width={40}
-					height={10}
-					active
-					visible
-					onSnapshot={() => snapshotCount++}
-					onDiagnostic={(diagnostic) => diagnostics.push(diagnostic)}
-				/>,
-				{ width: 40, height: 10 },
-			)
-		})
+		reactRoot.render(
+			<FileNavigator
+				ref={handle}
+				root={root}
+				query=""
+				watch
+				policy={{ revision: 1, respectGitignore: true }}
+				consistencyIntervalMs={25}
+				width={40}
+				height={10}
+				active
+				visible
+				onSnapshot={() => snapshotCount++}
+				onDiagnostic={(diagnostic) => diagnostics.push(diagnostic)}
+			/>,
+		)
+		const mountDeadline = Date.now() + timeoutMs
+		while (handle.current === null && Date.now() < mountDeadline) await settle(setup)
 		const navigator = handle.current
-		if (!navigator || !setup) throw new Error("FileNavigator did not expose its public handle")
+		if (!navigator) throw new Error("FileNavigator did not expose its public handle")
 		await waitFor(
 			setup,
 			navigator,
@@ -208,7 +214,8 @@ export const runFileNavigatorSmoke = async (): Promise<void> => {
 			)
 		console.log("file-navigator smoke: mutation coverage passed")
 	} finally {
-		if (setup) await act(async () => setup!.renderer.destroy())
+		reactRoot.unmount()
+		setup.renderer.destroy()
 		await rm(root, { recursive: true, force: true })
 	}
 }
