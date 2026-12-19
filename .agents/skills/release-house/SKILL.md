@@ -65,6 +65,8 @@ gh run list --workflow ci.yml --branch main --event push --limit 1   # must be a
 bun run --cwd apps/house audit:shipped                               # on an up-to-date main
 ```
 
+Before a release, or for a change that may affect startup, run the startup timing by hand: `gh workflow run startup-timing.yml --ref <branch>`. On `main` it compares only the last commit with the one before. It only reports.
+
 ### 3. Merge
 
 Merge only when the user asks. Then:
