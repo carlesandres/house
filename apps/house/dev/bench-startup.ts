@@ -254,7 +254,7 @@ const main = async (): Promise<void> => {
 			XDG_CACHE_HOME: resolve(directory, "cache"),
 			XDG_STATE_HOME: resolve(directory, "state"),
 			GIT_CONFIG_GLOBAL: "/dev/null",
-			// Every launch leaves a copy of OpenTUI's native library here; `launch` deletes it.
+			// Bun copies the native libraries here; `launch` deletes them, so every launch writes them.
 			TMPDIR: temporary,
 		}
 		const timings = new Map<string, Timing[]>(builds.map(({ label }) => [label, []]))
