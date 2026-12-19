@@ -1,5 +1,5 @@
 /**
- * PTY-backed smoke check for the real footer discovery-warning popover trigger.
+ * PTY-backed smoke check for opening the scan warning details from the keyboard.
  *
  * Off by default. Run with: `HOUSE_PTY=1 bun test test/pty/status-popover.test.ts`.
  */
@@ -73,8 +73,8 @@ async function launchHouse(cwd: string): Promise<Session> {
 	return session
 }
 
-describe.skipIf(!RUN)("StatusPopover footer trigger (PTY)", () => {
-	test("clicking the partial discovery warning opens and closes the popover", async () => {
+describe.skipIf(!RUN)("Scan warning details (PTY)", () => {
+	test("the Commands window opens them and esc closes them", async () => {
 		const dir = makeFixture()
 		const session = await launchHouse(dir)
 
@@ -85,7 +85,11 @@ describe.skipIf(!RUN)("StatusPopover footer trigger (PTY)", () => {
 		const compact = await session.text({ immediate: true, trimEnd: true })
 		expect(compact).not.toContain("scan incomplete: skipped 1 directory: x")
 
-		await session.clickAt(1, 23)
+		await session.press(["ctrl", "p"])
+		await session.waitForText(/Commands/, { timeout: 5_000 })
+		await session.type("scan warning")
+		await session.waitForText(/Show scan warning/, { timeout: 5_000 })
+		await session.press("enter")
 		await session.waitIdle({ timeout: 500 }).catch(() => {})
 		const open = await session.waitForText(/scan incomplete: skipped 1 directory: x/, {
 			timeout: 5_000,
@@ -96,7 +100,7 @@ describe.skipIf(!RUN)("StatusPopover footer trigger (PTY)", () => {
 		expect(open).toMatch(/scan incomplete: skipped 1 directory: x/)
 		expect(open).not.toMatch(/scan incomplete: skipped 1 directory: \//)
 
-		await session.clickAt(1, 23)
+		await session.press("escape")
 		await session.waitIdle({ timeout: 500 }).catch(() => {})
 		const closed = await waitForSnapshot(
 			session,
