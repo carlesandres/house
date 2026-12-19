@@ -1,31 +1,14 @@
 name: startup-timing
 
 # Times how long house takes to reach its first screen (DESIGN.md §10.1), before and after a change.
+# It runs only when started by hand, because it keeps three runners busy:
+#   gh workflow run startup-timing.yml --ref <branch>
 # Each job builds both versions and times them in turn on the same machine. Compare numbers only
 # within one job: runners differ from each other and from a user's computer. It reports, and never
 # fails on a slow result.
 
 on:
   workflow_dispatch:
-  pull_request:
-    # The entry points and build files. Most other source loads at startup too, but timing every PR
-    # isn't worth its cost: start the workflow by hand for a change elsewhere that may matter.
-    paths:
-      - .github/workflows/startup-timing.yml
-      - .bun-version
-      - pnpm-lock.yaml
-      - apps/house/package.json
-      - apps/house/dev/bench-startup.ts
-      - apps/house/dev/build-cli.ts
-      - apps/house/dev/build-standalone.ts
-      - apps/house/dev/ci-install-house.sh
-      - apps/house/dev/opentui-native.env
-      - apps/house/dev/standalone-host.ts
-      - apps/house/src/Browser.tsx
-      - apps/house/src/cli/**
-      - apps/house/src/config/**
-      - apps/house/src/index.tsx
-      - apps/house/src/standalone.ts
 
 concurrency:
   group: startup-timing-${{ github.ref }}
@@ -37,8 +20,6 @@ permissions:
 jobs:
   time:
     name: startup ${{ matrix.target }}
-    # The version pull request changes only the version and the changelog.
-    if: github.event_name != 'pull_request' || github.head_ref != 'changeset-release/main'
     strategy:
       fail-fast: false
       matrix:
@@ -57,8 +38,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The pull request's own head, not its merge with main.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: head
           fetch-depth: 0
           persist-credentials: false
@@ -147,8 +126,4 @@ jobs:
           measure "Standalone binary, later launches" --runs 42 \
             "base=${base}" "base-again=${base}" "head=${head}"
           measure "Installed npm package, later launches" --runs 42 \
-            "base=${base_npm}" "base-again=${base_npm}" "head=${head_npm}"
-          measure "Standalone binary, after a pause" --runs 12 --pause 15 \
-            "base=${base}" "base-again=${base}" "head=${head}"
-          measure "Installed npm package, after a pause" --runs 12 --pause 15 \
             "base=${base_npm}" "base-again=${base_npm}" "head=${head_npm}"
