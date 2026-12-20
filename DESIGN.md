@@ -351,7 +351,7 @@ apps/house/src/
 ├── keymap/browser.ts      browserBindings + BrowserCtx (single source for bindings + help)
 ├── theme/types.ts         ColorPalette interface (§7.5 semantic tokens), ThemeId
 ├── theme/themes/*.json    bundled opencode-derived theme definitions (dark + light tones)
-├── theme/loader.ts        generated imports of the bundled themes (`bun run build:themes`)
+├── theme/loader.ts        list of the bundled themes
 ├── theme/resolve.ts       theme JSON + tone → resolved tokens
 ├── theme/registry.ts      themeDefinitions, getThemeDefinition, isThemeId
 ├── theme/colors.ts        mutable singleton `colors` + setActiveTheme

@@ -198,7 +198,7 @@ Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ct
 
 ## Themes
 
-A theme resolves from opencode-style JSON into the typed token surface in `apps/house/src/theme/types.ts`, then into the `ColorPalette` singleton. The exposed UI tokens keep OpenCode's naming (`background`, `backgroundPanel`, `backgroundElement`, `borderSubtle`, `primary`, `secondary`, etc.). Theme content comes from upstream opencode: `bun run build:themes` fetches every theme into `apps/house/src/theme/themes/` and regenerates `apps/house/src/theme/loader.ts`, which is generated and never edited by hand.
+A theme resolves from opencode-style JSON into the typed token surface in `apps/house/src/theme/types.ts`, then into the `ColorPalette` singleton. The exposed UI tokens keep OpenCode's naming (`background`, `backgroundPanel`, `backgroundElement`, `borderSubtle`, `primary`, `secondary`, etc.). The themes in `apps/house/src/theme/themes/` come from opencode. To add one, save its file there, in the same format, and list it in `apps/house/src/theme/loader.ts`.
 
 Before using a token in UI code, check DESIGN.md §7.5's semantic token table. Tokens are role-based: choose by intended meaning, not by the color a single bundled theme happens to render. In particular: section/category headers should usually be `textMuted` (optionally bold), while selected interactive rows should use `backgroundElement` plus `primary`/`selectedListItemText`.
 
