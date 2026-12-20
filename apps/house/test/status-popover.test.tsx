@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { act } from "react"
 import { testRender } from "@opentui/react/test-utils"
 import { StatusPopoverPanel } from "../src/StatusPopover.tsx"
+import { frameLanded } from "../../../packages/ui/test/helpers/frame-landed.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -23,6 +24,7 @@ const stepFrame = async (renderOnce: () => Promise<void>) => {
 		await renderOnce()
 		await new Promise<void>((resolve) => setTimeout(resolve, 1))
 	})
+	await frameLanded(setup!)
 }
 
 describe("StatusPopoverPanel", () => {

@@ -6,6 +6,7 @@ import { Footer } from "../src/Footer.tsx"
 import type { KeyBinding } from "../src/keymap/keymap.ts"
 import type { NoticeKind } from "../src/notice.ts"
 import { colors } from "../src/theme/colors.ts"
+import { frameLanded } from "../../../packages/ui/test/helpers/frame-landed.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -27,6 +28,7 @@ const stepFrame = async (renderOnce: () => Promise<void>) => {
 		await renderOnce()
 		await new Promise<void>((resolve) => setTimeout(resolve, 1))
 	})
+	await frameLanded(setup!)
 }
 
 type FooterOverrides = Partial<ComponentProps<typeof Footer<null>>>
