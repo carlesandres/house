@@ -39,6 +39,8 @@ export interface BrowserCtx {
 	readonly clearAndOpenFilter: () => void
 	readonly openPalette: () => void
 	readonly toggleWrap: () => void
+	/** Step to the next reader column alignment, for this session only. */
+	readonly cycleAlign: () => void
 	readonly cycleTheme: (delta: 1 | -1) => void
 	readonly toggleTone: () => void
 	/** Step to the next File Navigator browse order, for this session only. */
@@ -178,6 +180,13 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		description: "Toggle reader wrap",
 		keys: ["w"],
 		run: (c) => c.toggleWrap(),
+	},
+	{
+		id: "reader.align.cycle",
+		group: "Global",
+		description: "Toggle reader alignment (left / center)",
+		keys: ["a"],
+		run: (c) => c.cycleAlign(),
 	},
 	{
 		id: "theme.next",

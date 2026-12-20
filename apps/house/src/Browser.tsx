@@ -82,13 +82,22 @@ import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
 import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
-import { FILE_NAVIGATOR_ORDERS, houseOptions, type FileNavigatorOrder } from "./config/options.ts"
+import {
+	FILE_NAVIGATOR_ORDERS,
+	houseOptions,
+	READER_ALIGNS,
+	type FileNavigatorOrder,
+	type ReaderAlign,
+} from "./config/options.ts"
 import { persistHouseOption } from "./config/persist.ts"
 
 const asFileNavigatorOrder = (value: BrowseOrder | string): FileNavigatorOrder =>
 	typeof value === "string" && (FILE_NAVIGATOR_ORDERS as readonly string[]).includes(value)
 		? (value as FileNavigatorOrder)
 		: "recently-modified"
+
+const asReaderAlign = (value: string): ReaderAlign =>
+	READER_ALIGNS.find((align) => align === value) ?? "left"
 
 export type StartupFocus = "sidebar" | "reader" | "filter"
 
@@ -103,6 +112,8 @@ export interface BrowserProps {
 	readonly wrapWidth?: number
 	/** Initial reader wrap mode. Runtime toggles are session-only. */
 	readonly initialWrap?: boolean
+	/** Where the reader column starts out in its pane. Runtime changes are session-only. */
+	readonly initialAlign?: ReaderAlign
 	/** Hide the sidebar after an explicit Open file action. Startup-only. */
 	readonly initialAutoHideSidebar?: boolean
 	/** Canonical discovery root label used anywhere the UI names the scan scope. */
@@ -259,6 +270,7 @@ export const Browser = ({
 	initialQuery = "",
 	wrapWidth = 80,
 	initialWrap = false,
+	initialAlign = "left",
 	initialAutoHideSidebar = true,
 	rootLabel = "current root",
 	discoveryStatus = null,
@@ -301,6 +313,7 @@ export const Browser = ({
 			{
 				...houseOptions.defaults,
 				wrap: initialWrap,
+				align: initialAlign,
 				autoHideSidebar: initialAutoHideSidebar,
 				width: wrapWidth,
 				theme: theme.id,
@@ -312,6 +325,9 @@ export const Browser = ({
 	}
 	const wrapEnabled = useSyncExternalStore(optionsSession.current.subscribe, () =>
 		optionsSession.current!.get("wrap"),
+	)
+	const readerAlign = useSyncExternalStore(optionsSession.current.subscribe, () =>
+		asReaderAlign(optionsSession.current!.get("align")),
 	)
 	const browseOrder = useSyncExternalStore(optionsSession.current.subscribe, () =>
 		asFileNavigatorOrder(optionsSession.current!.get("order")),
@@ -694,6 +710,17 @@ export const Browser = ({
 			]!
 		void session.set("order", next)
 		notify.info(`order: ${next}`)
+	}
+
+	const cycleAlign = () => {
+		const session = optionsSession.current
+		if (session === null) return
+		const current = asReaderAlign(session.get("align"))
+		const next = READER_ALIGNS[(READER_ALIGNS.indexOf(current) + 1) % READER_ALIGNS.length]!
+		void session.set("align", next)
+		if (next === "center" && !session.get("wrap")) {
+			notify.info("centering shows when wrap is on")
+		}
 	}
 
 	const toggleTone = () => {
@@ -1207,6 +1234,7 @@ export const Browser = ({
 			dispatchFloatingOverlay({ type: "open-command-palette" })
 		},
 		toggleWrap,
+		cycleAlign,
 		cycleTheme,
 		toggleTone,
 		cycleOrder,
@@ -1541,7 +1569,12 @@ export const Browser = ({
 	const isNarrow = !canFitInline(width)
 	const sidebarInline = isNarrow ? sidebarActive : shown || sidebarActive
 	const readerVisible = isNarrow ? readerActive : true
-	const markdownMaxWidth = wrapEnabled ? wrapWidth : "100%"
+	// Front matter and the markdown body both take this style, so they form one column.
+	const readerColumnStyle = {
+		width: "100%",
+		maxWidth: wrapEnabled ? wrapWidth : "100%",
+		alignSelf: readerAlign === "center" ? "center" : "flex-start",
+	} as const
 	// Currently-selected file shown in the Header (which replaced the
 	// per-pane border title that used to carry this information).
 	const currentFile = selected?.relativePath ?? null
@@ -1753,7 +1786,7 @@ export const Browser = ({
 									onMouseDown={focusReader}
 								>
 									{parsedContent.fields.length > 0 && (
-										<box style={{ flexDirection: "column", marginBottom: 1 }}>
+										<box style={{ ...readerColumnStyle, flexDirection: "column", marginBottom: 1 }}>
 											{parsedContent.fields.map((field) => (
 												<box
 													key={field.key}
@@ -1780,7 +1813,7 @@ export const Browser = ({
 										fg={colors.text}
 										bg={readerActive ? colors.background : colors.backgroundPanel}
 										conceal
-										style={{ width: "100%", maxWidth: markdownMaxWidth }}
+										style={readerColumnStyle}
 									/>
 								</scrollbox>
 							)}

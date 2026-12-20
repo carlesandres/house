@@ -24,6 +24,7 @@ const empty: ParsedArgs = {
 	show: null,
 	focus: null,
 	order: null,
+	align: null,
 }
 const args = (overrides: Partial<ParsedArgs>): ParsedArgs => ({ ...empty, ...overrides })
 
@@ -163,6 +164,19 @@ describe("parseArgv — --focus", () => {
 	})
 	test("--focus does not swallow the following flag", () => {
 		expect(parseArgv(["--focus", "--width", "80"])).toEqual(args({ focus: null, width: "80" }))
+	})
+})
+
+describe("parseArgv — --align", () => {
+	test("captures the value after --align, which is not a command", () => {
+		expect(parseArgv(["--align", "center"])).toEqual(args({ align: "center" }))
+	})
+	test("captures unknown align values verbatim (boot validates)", () => {
+		expect(parseArgv(["--align", "right"])).toEqual(args({ align: "right" }))
+	})
+	test("--align with no value yields null and does not swallow the following flag", () => {
+		expect(parseArgv(["--align"])).toEqual(args({ align: null }))
+		expect(parseArgv(["--align", "--width", "80"])).toEqual(args({ align: null, width: "80" }))
 	})
 })
 
