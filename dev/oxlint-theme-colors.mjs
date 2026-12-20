@@ -12,8 +12,7 @@ const ESCAPE = /\u001b\[(?:\d*;)*(?:3[0-8]|4[0-8]|9[0-7]|10[0-7])[;m]/
 const COLOR_NAME = /^(?:fg|bg|foreground|background)$|(?:Fg|Bg|colou?r)$/i
 /** Lets whatever is underneath show through, so it is not a colour. */
 const NO_COLOR = new Set(["transparent", ""])
-/** The last two are OpenTUI's styled-text helpers, as in `fg("red")("x")`. */
-const COLOR_FUNCTIONS = new Set(["parseColor", "hexToRgb", "hsvToRgb", "fg", "bg"])
+const COLOR_FUNCTIONS = new Set(["parseColor", "hexToRgb", "hsvToRgb"])
 /** OpenTUI's styled-text helpers, such as `red("x")` and `bgBlue("x")`. */
 const COLOR_HELPER =
 	/^(?:bg)?(?:bright)?(?:black|red|green|yellow|blue|magenta|cyan|white|gray|grey)$/i
@@ -97,6 +96,9 @@ const noHardCodedColor = {
 			AssignmentExpression: (node) => checkNamed(nameOf(node.left), node.right),
 			CallExpression: (node) => {
 				const { callee } = node
+				// OpenTUI's styled-text helpers, as in `fg("red")("x")`.
+				const helper = nameOf(callee)
+				if (helper === "fg" || helper === "bg") return checkNamed(helper, node.arguments[0])
 				const onRgba = callee.type === "MemberExpression" && nameOf(callee.object) === "RGBA"
 				if (!onRgba && !COLOR_FUNCTIONS.has(nameOf(callee))) return
 				const color = node.arguments.slice(0, 3)
