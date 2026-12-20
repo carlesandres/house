@@ -6,6 +6,7 @@
  * that runs this checkout's source and a temporary home folder. So the video never shows another
  * house, your config or your paths.
  */
+import { existsSync } from "node:fs"
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, stat, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -15,6 +16,8 @@ import { resolveTheme } from "../src/theme/resolve.ts"
 const VHS_VERSION = "2.0.1"
 /** Records with another VHS version, for trying one out. */
 const VHS_VERSION_ENV = "HOUSE_DEMO_VHS_VERSION"
+/** Path of an optional script that runs VHS and turns the tape's "# caption:" lines into captions. */
+const CAPTIONS_ENV = "HOUSE_DEMO_CAPTIONS"
 
 /** The theme on screen when the tape takes its still, and the tokens that must be there exactly. */
 const STILL_THEME = "osaka-jade"
@@ -26,10 +29,10 @@ const STILL_TOKENS = [
 	"markdownHeading",
 ] as const
 
-/** Must match the tape's Framerate, Padding and theme background. */
-const FRAMERATE = "25"
-const PADDING = 24
-const PADDING_COLOUR = "0x0a0a0a"
+/** The README shows the image about 830 px wide. Lower quality leaves ghosts on dark backgrounds. */
+const WEBP_WIDTH = 1000
+const WEBP_FRAMERATE = 10
+const WEBP_QUALITY = 88
 
 const app = resolve(import.meta.dir, "..")
 const recordings = join(app, "recordings")
@@ -47,6 +50,19 @@ const run = (cmd: readonly string[], cwd: string, env = process.env): void => {
 
 const ffmpeg = (cwd: string, args: readonly string[]): void =>
 	run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", ...args], cwd)
+
+/** The caption script, or undefined to record without captions. */
+const findCaptionScript = (): string | undefined => {
+	const path = process.env[CAPTIONS_ENV]
+	if (!path) {
+		console.log(`record-demo: ${CAPTIONS_ENV} is not set, so the recording has no captions`)
+		return undefined
+	}
+	const script = resolve(path)
+	if (!existsSync(script)) fail(`${CAPTIONS_ENV} names a file that does not exist: ${script}`)
+	if (Bun.which("python3") === null) fail("python3 is not on PATH (the caption script needs it)")
+	return script
+}
 
 const checkTools = (): void => {
 	const wanted = process.env[VHS_VERSION_ENV] || VHS_VERSION
@@ -126,10 +142,10 @@ const checkStillColours = (still: string): void => {
  * VHS converts colours with the BT.601 matrix but does not say so in the file, and players assume
  * BT.709 for HD video, which shifts every colour. This adds the label without re-encoding.
  */
-const labelColours = (cwd: string): void =>
+const labelColours = (cwd: string, video: string): void =>
 	ffmpeg(cwd, [
 		"-i",
-		"recorded.mp4",
+		video,
 		"-c",
 		"copy",
 		"-movflags",
@@ -139,34 +155,31 @@ const labelColours = (cwd: string): void =>
 		"house-demo.mp4",
 	])
 
-/** VHS cannot write WebP, so this builds it from VHS's PNG frames: text and cursor are separate. */
+/** VHS cannot write WebP, so this makes the small README image from the finished video. */
 const encodeWebp = (cwd: string): void => {
-	const size = `iw+${2 * PADDING}:ih+${2 * PADDING}:${PADDING}:${PADDING}`
-	const frames = (layer: string) => [
-		"-framerate",
-		FRAMERATE,
-		"-i",
-		`frames/frame-${layer}-%05d.png`,
-	]
-	const filter = `[0][1]overlay=format=auto,pad=${size}:color=${PADDING_COLOUR},format=bgra`
-	const output = ["-c:v", "libwebp_anim", "-lossless", "1", "-loop", "0", "house-demo.webp"]
-	ffmpeg(cwd, [...frames("text"), ...frames("cursor"), "-filter_complex", filter, ...output])
+	const filter = `fps=${WEBP_FRAMERATE},scale=${WEBP_WIDTH}:-2:flags=lanczos`
+	const quality = ["-quality", `${WEBP_QUALITY}`, "-compression_level", "6"]
+	const output = ["-c:v", "libwebp_anim", ...quality, "-loop", "0", "house-demo.webp"]
+	ffmpeg(cwd, ["-i", "house-demo.mp4", "-vf", filter, ...output])
 }
 
-const record = async (home: string): Promise<void> => {
+const record = async (home: string, captionScript: string | undefined): Promise<void> => {
 	await copySamples(join(home, "notes"))
 	const bin = join(home, "bin")
 	await writeHouseCommand(bin, home)
-	run(["vhs", join(recordings, "house-demo.tape")], home, demoEnv(bin))
-	labelColours(home)
+	const recorder = captionScript === undefined ? ["vhs"] : ["python3", captionScript]
+	run([...recorder, join(recordings, "house-demo.tape")], home, demoEnv(bin))
+	// The caption script leaves recorded.mp4 as it is and writes a second file next to it.
+	labelColours(home, captionScript === undefined ? "recorded.mp4" : "recorded-captioned.mp4")
 	encodeWebp(home)
 }
 
 checkTools()
+const captionScript = findCaptionScript()
 // realpath, so house can shorten the folder to ~/notes where the temporary folder is a symlink.
 const home = await realpath(await mkdtemp(join(tmpdir(), "house-demo-")))
 try {
-	await record(home)
+	await record(home, captionScript)
 	checkStillColours(join(home, "house-demo.png"))
 	await rm(outDir, { recursive: true, force: true })
 	await mkdir(outDir, { recursive: true })

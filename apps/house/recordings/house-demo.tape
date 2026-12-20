@@ -2,9 +2,8 @@
 # checks the VHS version and puts a `house` that runs this checkout first on PATH.
 # Paths are relative to the runner's temporary folder, where notes/ holds a copy of samples/.
 
-# The runner turns recorded.mp4 and frames/ into house-demo.mp4 and house-demo.webp.
+# The runner turns recorded.mp4 into house-demo.mp4 and house-demo.webp.
 Output recorded.mp4
-Output frames/
 
 Set Shell "bash"
 Set Columns 112
@@ -28,6 +27,7 @@ Wait />\s*$/
 Show
 
 # Start house
+# caption: Start house in a folder of Markdown notes
 Sleep 600ms
 Type "house"
 Sleep 300ms
@@ -36,22 +36,26 @@ Wait+Screen /Coffee notes/
 Sleep 1500ms
 
 # Filter and open a file
+# caption: Press / and type to filter the files
 Type "/"
 Sleep 500ms
 Type "pour"
 Wait+Screen /three minutes/
 Sleep 1s
+# caption: Press Enter to open the file
 Enter
 # The line only fits once the sidebar has gone.
 Wait+Screen /once the water is hot/
 Sleep 1200ms
 
 # Scroll
+# caption: Scroll with the arrow keys
 Down@280ms 10
 Wait+Screen /waterFor/
 Sleep 1s
 
 # Switch themes
+# caption: Press t to switch themes
 Type "t"
 Wait+Screen /theme: Orng/
 Sleep 1200ms
@@ -60,6 +64,7 @@ Wait+Screen /theme: Osaka Jade/
 Sleep 1200ms
 
 # Command palette
+# caption: Ctrl+P opens the command palette
 Ctrl+P
 Wait+Screen /esc close/
 Sleep 800ms
@@ -71,6 +76,7 @@ Escape
 Sleep 1s
 
 # Show the sidebar, focus the reader, hide the sidebar
+# caption: Press s to show or hide the sidebar
 Type "s"
 Wait+Screen /first-pour-over/
 Sleep 1s
