@@ -6,8 +6,8 @@ import { noticeSection, thirdPartyNotices } from "./opentui-native.ts"
 /**
  * Licence texts house ships in THIRD_PARTY_NOTICES that no build input carries: Bun's, the LGPL
  * texts of the libraries Bun links statically, the two uucode licences OpenTUI's copy leaves out,
- * and opencode's, which its npm package leaves out. dev/update-third-party-licenses.ts writes them, with sources.json recording where each one
- * came from and its SHA-256 (ADR 0006).
+ * and opencode's, which its npm package leaves out. dev/update-third-party-licenses.ts writes them,
+ * with sources.json recording where each one came from and its SHA-256 (ADR 0006).
  */
 export const VENDORED_LICENSES_DIR = resolve(import.meta.dir, "third-party-licenses")
 export const VENDORED_SOURCES = "sources.json"

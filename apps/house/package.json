@@ -2,38 +2,41 @@
 	"name": "@carlesandres/house",
 	"version": "0.14.0",
 	"description": "TUI-first markdown reader on opentui",
-	"keywords": [
-		"bun",
-		"glow",
-		"house",
-		"markdown",
-		"opentui",
-		"reader",
-		"terminal",
-		"tui"
-	],
-	"homepage": "https://github.com/carlesandres/house#readme",
-	"bugs": {
-		"url": "https://github.com/carlesandres/house/issues"
-	},
+	"type": "module",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/carlesandres/house.git",
 		"directory": "apps/house"
 	},
-	"bin": {
-		"house": "dist/bin.js"
+	"bugs": {
+		"url": "https://github.com/carlesandres/house/issues"
 	},
+	"homepage": "https://github.com/carlesandres/house#readme",
+	"keywords": [
+		"markdown",
+		"reader",
+		"terminal",
+		"tui",
+		"bun",
+		"opentui",
+		"glow",
+		"house"
+	],
 	"files": [
 		"dist/bin.js",
 		"CHANGELOG.md"
 	],
-	"type": "module",
 	"publishConfig": {
 		"access": "public",
 		"provenance": true,
 		"registry": "https://registry.npmjs.org/"
+	},
+	"bin": {
+		"house": "dist/bin.js"
+	},
+	"engines": {
+		"node": ">=22"
 	},
 	"scripts": {
 		"audit:shipped": "bun run dev/audit-shipped.ts",
@@ -61,6 +64,12 @@
 		"test:pty": "HOUSE_PTY=1 bun test test/pty/",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json",
 		"verify:github": "bun test test/github-emulation.test.ts"
+	},
+	"optionalDependencies": {
+		"@carlesandres/house-darwin-arm64": "0.5.1",
+		"@carlesandres/house-darwin-x64": "0.5.1",
+		"@carlesandres/house-linux-arm64": "0.5.1",
+		"@carlesandres/house-linux-x64": "0.5.1"
 	},
 	"dependencies": {
 		"@effect/atom-react": "4.2.1",
@@ -96,14 +105,5 @@
 		"playwright": "1.66.0",
 		"tuistory": "^0.12.0",
 		"typescript": "7.0.2"
-	},
-	"optionalDependencies": {
-		"@carlesandres/house-darwin-arm64": "0.5.1",
-		"@carlesandres/house-darwin-x64": "0.5.1",
-		"@carlesandres/house-linux-arm64": "0.5.1",
-		"@carlesandres/house-linux-x64": "0.5.1"
-	},
-	"engines": {
-		"node": ">=22"
 	}
 }

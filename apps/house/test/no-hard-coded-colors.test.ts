@@ -18,6 +18,7 @@ const BAD = {
 	"an escape code": `export const x = "\\u001b[31mred"`,
 	"RGBA from numbers": `import { RGBA } from "@opentui/core"\nexport const x = RGBA.fromInts(0, 0, 0, 150)`,
 	"RGBA from hex without #": `import { RGBA } from "@opentui/core"\nexport const x = RGBA.fromHex("ffffff")`,
+	"a colour given to a text helper": `import { fg } from "@opentui/core"\nexport const x = fg("red")("x")`,
 	"a named colour in a style": `export const x = { fg: "red" }`,
 	"a named colour prop": `export const x = <box borderColor="white" />`,
 	"a named colour behind a condition": `export const x = (a: boolean) => ({ selectedColor: a ? "red" : undefined })`,

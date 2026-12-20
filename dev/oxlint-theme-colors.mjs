@@ -12,7 +12,8 @@ const ESCAPE = /\u001b\[(?:\d*;)*(?:3[0-8]|4[0-8]|9[0-7]|10[0-7])[;m]/
 const COLOR_NAME = /^(?:fg|bg|foreground|background)$|(?:Fg|Bg|colou?r)$/i
 /** Lets whatever is underneath show through, so it is not a colour. */
 const NO_COLOR = new Set(["transparent", ""])
-const COLOR_FUNCTIONS = new Set(["parseColor", "hexToRgb", "hsvToRgb"])
+/** The last two are OpenTUI's styled-text helpers, as in `fg("red")("x")`. */
+const COLOR_FUNCTIONS = new Set(["parseColor", "hexToRgb", "hsvToRgb", "fg", "bg"])
 /** OpenTUI's styled-text helpers, such as `red("x")` and `bgBlue("x")`. */
 const COLOR_HELPER =
 	/^(?:bg)?(?:bright)?(?:black|red|green|yellow|blue|magenta|cyan|white|gray|grey)$/i
