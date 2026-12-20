@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import { act, useState } from "react"
+import { act } from "react"
 import { testRender } from "@opentui/react/test-utils"
-import { StatusPopover, StatusPopoverPanel } from "../src/StatusPopover.tsx"
+import { StatusPopoverPanel } from "../src/StatusPopover.tsx"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -25,99 +25,12 @@ const stepFrame = async (renderOnce: () => Promise<void>) => {
 	})
 }
 
-describe("StatusPopover", () => {
-	test("toggles open on trigger click and renders multiline content", async () => {
-		await act(async () => {
-			setup = await testRender(
-				<StatusPopover icon="!" content={"first line\nsecond line"} />,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).toContain("!")
-		expect(setup!.captureCharFrame()).not.toContain("first line")
-
-		await act(async () => {
-			await setup!.mockMouse.pressDown(0, 0)
-			await setup!.mockMouse.release(0, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-		const openFrame = setup!.captureCharFrame()
-		expect(openFrame).toContain("first line")
-		expect(openFrame).toContain("second line")
-
-		await act(async () => {
-			await setup!.mockMouse.pressDown(0, 0)
-			await setup!.mockMouse.release(0, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).not.toContain("first line")
-	})
-
-	test("supports controlled open state", async () => {
-		const Harness = () => {
-			const [open, setOpen] = useState(false)
-			return (
-				<StatusPopover
-					open={open}
-					icon="i"
-					content="controlled toggle"
-					onOpenChange={(next) => setOpen(next)}
-				/>
-			)
-		}
-
-		await act(async () => {
-			setup = await testRender(<Harness />, VIEWPORT)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).not.toContain("controlled toggle")
-		await act(async () => {
-			await setup!.mockMouse.pressDown(0, 0)
-			await setup!.mockMouse.release(0, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).toContain("controlled toggle")
-		await act(async () => {
-			await setup!.mockMouse.pressDown(0, 0)
-			await setup!.mockMouse.release(0, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).not.toContain("controlled toggle")
-	})
-
-	test("can delegate panel rendering to a parent overlay", async () => {
-		const changes: boolean[] = []
-		await act(async () => {
-			setup = await testRender(
-				<StatusPopover
-					icon="!"
-					content="parent-owned panel"
-					showPanel={false}
-					onOpenChange={(next) => changes.push(next)}
-				/>,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-		await act(async () => {
-			await setup!.mockMouse.pressDown(0, 0)
-			await setup!.mockMouse.release(0, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		expect(setup!.captureCharFrame()).toContain("!")
-		expect(setup!.captureCharFrame()).not.toContain("parent-owned panel")
-		expect(changes).toEqual([true])
-	})
-
+describe("StatusPopoverPanel", () => {
 	test("wraps long lines and clips rendered content height", async () => {
 		await act(async () => {
 			setup = await testRender(
-				<StatusPopover
-					icon="!"
+				<StatusPopoverPanel
 					content={"abcdefghijklmnop\nthird-line"}
-					defaultOpen={true}
 					minWidth={4}
 					maxWidth={8}
 					maxHeight={2}

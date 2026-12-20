@@ -13,7 +13,6 @@
 import { join } from "node:path"
 import { SyntaxStyle } from "@opentui/core"
 import type { BorderSides, CliRenderer } from "@opentui/core"
-import { nextFooterValue } from "@house/options"
 import {
 	type BrowseOrder,
 	type DiscoveryPolicy,
@@ -83,14 +82,22 @@ import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
 import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
-import { footerControlsFromSession } from "./config/footerControls.ts"
-import { FILE_NAVIGATOR_ORDERS, houseOptions, type FileNavigatorOrder } from "./config/options.ts"
+import {
+	FILE_NAVIGATOR_ORDERS,
+	houseOptions,
+	READER_ALIGNS,
+	type FileNavigatorOrder,
+	type ReaderAlign,
+} from "./config/options.ts"
 import { persistHouseOption } from "./config/persist.ts"
 
 const asFileNavigatorOrder = (value: BrowseOrder | string): FileNavigatorOrder =>
 	typeof value === "string" && (FILE_NAVIGATOR_ORDERS as readonly string[]).includes(value)
 		? (value as FileNavigatorOrder)
 		: "recently-modified"
+
+const asReaderAlign = (value: string): ReaderAlign =>
+	READER_ALIGNS.find((align) => align === value) ?? "left"
 
 export type StartupFocus = "sidebar" | "reader" | "filter"
 
@@ -105,6 +112,8 @@ export interface BrowserProps {
 	readonly wrapWidth?: number
 	/** Initial reader wrap mode. Runtime toggles are session-only. */
 	readonly initialWrap?: boolean
+	/** Where the reader column starts out in its pane. Runtime changes are session-only. */
+	readonly initialAlign?: ReaderAlign
 	/** Hide the sidebar after an explicit Open file action. Startup-only. */
 	readonly initialAutoHideSidebar?: boolean
 	/** Canonical discovery root label used anywhere the UI names the scan scope. */
@@ -228,7 +237,7 @@ type FloatingOverlayAction =
 	| { readonly type: "close" }
 	| { readonly type: "open-command-palette" }
 	| { readonly type: "open-prompt" }
-	| { readonly type: "toggle-status-popover"; readonly content: string }
+	| { readonly type: "open-status-popover"; readonly content: string }
 	| { readonly type: "update-status-popover"; readonly content: string }
 
 const noFloatingOverlay: FloatingOverlay = { kind: "none" }
@@ -244,10 +253,8 @@ const floatingOverlayReducer = (
 			return { kind: "command-palette" }
 		case "open-prompt":
 			return { kind: "prompt" }
-		case "toggle-status-popover":
-			return state.kind === "status-popover"
-				? noFloatingOverlay
-				: { kind: "status-popover", content: action.content }
+		case "open-status-popover":
+			return { kind: "status-popover", content: action.content }
 		case "update-status-popover":
 			return state.kind === "status-popover"
 				? { kind: "status-popover", content: action.content }
@@ -263,6 +270,7 @@ export const Browser = ({
 	initialQuery = "",
 	wrapWidth = 80,
 	initialWrap = false,
+	initialAlign = "left",
 	initialAutoHideSidebar = true,
 	rootLabel = "current root",
 	discoveryStatus = null,
@@ -305,6 +313,7 @@ export const Browser = ({
 			{
 				...houseOptions.defaults,
 				wrap: initialWrap,
+				align: initialAlign,
 				autoHideSidebar: initialAutoHideSidebar,
 				width: wrapWidth,
 				theme: theme.id,
@@ -317,13 +326,16 @@ export const Browser = ({
 	const wrapEnabled = useSyncExternalStore(optionsSession.current.subscribe, () =>
 		optionsSession.current!.get("wrap"),
 	)
+	const readerAlign = useSyncExternalStore(optionsSession.current.subscribe, () =>
+		asReaderAlign(optionsSession.current!.get("align")),
+	)
 	const browseOrder = useSyncExternalStore(optionsSession.current.subscribe, () =>
 		asFileNavigatorOrder(optionsSession.current!.get("order")),
 	)
 	const toggleWrap = () => {
 		const session = optionsSession.current
 		if (session === null) return
-		void session.set("wrap", nextFooterValue(houseOptions.specs.wrap, session.get("wrap")))
+		void session.set("wrap", !session.get("wrap"))
 	}
 	const [loaded, setLoaded] = useState<{ path: string; content: string; epoch: number } | null>(
 		null,
@@ -684,9 +696,24 @@ export const Browser = ({
 	const cycleOrder = () => {
 		const session = optionsSession.current
 		if (session === null) return
-		const next = nextFooterValue(houseOptions.specs.order, session.get("order"))
+		const current = asFileNavigatorOrder(session.get("order"))
+		const next =
+			FILE_NAVIGATOR_ORDERS[
+				(FILE_NAVIGATOR_ORDERS.indexOf(current) + 1) % FILE_NAVIGATOR_ORDERS.length
+			]!
 		void session.set("order", next)
 		notify.info(`order: ${next}`)
+	}
+
+	const cycleAlign = () => {
+		const session = optionsSession.current
+		if (session === null) return
+		const current = asReaderAlign(session.get("align"))
+		const next = READER_ALIGNS[(READER_ALIGNS.indexOf(current) + 1) % READER_ALIGNS.length]!
+		void session.set("align", next)
+		if (next === "center" && !session.get("wrap")) {
+			notify.info("centering shows when wrap is on")
+		}
 	}
 
 	const toggleTone = () => {
@@ -1200,8 +1227,15 @@ export const Browser = ({
 			dispatchFloatingOverlay({ type: "open-command-palette" })
 		},
 		toggleWrap,
+		cycleAlign,
 		cycleTheme,
 		toggleTone,
+		cycleOrder,
+		hasScanWarning: discoveryWarningStatus !== null,
+		showScanWarning: () => {
+			if (discoveryWarningStatus === null) return
+			dispatchFloatingOverlay({ type: "open-status-popover", content: discoveryWarningStatus })
+		},
 		toggleAll: () => {
 			// Snapshot the currently displayed selection unless a snapshot is
 			// already armed (a prior toggle's selection survived the re-walk
@@ -1395,6 +1429,14 @@ export const Browser = ({
 			return
 		}
 
+		// The scan warning's details take only Esc; every other key keeps its usual
+		// meaning, so reading them never blocks navigation.
+		if (floatingOverlayRef.current.kind === "status-popover" && key.name === "escape") {
+			key.preventDefault()
+			closeFloatingOverlay()
+			return
+		}
+
 		// Filter modal: overlay chords stay here (Esc / Return / Tab / ctrl+p /
 		// ctrl+\ / empty-backspace / Up/Down). Typing and caret motion go to
 		// the focused OpenTUI <input> in PromptRow. Ctrl+U/D are still not
@@ -1524,12 +1566,12 @@ export const Browser = ({
 	const isNarrow = !canFitInline(width)
 	const sidebarInline = isNarrow ? sidebarActive : shown || sidebarActive
 	const readerVisible = isNarrow ? readerActive : true
-	// When fixed-width wrapping is enabled, never size markdown wider than the
-	// visible reader body. The scrollbox deliberately disables horizontal
-	// scrolling, so an over-wide markdown node clips instead of wrapping.
-	const readerPaneWidth = isNarrow || !sidebarInline ? width : Math.max(1, width - sidebarWidth)
-	const readerBodyWidth = Math.max(1, readerPaneWidth - 2) // reader padding: 1 left + 1 right
-	const markdownWidth = wrapEnabled ? Math.min(wrapWidth, readerBodyWidth) : "100%"
+	// Front matter and the markdown body both take this style, so they form one column.
+	const readerColumnStyle = {
+		width: "100%",
+		maxWidth: wrapEnabled ? wrapWidth : "100%",
+		alignSelf: readerAlign === "center" ? "center" : "flex-start",
+	} as const
 	// Currently-selected file shown in the Header (which replaced the
 	// per-pane border title that used to carry this information).
 	const currentFile = selected?.relativePath ?? null
@@ -1569,32 +1611,17 @@ export const Browser = ({
 		bindings: browserBindings,
 		ctx,
 		width,
+		// `?` and `q` are typed characters wherever text is entered.
+		showHints: !floatingModalOpen && !(filterOpen && focus === "sidebar"),
 		notice,
 		discoveryStatus: effectiveDiscoveryStatus,
 		discoveryFailed,
 		discoveryWarning: discoveryWarningStatus !== null,
-		indicators:
-			optionsSession.current === null
-				? []
-				: footerControlsFromSession(houseOptions, optionsSession.current, {
-						wrap: { onActivate: toggleWrap },
-						theme: { onActivate: () => cycleTheme(1) },
-						order: { onActivate: cycleOrder },
-					}),
 		...(discoverySpinnerIntervalMs === undefined ? {} : { discoverySpinnerIntervalMs }),
 		...(discoverySpinnerInitialFrameIndex === undefined
 			? {}
 			: { discoverySpinnerInitialFrameIndex }),
 		...(discoverySpinnerRegisterTick === undefined ? {} : { discoverySpinnerRegisterTick }),
-		...(discoveryWarningStatus === null
-			? {}
-			: {
-					onDiscoveryWarningToggle: () =>
-						dispatchFloatingOverlay({
-							type: "toggle-status-popover",
-							content: discoveryWarningStatus,
-						}),
-				}),
 	} satisfies FooterProps<BrowserCtx>
 	const readerEmptyStateTips = useMemo(() => buildReaderEmptyStateTips(browserBindings, ctx), [ctx])
 	const readerEmptyStateTip = useMemo(
@@ -1602,8 +1629,8 @@ export const Browser = ({
 		[readerEmptyStateTipRotation, readerEmptyStateTips],
 	)
 
-	// Pane borders draw a connected frame: each pane's top/bottom edges
-	// and the sidebar's right edge are rendered by opentui in one pass.
+	// Pane borders draw a connected frame: the sidebar's right edge is the divider, and its ends join
+	// these lines (see DIVIDER_BORDER_CHARS in Sidebar.tsx).
 	const readerBorderSides: BorderSides[] = ["top", "bottom"]
 	const INACTIVE_PANE_OPACITY = 0.62
 
@@ -1729,7 +1756,12 @@ export const Browser = ({
 									</box>
 								</box>
 							) : (
+								// The scrollbox doesn't scroll sideways, so text under the scrollbar is lost. Keep
+								// the last column free for the scrollbar even while it is hidden: if the text
+								// got narrower when the scrollbar appears, that alone could make it overflow.
 								<scrollbox
+									verticalScrollbarOptions={{ position: "absolute" }}
+									contentOptions={{ paddingRight: 1 }}
 									style={{
 										scrollY: true,
 										scrollX: false,
@@ -1748,7 +1780,7 @@ export const Browser = ({
 									focused={readerActive && !floatingModalOpen}
 								>
 									{parsedContent.fields.length > 0 && (
-										<box style={{ flexDirection: "column", marginBottom: 1 }}>
+										<box style={{ ...readerColumnStyle, flexDirection: "column", marginBottom: 1 }}>
 											{parsedContent.fields.map((field) => (
 												<box
 													key={field.key}
@@ -1775,7 +1807,7 @@ export const Browser = ({
 										fg={colors.text}
 										bg={readerActive ? colors.background : colors.backgroundPanel}
 										conceal
-										style={{ width: markdownWidth }}
+										style={readerColumnStyle}
 									/>
 								</scrollbox>
 							)}
@@ -1821,9 +1853,7 @@ export const Browser = ({
 					inputEnabled={!promptSubmitting}
 				/>
 			)}
-			{activeStatusPopover && (
-				<StatusPopoverPanel content={activeStatusPopover.content} variant="warning" />
-			)}
+			{activeStatusPopover && <StatusPopoverPanel content={activeStatusPopover.content} />}
 		</box>
 	)
 }

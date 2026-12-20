@@ -14,6 +14,7 @@ import {
 	resetReaderEmptyStateTipRotationForTests,
 	setReaderEmptyStateTipRotationForTests,
 } from "../src/Browser.tsx"
+import { defaultPreferredWidth, resolveSidebarWidth } from "../src/layout/resolve.ts"
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
 import type { EditorRunResult, OpenInEditorOptions } from "../src/io/editor.ts"
 import { DiscoverShell } from "../src/index.tsx"
@@ -513,6 +514,35 @@ const waitForCondition = async (predicate: () => boolean, label: string): Promis
 	throw new Error(`timed out waiting for ${label}`)
 }
 
+/** Open the palette, search for `query` and run the first match. */
+const runPaletteCommand = async (query: string): Promise<void> => {
+	await act(async () => {
+		setup!.mockInput.pressKey("p", { ctrl: true })
+	})
+	await stepFrame(setup!.renderOnce)
+	await act(async () => {
+		for (const character of query) setup!.mockInput.pressKey(character)
+	})
+	await stepFrame(setup!.renderOnce)
+	await act(async () => {
+		setup!.mockInput.pressEnter()
+	})
+	await stepFrame(setup!.renderOnce)
+}
+
+const footerText = (): string =>
+	setup!
+		.captureSpans()
+		.lines.at(-1)!
+		.spans.map((span) => span.text)
+		.join("")
+		.trim()
+
+/** Every background colour used in a screen row. */
+const rowBackgrounds = (frame: CapturedFrame, row: number): readonly string[] => [
+	...new Set(frame.lines[row]!.spans.map((span) => span.bg.toString())),
+]
+
 const expectSidebarBlankLineBetween = (frame: string, before: string, after: string): void => {
 	const lines = frame.split("\n")
 	const beforeIndex = lines.findIndex((line) => line.includes(before))
@@ -979,7 +1009,7 @@ describe("Browser — focus", () => {
 		await stepFrame(setup!.renderOnce)
 		spans = setup!.captureSpans()
 		const topRule = setup!.captureCharFrame().split("\n")[1] ?? ""
-		const readerBorderCol = topRule.indexOf("┐") + 1
+		const readerBorderCol = topRule.indexOf("┬") + 1
 
 		expect(fgAt(spans, 1, 1)?.equals(RGBA.fromHex(colors.border))).toBe(true)
 		expect(readerBorderCol).toBeGreaterThan(0)
@@ -1140,6 +1170,7 @@ describe("Browser — focus", () => {
 						extensions={[]}
 						wrapWidth={80}
 						initialWrap={false}
+						initialAlign="left"
 						initialAutoHideSidebar={false}
 						startupFocus="sidebar"
 						order="tree"
@@ -1554,6 +1585,7 @@ describe("Browser — #22 layout v2", () => {
 						extensions={[]}
 						wrapWidth={80}
 						initialWrap={false}
+						initialAlign="left"
 						initialAutoHideSidebar={true}
 						startupFocus="sidebar"
 					/>
@@ -1615,14 +1647,12 @@ describe("Browser — #22 layout v2", () => {
 		expect(frame).not.toContain("watch failed")
 		expect(frame).not.toContain("Scanning")
 
-		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
-		})
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/live updates stopped: FSEvents stream dr[\s\S]*opped/)
 	})
 
-	test("renders partial discovery warnings behind the compact footer trigger", async () => {
+	test("renders partial discovery warnings behind the footer mark and opens them from the palette", async () => {
 		const warning = "scan incomplete: skipped 1 directory: locked"
 		await act(async () => {
 			setup = await renderBrowser(
@@ -1640,16 +1670,24 @@ describe("Browser — #22 layout v2", () => {
 		)
 		expect(frame).not.toContain(warning)
 
+		// The mark is plain text: clicking it does nothing.
 		await act(async () => {
 			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
 		})
+		await stepFrame(setup!.renderOnce)
+		expect(setup!.captureCharFrame()).not.toContain("scan incomplete")
+
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 
+		// Esc closes the details and nothing else: focus stays where it was.
 		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
+			setup!.mockInput.pressEscape()
+			await new Promise<void>((resolve) => setTimeout(resolve, 60))
 		})
 		await stepFrame(setup!.renderOnce)
+		expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(true)
 		expect(setup!.captureCharFrame()).not.toMatch(
 			/scan incomplete: skipped 1 directory: lo[\s\S]*cked/,
 		)
@@ -1670,9 +1708,7 @@ describe("Browser — #22 layout v2", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
-		})
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 
@@ -1700,9 +1736,7 @@ describe("Browser — #22 layout v2", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		await act(async () => {
-			await setup!.mockMouse.click(1, VIEWPORT.height - 1)
-		})
+		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
 		expect(setup!.captureCharFrame()).toMatch(/scan incomplete: skipped 1 directory: lo[\s\S]*cked/)
 
@@ -1803,6 +1837,104 @@ describe("Browser — #22 layout v2", () => {
 	})
 })
 
+describe("Browser — pane frame joints", () => {
+	const HEADER_ROWS = 1
+	const FOOTER_ROWS = 1
+
+	/** The top and bottom frame lines. Everything between them is pane content. */
+	const frameRules = (height: number) => {
+		const rows = setup!.captureCharFrame().split("\n")
+		return { top: rows[HEADER_ROWS] ?? "", bottom: rows[height - FOOTER_ROWS - 1] ?? "" }
+	}
+
+	const expectJoined = ({ width, height }: { width: number; height: number }) => {
+		const sidebarWidth = resolveSidebarWidth(width, defaultPreferredWidth(width))
+		const left = "─".repeat(sidebarWidth - 1)
+		const right = "─".repeat(width - sidebarWidth)
+		expect(frameRules(height)).toEqual({
+			top: `${left}┬${right}`,
+			bottom: `${left}┴${right}`,
+		})
+		// The joints share one colour with the lines on both sides of them.
+		const spans = setup!.captureSpans()
+		for (const row of [HEADER_ROWS, height - FOOTER_ROWS - 1]) {
+			for (const col of [sidebarWidth - 2, sidebarWidth - 1, sidebarWidth]) {
+				expect(fgAt(spans, row, col)?.equals(RGBA.fromHex(colors.border))).toBe(true)
+			}
+		}
+	}
+
+	const expectPlain = ({ width, height }: { width: number; height: number }) => {
+		const rule = "─".repeat(width)
+		expect(frameRules(height)).toEqual({ top: rule, bottom: rule })
+	}
+
+	const open = async (viewport: { width: number; height: number }) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["a.md", "b.md"])}
+					readFile={makeReader({ "a.md": "x", "b.md": "y" })}
+					onQuit={() => {}}
+				/>,
+				viewport,
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	const press = async (key: string) => {
+		await act(async () => {
+			if (key === "tab") setup!.mockInput.pressTab()
+			else setup!.mockInput.pressKey(key)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	const resize = async (viewport: { width: number; height: number }) => {
+		await act(async () => {
+			setup!.resize(viewport.width, viewport.height)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	for (const viewport of [
+		{ width: 69, height: 20 },
+		{ width: 80, height: 24 },
+		{ width: 200, height: 50 },
+	]) {
+		test(`the lines join at the divider at ${viewport.width}x${viewport.height}, whichever pane has focus`, async () => {
+			await open(viewport)
+			expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(true)
+			expectJoined(viewport)
+			await press("tab")
+			expect(sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame())).toBe(false)
+			expectJoined(viewport)
+		})
+	}
+
+	test("the lines stay whole when the sidebar is hidden and shown again", async () => {
+		const viewport = { width: 80, height: 24 }
+		await open(viewport)
+		await press("s")
+		expectPlain(viewport)
+		await press("s")
+		expectJoined(viewport)
+	})
+
+	test("the lines stay whole when a resize switches between two panes and one", async () => {
+		const wide = { width: 80, height: 24 }
+		const narrow = { width: 60, height: 20 }
+		await open(wide)
+		await resize(narrow)
+		expectPlain(narrow)
+		await press("tab")
+		expectPlain(narrow)
+		await resize(wide)
+		expectJoined(wide)
+	})
+})
+
 describe("Browser — jump and page keys", () => {
 	const tenPaths = Array.from({ length: 10 }, (_, i) => `f${i}.md`)
 	const tenFiles = makeFiles(tenPaths, true)
@@ -1871,6 +2003,367 @@ describe("Browser — jump and page keys", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 		expect(readerTitleContains(setup!.captureCharFrame(), "f1.md")).toBe(true)
+	})
+})
+
+describe("Browser — reader right edge", () => {
+	type Viewport = { width: number; height: number }
+	const WRAP_WIDTH = 80
+	const SCROLLBAR = /[█▀▄]/
+
+	const readerPaneWidth = (width: number, sidebar: boolean) =>
+		sidebar ? width - resolveSidebarWidth(width, defaultPreferredWidth(width)) : width
+
+	/** What is left for text after the padding on both sides and the scrollbar's column. */
+	const readerTextWidth = (width: number, sidebar: boolean) => readerPaneWidth(width, sidebar) - 3
+
+	/** The reader's rows, without the pane's borders and padding. */
+	const readerRows = ({ width, height }: Viewport, sidebar: boolean): string[] => {
+		const paneWidth = readerPaneWidth(width, sidebar)
+		return setup!
+			.captureCharFrame()
+			.split("\n")
+			.slice(3, height - 3)
+			.map((row) => [...row].slice(width - paneWidth + 1, width - 1).join(""))
+	}
+
+	const hasScrollbar = (rows: readonly string[]) => rows.some((row) => SCROLLBAR.test(row))
+
+	/** A paragraph that fills exactly `cells` columns and ends in `Z`. */
+	const fullLine = (cells: number) =>
+		"ab ".repeat(Math.floor((cells - 1) / 3)).padEnd(cells - 1, "c") + "Z"
+
+	const paragraphs = (count: number, cells: number) =>
+		Array.from({ length: count }, () => fullLine(cells)).join("\n\n")
+
+	const count = (rows: readonly string[], char: string) => rows.join("").split(char).length - 1
+
+	const open = async (
+		content: string | (() => string),
+		viewport: Viewport,
+		props: Partial<React.ComponentProps<typeof Browser>> = {},
+	) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["a.md"])}
+					readFile={async () => (typeof content === "string" ? content : content())}
+					initialWrap
+					wrapWidth={WRAP_WIDTH}
+					onQuit={() => {}}
+					{...props}
+				/>,
+				viewport,
+			)
+		})
+		await waitForFrame((frame) => frame.includes("ab ab"))
+	}
+
+	/** The words on screen must be the document's first words, in order and whole. */
+	const expectWhole = (rows: readonly string[], content: string) => {
+		const shown = rows.flatMap((row) => row.replace(SCROLLBAR, " ").split(" ").filter(Boolean))
+		expect(shown.length).toBeGreaterThan(0)
+		expect(shown).toEqual(content.split(/\s+/).slice(0, shown.length))
+	}
+
+	const resize = async (viewport: Viewport) => {
+		await act(async () => {
+			setup!.resize(viewport.width, viewport.height)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	const layouts = [
+		{ name: "beside the sidebar at 80x24", viewport: { width: 80, height: 24 }, sidebar: true },
+		{ name: "in the narrow one-pane view", viewport: { width: 50, height: 16 }, sidebar: false },
+		{ name: "with the sidebar hidden", viewport: { width: 80, height: 24 }, sidebar: false },
+	]
+
+	for (const { name, viewport, sidebar } of layouts) {
+		const textWidth = readerTextWidth(viewport.width, sidebar)
+
+		const openLayout = async (content: string) => {
+			const narrow = viewport.width < 69
+			await open(content, viewport, narrow ? { startupFocus: "reader" } : {})
+			if (!sidebar && !narrow) {
+				await act(async () => {
+					setup!.mockInput.pressKey("s")
+				})
+				await stepFrame(setup!.renderOnce)
+			}
+		}
+
+		test(`a full line is whole next to the scrollbar ${name}`, async () => {
+			await openLayout(paragraphs(30, textWidth))
+			const rows = readerRows(viewport, sidebar)
+			expect(rows[0]).toMatch(new RegExp(`^${fullLine(textWidth)}${SCROLLBAR.source}$`))
+		})
+
+		test(`a line one column too wide wraps ${name}, with and without a scrollbar`, async () => {
+			for (const paragraphCount of [30, 1]) {
+				const content = paragraphs(paragraphCount, textWidth + 1)
+				await openLayout(content)
+				const rows = readerRows(viewport, sidebar)
+				expect(hasScrollbar(rows)).toBe(paragraphCount === 30)
+				expectWhole(rows, content)
+				expect(rows[0]).not.toContain("Z")
+				expect(rows[1]).toContain("Z")
+				await destroyTestRenderer(setup)
+				setup = null
+			}
+		})
+
+		test(`front matter is whole next to the scrollbar ${name}`, async () => {
+			const value = fullLine(textWidth + 1)
+			await openLayout(`---\ntitle: ${value}\n---\n${paragraphs(30, 10).replaceAll("Z", "c")}`)
+			const rows = readerRows(viewport, sidebar)
+			expect(hasScrollbar(rows)).toBe(true)
+			expect(count(rows, "Z")).toBe(1)
+		})
+	}
+
+	test("text stays whole at every width while the terminal is resized", async () => {
+		const content = Array.from({ length: 40 }, (_, n) => fullLine(20 + n * 2)).join("\n\n")
+		await open(content, { width: 60, height: 24 }, { startupFocus: "reader" })
+		for (const width of [30, 31, 32, 47, 60, 68, 69, 70, 81, 100, 108, 109, 110, 111, 160, 50]) {
+			const viewport = { width, height: 24 }
+			await resize(viewport)
+			const rows = readerRows(viewport, width >= 69)
+			expect(hasScrollbar(rows)).toBe(true)
+			expectWhole(rows, content)
+		}
+	}, 20_000)
+
+	test("the scrollbar never changes where text wraps, so showing it can't make it needed", async () => {
+		const width = 50
+		const textWidth = readerTextWidth(width, false)
+		// 5 one-row paragraphs, which would take 2 rows each in a narrower text area, and 4 blank rows.
+		const content = paragraphs(5, textWidth)
+		const fits = { width, height: 9 + 6 }
+		const overflows = { width, height: fits.height - 1 }
+		await open(content, fits, { startupFocus: "reader" })
+
+		for (const viewport of [fits, overflows, fits]) {
+			await resize(viewport)
+			const first = readerRows(viewport, false)
+			expect(hasScrollbar(first)).toBe(viewport === overflows)
+			const visible = content.split("\n").slice(0, first.length)
+			expect(first.map((row) => row.slice(0, textWidth).trimEnd())).toEqual(visible)
+			for (let i = 0; i < 3; i++) {
+				await stepFrame(setup!.renderOnce)
+				expect(readerRows(viewport, false)).toEqual(first)
+			}
+		}
+	})
+
+	test("text stays whole when the document grows and shrinks past the scrollbar", async () => {
+		const viewport = { width: 80, height: 24 }
+		const lineWidth = readerTextWidth(viewport.width, true) + 1
+		const short = paragraphs(2, lineWidth)
+		const long = paragraphs(30, lineWidth)
+		const watcher = installFakeWatcher()
+		const root = makeFiles(["a.md"])
+		let content = short
+		await open(() => content, viewport, { root, watch: true })
+
+		for (const next of [long, short]) {
+			content = next
+			await act(async () => {
+				writeFileSync(join(root, "a.md"), next)
+				watcher.emit([{ type: "update", path: join(root, "a.md") }])
+			})
+			const scrollbar = next === long
+			await waitForFrame(() => hasScrollbar(readerRows(viewport, true)) === scrollbar)
+			const rows = readerRows(viewport, true)
+			expect(hasScrollbar(rows)).toBe(scrollbar)
+			expectWhole(rows, next)
+		}
+	})
+
+	test("wrapping still stops at the wrap width in a wide reader", async () => {
+		const viewport = { width: 200, height: 24 }
+		const content = `${"ab ".repeat(100)}Z`
+		await open(content, viewport)
+		const widest = () =>
+			Math.max(
+				...readerRows(viewport, true).map((row) => row.replace(SCROLLBAR, "").trimEnd().length),
+			)
+		expect(widest()).toBe(WRAP_WIDTH)
+
+		for (const wrapped of [false, true]) {
+			await act(async () => {
+				setup!.mockInput.pressKey("w")
+			})
+			await waitForFrame(() => widest() <= WRAP_WIDTH === wrapped)
+			expect(widest() <= WRAP_WIDTH).toBe(wrapped)
+			expectWhole(readerRows(viewport, true), content)
+		}
+	})
+
+	describe("column alignment", () => {
+		const NOTICE = "centering shows when wrap is on"
+		const WIDE = { width: 200, height: 24 }
+		const body = paragraphs(30, WRAP_WIDTH)
+		const withFrontmatter = `---\nstatus: draft\nsummary: ${"ab ".repeat(50)}Y\n---\n${body}`
+
+		const press = async (key: string) => {
+			await act(async () => {
+				setup!.mockInput.pressKey(key)
+			})
+			await stepFrame(setup!.renderOnce)
+		}
+
+		/** Empty columns on each side of the pane's full-width body line. */
+		const margins = (viewport: Viewport, sidebar: boolean) => {
+			const row = readerRows(viewport, sidebar).find((candidate) => candidate.includes("Z"))!
+			const left = 1 + row.search(/\S/)
+			return { left, right: readerPaneWidth(viewport.width, sidebar) - left - WRAP_WIDTH }
+		}
+
+		const expectCentred = (viewport: Viewport, sidebar: boolean) => {
+			const { left, right } = margins(viewport, sidebar)
+			expect(Math.abs(left - right), `${left} and ${right} at ${viewport.width}`).toBeLessThan(2)
+		}
+
+		test("center gives equal margins in the pane as the sidebar and window change", async () => {
+			await open(body, WIDE, { initialAlign: "center" })
+			expectCentred(WIDE, true)
+			expect(margins(WIDE, true).left).toBeGreaterThan(20)
+
+			for (const width of [201, 202, 203, 150, 151]) {
+				await resize({ width, height: 24 })
+				expectCentred({ width, height: 24 }, true)
+			}
+			await press("s")
+			for (const width of [151, 150, 87, 86, 85, 84, 83, 200]) {
+				await resize({ width, height: 24 })
+				expectCentred({ width, height: 24 }, false)
+			}
+			expect(margins(WIDE, false)).toEqual({ left: 60, right: 60 })
+			await press("s")
+			expectCentred(WIDE, true)
+		}, 20_000)
+
+		test("lines inside a centred column stay left-aligned", async () => {
+			await open(`${fullLine(WRAP_WIDTH)}\n\nab ab short`, WIDE, { initialAlign: "center" })
+			const rows = readerRows(WIDE, true)
+			const short = rows.find((row) => row.includes("short"))!
+			expect(short.search(/\S/)).toBe(rows[0]!.search(/\S/))
+		})
+
+		for (const initialAlign of ["left", "center"] as const) {
+			test(`front matter shares the column's position and width with ${initialAlign}`, async () => {
+				await open(withFrontmatter, WIDE, { initialAlign })
+				const rows = readerRows(WIDE, true).map((row) => row.replace(SCROLLBAR, " "))
+				const indent = rows.find((row) => row.includes("Z"))!.search(/\S/)
+				expect(indent === 0).toBe(initialAlign === "left")
+				const metadata = rows
+					.slice(0, rows.findIndex((row) => row.includes("Y")) + 1)
+					.filter((row) => row.trim() !== "")
+				expect(metadata[0]).toContain("status: draft")
+				expect(metadata.length).toBeGreaterThan(2)
+				for (const row of metadata) {
+					expect(row.search(/\S/)).toBe(indent)
+					expect(row.trimEnd().length).toBeLessThanOrEqual(indent + WRAP_WIDTH)
+				}
+			})
+		}
+
+		test("a switches between center and left without a notice while wrap is on", async () => {
+			await open(withFrontmatter, WIDE)
+			const left = setup!.captureCharFrame()
+			expect(margins(WIDE, true).left).toBe(1)
+			await press("a")
+			expectCentred(WIDE, true)
+			expect(setup!.captureCharFrame()).not.toContain(NOTICE)
+			await press("a")
+			expect(setup!.captureCharFrame()).toBe(left)
+		})
+
+		test("with wrap off, center changes no text and says when it will show", async () => {
+			const content = `---\nstatus: draft\n---\n${"ab ".repeat(100)}Z`
+			await open(content, WIDE, { initialWrap: false, disableNoticeAutoClear: true })
+			const before = readerRows(WIDE, true)
+			await press("a")
+			expect(setup!.captureCharFrame()).toContain(NOTICE)
+			expect(readerRows(WIDE, true)).toEqual(before)
+
+			// Centering was remembered, and shows once wrap is on.
+			await press("w")
+			const row = readerRows(WIDE, true).find((candidate) => candidate.includes("status: draft"))!
+			expect(row.search(/\S/)).toBeGreaterThan(20)
+		})
+
+		test("with wrap off, going back to left shows no notice", async () => {
+			await open("ab ab", WIDE, { initialWrap: false, initialAlign: "center" })
+			await press("a")
+			expect(setup!.captureCharFrame()).not.toContain(NOTICE)
+		})
+
+		test("a only changes the alignment, and shift+a only toggles the files", async () => {
+			let toggles = 0
+			await open(body, WIDE, { onToggleAll: () => (toggles += 1) })
+			await press("a")
+			expectCentred(WIDE, true)
+			expect(toggles).toBe(0)
+			await act(async () => {
+				setup!.mockInput.pressKey("a", { shift: true })
+			})
+			await stepFrame(setup!.renderOnce)
+			expect(toggles).toBe(1)
+			expectCentred(WIDE, true)
+		})
+
+		for (const { name, key, modifiers } of [
+			{ name: "filter", key: "/", modifiers: {} },
+			{ name: "command palette", key: "p", modifiers: { ctrl: true } },
+			{ name: "new file prompt", key: "n", modifiers: { shift: true } },
+			{ name: "rename prompt", key: "r", modifiers: { shift: true } },
+		]) {
+			test(`a types the letter in the ${name} and leaves the alignment alone`, async () => {
+				const editor = process.env.EDITOR
+				process.env.EDITOR = "true"
+				try {
+					// The filter matches this name fuzzily, so "banana" on screen is the typed text.
+					await open(body, WIDE, { root: makeFiles(["b-anana.md"]) })
+					await act(async () => {
+						setup!.mockInput.pressKey(key, modifiers)
+					})
+					await stepFrame(setup!.renderOnce)
+					for (const letter of "banana") await press(letter)
+					await waitForFrame((frame) => frame.includes("banana"))
+					await act(async () => {
+						setup!.mockInput.pressEscape()
+					})
+					await waitForFrame(
+						(frame) => (name === "filter" || !frame.includes("banana")) && frame.includes("ab ab"),
+					)
+					expect(margins(WIDE, true).left).toBe(1)
+				} finally {
+					if (editor === undefined) delete process.env.EDITOR
+					else process.env.EDITOR = editor
+				}
+			})
+		}
+
+		test("center neither clips nor shifts text in a pane no wider than the column", async () => {
+			const content = `---\nsummary: ${"ab ".repeat(50)}Y\n---\n${paragraphs(30, 120)}`
+			for (const [viewport, startupFocus] of [
+				[{ width: 50, height: 24 }, "reader"],
+				[{ width: 80, height: 24 }, "sidebar"],
+				[{ width: 110, height: 24 }, "sidebar"],
+			] as const) {
+				const frames: string[] = []
+				for (const initialAlign of ["left", "center"] as const) {
+					await open(content, viewport, { initialAlign, startupFocus })
+					frames.push(setup!.captureCharFrame())
+					await destroyTestRenderer(setup)
+					setup = null
+				}
+				expect(frames[1]).toBe(frames[0]!)
+				expect(frames[1]).toContain("Y")
+			}
+		})
 	})
 })
 
@@ -2449,10 +2942,7 @@ describe("Browser — footer", () => {
 		await stepFrame(setup!.renderOnce)
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("? help  q quit")
 		// Other actions stay discoverable through the command palette, not the footer.
 		expect(frame).not.toContain("↵ open")
 		expect(frame).not.toContain("[ prev")
@@ -2532,47 +3022,7 @@ describe("Browser — footer", () => {
 		}
 	})
 
-	test("shows a persistent wrap indicator and toggles it with w", async () => {
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser
-					root={makeFiles(["a.md"])}
-					readFile={makeReader({ "a.md": "x" })}
-					initialWrap={false}
-					wrapWidth={80}
-					order="recently-modified"
-					onQuit={() => {}}
-				/>,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		let frame = setup!.captureCharFrame()
-		let spans = setup!.captureSpans()
-		const footerRow = VIEWPORT.height - 1
-		expect(frame.split("\n")[footerRow]).toContain(" W ")
-		// Choice options show declared abbreviations of the current value.
-		expect(frame.split("\n")[footerRow]).toContain(" OP ")
-		expect(frame.split("\n")[footerRow]).toContain(" RE ")
-		// Indicators are separated by a single space between chips.
-		expect(frame.split("\n")[footerRow]).toMatch(/W\s{2,}OP\s{2,}RE/)
-		expect(frame).not.toContain("w wrap")
-		expect(fgAt(spans, footerRow, 2)?.equals(RGBA.fromHex(colors.textMuted))).toBe(true)
-
-		await act(async () => {
-			setup!.mockInput.pressKey("w")
-		})
-		await stepFrame(setup!.renderOnce)
-
-		frame = setup!.captureCharFrame()
-		spans = setup!.captureSpans()
-		expect(frame.split("\n")[footerRow]).toContain(" W ")
-		expect(bgAt(spans, footerRow, 2)?.equals(RGBA.fromHex(colors.info))).toBe(true)
-		expect(fgAt(spans, footerRow, 2)?.equals(RGBA.fromHex(colors.backgroundPanel))).toBe(true)
-	})
-
-	test("cycles browse order from the footer O control and reorders the sidebar", async () => {
+	test("the palette changes file order and reorders the sidebar", async () => {
 		const root = makeFiles(["a.md", "z.md", "nested/mid.md"])
 		const now = Math.floor(Date.now() / 1000)
 		await utimes(join(root, "a.md"), now - 30, now - 30)
@@ -2606,62 +3056,86 @@ describe("Browser — footer", () => {
 			return z >= 0 && mid > z && a > mid
 		})
 
-		// After 1-cell padding: W(3) + gap(1) + OP(4) + gap(1) + RE(4).
-		// Click the center of the order chip (" RE ").
-		await act(async () => {
-			await setup!.mockMouse.click(12, VIEWPORT.height - 1)
-		})
-
+		await runPaletteCommand("toggle file order")
 		const treeFrame = await waitForFrame((candidate) => {
-			if (!candidate.includes("order: tree")) return false
-			const footer = candidate.split("\n")[VIEWPORT.height - 1] ?? ""
-			if (!footer.includes(" TR ")) return false
 			const { a, z, mid } = sidebarIndexes(candidate)
 			// Tree: root files before nested paths, then path order → a, z, nested/mid.
-			return a >= 0 && z > a && mid > z
+			return candidate.includes("order: tree") && a >= 0 && z > a && mid > z
 		})
 		expect(treeFrame).toContain("order: tree")
-		expect(treeFrame.split("\n")[VIEWPORT.height - 1]).toContain(" TR ")
 
-		await act(async () => {
-			await setup!.mockMouse.click(12, VIEWPORT.height - 1)
-		})
-
+		await runPaletteCommand("toggle file order")
 		const recentFrame = await waitForFrame((candidate) => {
-			if (!candidate.includes("order: recently-modified")) return false
-			const footer = candidate.split("\n")[VIEWPORT.height - 1] ?? ""
-			if (!footer.includes(" RE ")) return false
 			const { z, mid, a } = sidebarIndexes(candidate)
-			return z >= 0 && mid > z && a > mid
+			return candidate.includes("order: recently-modified") && z >= 0 && mid > z && a > mid
 		})
 		expect(recentFrame).toContain("order: recently-modified")
-		expect(recentFrame.split("\n")[VIEWPORT.height - 1]).toContain(" RE ")
 	})
 
-	test("cycles theme forward from the footer theme abbrev control", async () => {
+	test.each([
+		["no warning", null],
+		["a scan warning", "scan incomplete: skipped 1 directory: locked"],
+		["scan progress", "indexing… 1"],
+	])("every header and footer cell shares its row's background with %s", async (_, status) => {
+		for (const width of [120, 80, 34, 12]) {
+			await destroyTestRenderer(setup)
+			await act(async () => {
+				setup = await renderBrowser(
+					<Browser
+						root={makeFiles(["a.md"])}
+						readFile={makeReader({ "a.md": "x" })}
+						discoveryStatus={status}
+						disableNoticeAutoClear
+						onQuit={() => {}}
+					/>,
+					{ width, height: 24 },
+				)
+			})
+			await stepFrame(setup!.renderOnce)
+			const panel = RGBA.fromHex(colors.backgroundPanel).toString()
+			expect(rowBackgrounds(setup!.captureSpans(), 0)).toEqual([panel])
+			expect(rowBackgrounds(setup!.captureSpans(), 23)).toEqual([panel])
+
+			// A Notice uses the same row.
+			await act(async () => {
+				setup!.mockInput.pressKey("l", { shift: true })
+			})
+			await stepFrame(setup!.renderOnce)
+			const tonedPanel = RGBA.fromHex(colors.backgroundPanel).toString()
+			expect(tonedPanel).not.toBe(panel)
+			expect(rowBackgrounds(setup!.captureSpans(), 0)).toEqual([tonedPanel])
+			expect(rowBackgrounds(setup!.captureSpans(), 23)).toEqual([tonedPanel])
+			Object.assign(colors, structuredClone(initialColors))
+		}
+	})
+
+	test("footer promises `?` and `q` only where they work", async () => {
 		await act(async () => {
-			setup = await renderBrowser(
+			setup = await renderBrowserFast(
 				<Browser
 					root={makeFiles(["a.md"])}
 					readFile={makeReader({ "a.md": "x" })}
 					onQuit={() => {}}
-					disableNoticeAutoClear
 				/>,
-				VIEWPORT,
 			)
 		})
 		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame().split("\n")[VIEWPORT.height - 1]).toContain(" OP ")
+		expect(footerText()).toBe("? help  q quit")
 
-		// Click the center of the theme chip (" OP ") after W + gap.
-		await act(async () => {
-			await setup!.mockMouse.click(6, VIEWPORT.height - 1)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		const frame = setup!.captureCharFrame()
-		expect(frame).toMatch(/theme: /)
-		expect(frame.split("\n")[VIEWPORT.height - 1]).not.toContain(" OP ")
+		for (const open of ["?", "R"]) {
+			await act(async () => {
+				if (open === "R") setup!.mockInput.pressKey("r", { shift: true })
+				else setup!.mockInput.pressKey(open)
+			})
+			await stepFrame(setup!.renderOnce)
+			expect(footerText()).toBe("")
+			await act(async () => {
+				setup!.mockInput.pressEscape()
+				await new Promise<void>((resolve) => setTimeout(resolve, 60))
+			})
+			await stepFrame(setup!.renderOnce)
+			expect(footerText()).toBe("? help  q quit")
+		}
 	})
 
 	test("clamps enabled wrap width to the visible reader pane", async () => {
@@ -2708,10 +3182,7 @@ describe("Browser — footer", () => {
 		await stepFrame(setup!.renderOnce)
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("? help  q quit")
 		expect(frame).not.toContain("[ prev")
 		expect(frame).not.toContain("] next")
 		expect(frame).not.toContain("↵ open")
@@ -2738,10 +3209,7 @@ describe("Browser — footer", () => {
 		await stepFrame(setup!.renderOnce)
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("? help  q quit")
 		expect(frame).not.toContain("esc back")
 		expect(frame).not.toContain("[ prev")
 		expect(frame).not.toContain("] next")
@@ -2768,29 +3236,7 @@ describe("Browser — footer", () => {
 
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("theme:")
-		// hint row is replaced while the notice is live, but persistent indicators remain.
 		expect(frame).not.toContain("q quit")
-		expect(frame.split("\n")[VIEWPORT.height - 1]).toContain(" W ")
-	})
-
-	test("keeps the wrap indicator on ultra-narrow viewports", async () => {
-		// Ultra-narrow viewport: after the persistent W indicator there is no room
-		// for a full text hint. The compact state chip is the footer's priority.
-		await act(async () => {
-			setup = await renderBrowser(
-				<Browser
-					root={makeFiles(["a.md"])}
-					readFile={makeReader({ "a.md": "x" })}
-					onQuit={() => {}}
-				/>,
-				{ width: 6, height: 12 },
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		const frame = setup!.captureCharFrame()
-		expect(frame).not.toContain("q quit")
-		expect(frame.split("\n")[11]).toContain("W")
 	})
 })
 
@@ -4250,7 +4696,7 @@ describe("Browser — filter modal", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("Commands")
+		expect(frame).toContain("Commands (ctrl+p)")
 		expect(frame).toContain("Navigation")
 		expect(frame).not.toContain("> intp")
 	})
@@ -4328,7 +4774,7 @@ describe("Browser — filter modal", () => {
 		expect(frame).toContain("> int")
 	})
 
-	test("footer keeps the fixed essential hints visible while the filter modal is open", async () => {
+	test("footer shows no shortcuts while the filter is open, because `?` and `q` are typed there", async () => {
 		const files = makeFiles(["README.md", "notes.md", "docs/intro.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4351,17 +4797,14 @@ describe("Browser — filter modal", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("")
 		expect(frame).not.toContain("↵ open")
 		expect(frame).not.toContain("t theme")
 		expect(frame).not.toContain("shift+o html")
 		expect(frame).not.toContain("shift+e edit")
 	})
 
-	test("footer stays fixed while the filter modal has no selected match", async () => {
+	test("footer shows no shortcuts while the filter has no match", async () => {
 		const files = makeFiles(["README.md", "notes.md"])
 		await act(async () => {
 			setup = await renderBrowser(
@@ -4383,10 +4826,7 @@ describe("Browser — filter modal", () => {
 		await waitForFrameContaining("No files match: z")
 
 		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		expect(frame).toContain("tab focus")
-		expect(frame).toContain("s sidebar")
-		expect(frame).toContain("ctrl+p palette")
+		expect(footerText()).toBe("")
 		expect(frame).not.toContain("↵ open")
 	})
 
@@ -4691,7 +5131,7 @@ describe("Browser — command palette", () => {
 				<Browser root={files} readFile={makeReader({ "README.md": "x" })} onQuit={() => {}} />,
 				// Height must fit every empty-query row (commands + category
 				// headers + spacers), including Rename… in the File group.
-				{ width: 120, height: 42 },
+				{ width: 120, height: 43 },
 			)
 		})
 		await stepFrame(setup!.renderOnce)
@@ -5345,6 +5785,7 @@ describe("Browser — discovery policy (DESIGN §6)", () => {
 						extensions={[]}
 						wrapWidth={80}
 						initialWrap={false}
+						initialAlign="left"
 						initialAutoHideSidebar={false}
 						startupFocus="sidebar"
 						order="tree"

@@ -100,6 +100,7 @@ other file types, are never served.
 | `--width <N>`        | `80`              | Reader wrap width used when wrapping is enabled                                                              |
 | `--wrap`             | off               | Start with reader wrapping enabled                                                                           |
 | `--no-wrap`          | off               | Start with reader wrapping disabled                                                                          |
+| `--align <mode>`     | `left`            | Reader column position when wrapping is enabled: `left` or `center`                                          |
 | `--auto-hide-sidebar` | on               | Hide the sidebar after explicitly opening a file                                                             |
 | `--no-auto-hide-sidebar` | off           | Keep the sidebar visible after explicitly opening a file                                                     |
 | `--show <list>`      | `""`              | Reveal normally-skipped entries; comma-separated subset of `hidden`, `gitignored`. Use `--show ""` to clear. |
@@ -131,6 +132,7 @@ tone  = "dark"
 extensions = []
 width = 80
 wrap = false
+align = "left" # or "center"
 autoHideSidebar = true
 show  = ["hidden", "gitignored"]
 focus = "sidebar"
@@ -138,20 +140,22 @@ defaultRoot = "cwd" # or "git"
 order = "recently-modified" # or "tree"
 ```
 
-Supported keys: `theme`, `tone`, `extensions`, `width`, `wrap`, `autoHideSidebar`, `show`, `focus`, `defaultRoot`, `order`.
+Supported keys: `theme`, `tone`, `extensions`, `width`, `wrap`, `align`, `autoHideSidebar`, `show`, `focus`, `defaultRoot`, `order`.
 
 `show` is a list of normally-skipped categories to opt into. Known categories: `hidden` (dot-prefixed entries), `gitignored` (files git ignores: inside a git repo house lists only what git lists, which is tracked files plus untracked files that no `.gitignore`, `.git/info/exclude` or global ignore file excludes). Default is the empty list. Hard skips (`node_modules`, `.git`, `.venv`) always apply.
 
 Precedence, highest to lowest:
 
-1. CLI flags (`--theme`, `--tone`, `--ext`, `--width`, `--wrap`, `--no-wrap`, `--auto-hide-sidebar`, `--no-auto-hide-sidebar`, `--show`, `--focus`, `--order`, `--root`)
-2. Env vars (`HOUSE_THEME`, `HOUSE_TONE`, `HOUSE_EXTENSIONS`, `HOUSE_WIDTH`, `HOUSE_WRAP`, `HOUSE_AUTO_HIDE_SIDEBAR`, `HOUSE_SHOW`, `HOUSE_FOCUS`, `HOUSE_DEFAULT_ROOT`, `HOUSE_ORDER`)
+1. CLI flags (`--theme`, `--tone`, `--ext`, `--width`, `--wrap`, `--no-wrap`, `--align`, `--auto-hide-sidebar`, `--no-auto-hide-sidebar`, `--show`, `--focus`, `--order`, `--root`)
+2. Env vars (`HOUSE_THEME`, `HOUSE_TONE`, `HOUSE_EXTENSIONS`, `HOUSE_WIDTH`, `HOUSE_WRAP`, `HOUSE_ALIGN`, `HOUSE_AUTO_HIDE_SIDEBAR`, `HOUSE_SHOW`, `HOUSE_FOCUS`, `HOUSE_DEFAULT_ROOT`, `HOUSE_ORDER`)
 3. Config file
-4. Built-in defaults (`opencode` / `dark` / `extensions = []` / `width = 80` / `wrap = false` / `autoHideSidebar = true` / `show = []` / `focus = "sidebar"` / `defaultRoot = "cwd"` / `order = "recently-modified"`)
+4. Built-in defaults (`opencode` / `dark` / `extensions = []` / `width = 80` / `wrap = false` / `align = "left"` / `autoHideSidebar = true` / `show = []` / `focus = "sidebar"` / `defaultRoot = "cwd"` / `order = "recently-modified"`)
 
 `HOUSE_SHOW` takes a comma-separated list (`HOUSE_SHOW=hidden,gitignored`). For `show` specifically, each source completely replaces the next — categories don't merge across layers. Press `shift+a` in the TUI to round-trip between the configured set and the full vocabulary without editing config.
 
 `width` is the fixed reader width used when wrapping is enabled. `wrap` controls startup mode; press `w` in the TUI to toggle reader wrapping for the current session without editing config.
+
+`align` sets where the reader column sits when wrapping is enabled: `left` (default) against the left edge of the reader pane, or `center` with equal margins. Lines inside the column stay left-aligned. Press `a` in the TUI to switch for the current session without editing config. With wrapping off, the text fills the pane, so `align` has no visible effect.
 
 `autoHideSidebar` hides the sidebar when you explicitly open a selected file with `↵`, `→`, `l`,
 the command palette, or a matching filter Return. Selection movement still previews files without
@@ -164,7 +168,7 @@ The file is optional — a missing file is fine. Invalid keys, unknown themes, i
 
 ## Keys
 
-The footer only shows essential app controls (`W`, `q`, `tab`, `s`, `ctrl+p`) to stay quiet. Use the command palette for the rest.
+The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. File order has no key: change it there with **Toggle file order**. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
 
 ### Global
 
@@ -173,8 +177,9 @@ The footer only shows essential app controls (`W`, `q`, `tab`, `s`, `ctrl+p`) to
 | `q` / `ctrl+c` | Quit                                                        |
 | `tab`          | Toggle focus (sidebar ↔ reader)                             |
 | `s`            | Toggle sidebar visibility                                   |
-| `ctrl+p` / `?` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
+| `?` / `ctrl+p` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
 | `w`            | Toggle reader wrap                                          |
+| `a`            | Toggle reader alignment (left / center); shows when wrap is on |
 | `O`            | Open current file in browser as HTML                        |
 | `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence; if neither is set or both are empty, the first of `vim`, `nano`, `vi` that is installed) |
 | `N`            | Prompt for a name, create an empty markdown file at the discovery root, then open it in your editor (same choice as `E`) |

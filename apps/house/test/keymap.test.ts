@@ -165,8 +165,12 @@ describe("browserBindings — discovery.toggleAll", () => {
 		clearAndOpenFilter: noop,
 		openPalette: noop,
 		toggleWrap: noop,
+		cycleAlign: noop,
 		cycleTheme: noop,
 		toggleTone: noop,
+		cycleOrder: noop,
+		hasScanWarning: false,
+		showScanWarning: noop,
 		quit: noop,
 		serveCurrent: noop,
 		editCurrent: noop,
@@ -205,10 +209,10 @@ describe("browserBindings — discovery.toggleAll", () => {
 		expect(fired).toBe(1)
 	})
 
-	test("ctrl+p remains the primary key for footer / shortcut display", () => {
-		const palette = browserBindings.find((b) => b.id === "palette.open")
-		expect(palette?.keys[0]).toBe("ctrl+p")
-		expect(palette?.keys).toContain("?")
+	test("the footer's shortcuts are `? help` then `q quit`; ctrl+p still opens the palette", () => {
+		const hinted = browserBindings.filter((b) => b.hint !== undefined)
+		expect(hinted.map((b) => `${b.keys[0]} ${b.hint}`)).toEqual(["? help", "q quit"])
+		expect(hinted[0]?.keys).toContain("ctrl+p")
 	})
 
 	test("`?` does not dispatch palette.open when the palette is already open", () => {
@@ -278,6 +282,55 @@ describe("browserBindings — discovery.toggleAll", () => {
 		expect(sidebarIds.has("sidebar.top")).toBe(true)
 		expect(sidebarIds.has("sidebar.bottom")).toBe(true)
 		expect(sidebarIds.has("sidebar.open")).toBe(true)
+	})
+
+	test("wrap, theme and file order can all be changed from the palette", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		let cycled = 0
+		const commands = buildCommands(stubCtx({ cycleOrder: () => (cycled += 1) }))
+		const ids = commands.map((c) => c.id)
+		expect(ids).toContain("reader.wrap.toggle")
+		expect(ids).toContain("theme.next")
+		const order = commands.find((c) => c.id === "order.cycle")
+		expect(order).toMatchObject({ title: "Toggle file order (recent / tree)", category: "View" })
+		order?.run()
+		expect(cycled).toBe(1)
+	})
+
+	test("a and its palette command step the reader alignment; shift+a only toggles files", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		const calls: string[] = []
+		const ctx = stubCtx({
+			cycleAlign: () => calls.push("align"),
+			toggleAll: () => calls.push("files"),
+		})
+		dispatch(browserBindings, ctx, k("a"))
+		expect(calls).toEqual(["align"])
+		dispatch(browserBindings, ctx, k("a", { shift: true }))
+		expect(calls).toEqual(["align", "files"])
+		const command = buildCommands(ctx).find((c) => c.id === "reader.align.cycle")
+		expect(command).toMatchObject({
+			title: "Toggle reader alignment (left / center)",
+			category: "View",
+			shortcut: "a",
+		})
+		command?.run()
+		expect(calls).toEqual(["align", "files", "align"])
+	})
+
+	test("plain c is unbound", () => {
+		expect(dispatch(browserBindings, stubCtx(), k("c"))).toBeNull()
+	})
+
+	test("the scan warning command exists only while there is a warning", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		const find = (ctx: BrowserCtx) => buildCommands(ctx).find((c) => c.id === "scanWarning.show")
+		expect(find(stubCtx())).toBeUndefined()
+		let shown = 0
+		const command = find(stubCtx({ hasScanWarning: true, showScanWarning: () => (shown += 1) }))
+		expect(command).toMatchObject({ title: "Show scan warning", category: "View" })
+		command?.run()
+		expect(shown).toBe(1)
 	})
 
 	test("palette commands use the supported intent categories", async () => {

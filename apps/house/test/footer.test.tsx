@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { RGBA } from "@opentui/core"
 import { testRender } from "@opentui/react/test-utils"
-import { act } from "react"
+import { act, type ComponentProps } from "react"
 import { Footer } from "../src/Footer.tsx"
 import type { KeyBinding } from "../src/keymap/keymap.ts"
 import type { NoticeKind } from "../src/notice.ts"
@@ -15,8 +15,8 @@ beforeAll(() => {
 
 let setup: Awaited<ReturnType<typeof testRender>> | null = null
 
-afterEach(() => {
-	destroyTestRenderer(setup)
+afterEach(async () => {
+	await destroyTestRenderer(setup)
 	setup = null
 })
 
@@ -29,185 +29,91 @@ const stepFrame = async (renderOnce: () => Promise<void>) => {
 	})
 }
 
+type FooterOverrides = Partial<ComponentProps<typeof Footer<null>>>
+
+const hintBindings: readonly KeyBinding<null>[] = [
+	{ id: "help", description: "Help", hint: "help", keys: ["?"], run: () => {} },
+	{ id: "quit", description: "Quit", hint: "quit", keys: ["q"], run: () => {} },
+]
+
+const renderFooter = async (width: number, props: FooterOverrides = {}): Promise<string> => {
+	await destroyTestRenderer(setup)
+	await act(async () => {
+		setup = await testRender(
+			<Footer
+				bindings={hintBindings}
+				ctx={null}
+				width={width}
+				discoverySpinnerInitialFrameIndex={0}
+				{...props}
+			/>,
+			{ width, height: 1 },
+		)
+	})
+	await stepFrame(setup!.renderOnce)
+	return setup!.captureCharFrame().split("\n")[0]!.trim()
+}
+
+const WARNING = "scan incomplete: skipped 1 directory: locked"
+
 describe("Footer", () => {
-	test("renders no warning trigger without a partial discovery warning", async () => {
-		const bindings: readonly KeyBinding<{ readonly ok: boolean }>[] = []
-		let clicks = 0
-		await act(async () => {
-			setup = await testRender(
-				<Footer
-					bindings={bindings}
-					ctx={{ ok: true }}
-					width={VIEWPORT.width}
-					onDiscoveryWarningToggle={() => clicks++}
-				/>,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).not.toContain("!")
-
-		await act(async () => {
-			await setup!.mockMouse.click(1, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(clicks).toBe(0)
-	})
-
 	test("keeps non-warning discovery statuses textual", async () => {
-		const bindings: readonly KeyBinding<{ readonly ok: boolean }>[] = []
-		await act(async () => {
-			setup = await testRender(
-				<Footer
-					bindings={bindings}
-					ctx={{ ok: true }}
-					width={VIEWPORT.width}
-					discoveryStatus="indexing… 1"
-					discoverySpinnerInitialFrameIndex={0}
-				/>,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("⠋ indexing… 1")
-		expect(frame).not.toContain("!")
+		expect(await renderFooter(80, { discoveryStatus: "indexing… 1" })).toBe(
+			"⠋ indexing… 1 · ? help  q quit",
+		)
 	})
 
-	test("shows and toggles the partial discovery warning trigger", async () => {
-		const bindings: readonly KeyBinding<{ readonly ok: boolean }>[] = []
-		let clicks = 0
-		const warning = "scan incomplete: skipped 1 directory: locked"
-		await act(async () => {
-			setup = await testRender(
-				<Footer
-					bindings={bindings}
-					ctx={{ ok: true }}
-					width={VIEWPORT.width}
-					discoveryStatus={warning}
-					onDiscoveryWarningToggle={() => clicks++}
-				/>,
-				VIEWPORT,
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("!")
-		expect(frame).not.toContain(warning)
-
-		await act(async () => {
-			await setup!.mockMouse.click(1, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(clicks).toBe(1)
-
-		await act(async () => {
-			await setup!.mockMouse.click(1, 0)
-		})
-		await stepFrame(setup!.renderOnce)
-		expect(clicks).toBe(2)
+	test("shows a scan warning as bold text in the warning colour, without its details", async () => {
+		expect(await renderFooter(80, { discoveryStatus: WARNING })).toBe("! · ? help  q quit")
+		const mark = setup!.captureSpans().lines[0]!.spans.find((span) => span.text.includes("!"))
+		expect(mark?.fg.equals(RGBA.fromHex(colors.warning))).toBe(true)
+		expect(mark?.attributes).toBe(1)
 	})
 
-	test("separates adjacent indicators with a single space and capitalises glyphs", async () => {
-		const bindings: readonly KeyBinding<{ readonly ok: boolean }>[] = []
-		await act(async () => {
-			setup = await testRender(
-				<Footer
-					bindings={bindings}
-					ctx={{ ok: true }}
-					width={40}
-					indicators={[
-						{ id: "wrap", icon: "W", active: false },
-						{ id: "theme", icon: "op", active: true },
-						{ id: "order", icon: "re", active: true },
-					]}
-				/>,
-				{ width: 40, height: 1 },
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain(" W ")
-		expect(frame).toContain(" OP ")
-		expect(frame).toContain(" RE ")
-		expect(frame).toMatch(/W\s{2,}OP\s{2,}RE/)
-		expect(frame).not.toContain(" op ")
-		expect(frame).not.toContain(" re ")
+	test.each([
+		[16, "? help  q quit"],
+		[15, "? help"],
+		[8, "? help"],
+		[7, "?"],
+		[3, "?"],
+	])("at %i columns the shortcuts are %p", async (width, expected) => {
+		expect(await renderFooter(width)).toBe(expected)
 	})
 
-	test("reserves a spacer cell between indicators and hints", async () => {
-		const bindings: readonly KeyBinding<{ readonly ok: boolean }>[] = [
-			{
-				id: "quit",
-				group: "Global",
-				description: "Quit",
-				hint: "quit",
-				keys: ["q"],
-				run: () => {},
-			},
-			{
-				id: "wrap",
-				group: "Global",
-				description: "Toggle wrap",
-				hint: "wrap",
-				keys: ["w"],
-				run: () => {},
-			},
-		]
-		await act(async () => {
-			setup = await testRender(
-				<Footer
-					bindings={bindings}
-					ctx={{ ok: true }}
-					width={20}
-					indicators={[{ id: "wrap", icon: "W", active: false }]}
-				/>,
-				{ width: 20, height: 1 },
-			)
-		})
-		await stepFrame(setup!.renderOnce)
-
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain("q quit")
-		// With 18 usable cells, the 3-cell indicator, 1-cell spacer, and 14 cells
-		// of hints fits exactly. This guards the visual gap between status boxes
-		// and actionable footer tips.
-		expect(frame).toContain("w wrap")
-		expect(frame).toContain("W  q")
+	test.each([
+		[20, "! · ? help  q quit"],
+		[19, "! · ? help"],
+		[12, "! · ? help"],
+		[11, "? help"],
+	])("at %i columns a scan warning gives %p", async (width, expected) => {
+		expect(await renderFooter(width, { discoveryStatus: WARNING })).toBe(expected)
 	})
 
-	test("budgets the non-warning status spinner and spacer before fitting hints", async () => {
-		const bindings: readonly KeyBinding<{ readonly ok: boolean }>[] = [
-			{
-				id: "long",
-				group: "Global",
-				description: "Long hint",
-				hint: "abcdefgh",
-				keys: ["x"],
-				run: () => {},
-			},
-		]
-		await act(async () => {
-			setup = await testRender(
-				<Footer
-					bindings={bindings}
-					ctx={{ ok: true }}
-					width={29}
-					discoveryStatus="indexing… 1"
-					discoverySpinnerInitialFrameIndex={0}
-					indicators={[{ id: "wrap", icon: "W", active: false }]}
-				/>,
-				{ width: 29, height: 1 },
-			)
-		})
-		await stepFrame(setup!.renderOnce)
+	test.each([
+		[32, "⠋ indexing… 1 · ? help  q quit"],
+		[30, "⠋ indexing… · ? help  q quit"],
+		[20, "⠋ · ? help  q quit"],
+		[19, "? help  q quit"],
+	])("at %i columns scan progress shortens before the shortcuts", async (width, expected) => {
+		expect(await renderFooter(width, { discoveryStatus: "indexing… 1" })).toBe(expected)
+	})
 
-		const frame = setup!.captureCharFrame()
-		expect(frame).toContain(" W  ⠋ indexing… 1")
-		// The status row reserves the spinner + spacer before fitting hints. Without
-		// that reservation this full hint starts rendering and consumes cells the
-		// width math promised to the status area.
-		expect(frame).not.toContain("x abc")
+	test("a long failure leaves room for both shortcuts, whatever its characters' width", async () => {
+		for (const character of ["x", "漢"]) {
+			const row = await renderFooter(60, {
+				discoveryStatus: `scan failed: ${character.repeat(80)}`,
+				discoveryFailed: true,
+			})
+			expect(row).toMatch(/^scan failed: .+… · \? help {2}q quit$/)
+		}
+	})
+
+	test("shows no shortcuts, and no dangling separator, when they are hidden", async () => {
+		expect(await renderFooter(80, { showHints: false })).toBe("")
+		expect(await renderFooter(80, { showHints: false, discoveryStatus: WARNING })).toBe("!")
+		expect(await renderFooter(80, { showHints: false, discoveryStatus: "indexing… 1" })).toBe(
+			"⠋ indexing… 1",
+		)
 	})
 
 	const noticeColor = async (kind: NoticeKind, text: string): Promise<RGBA | undefined> => {

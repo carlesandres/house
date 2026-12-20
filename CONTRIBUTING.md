@@ -31,6 +31,7 @@ bun run format          # write
 bun run format:check    # check (CI uses this)
 
 bun run --cwd apps/house bench:file-navigator
+bun run --cwd apps/house bench:startup # time a built house to its first screen
 bun run build:standalone
 bun run --cwd apps/house smoke:preview:artifact standalone
 bun run --cwd apps/house smoke:file-navigator:standalone
@@ -46,6 +47,10 @@ trials. Keep the deterministic fixture and report first-visible/completion, scan
 snapshots/commits, reader reads, event batches/snapshot publications, CPU/RSS, and mixed-burst latency. Old live
 mutation metrics remain unsupported because pre-migration production had no watcher.
 
+`bench:startup` times the standalone binary you built last, from launch to its first screen, on a generated repo of 200 files (DESIGN.md §10.1). Pass `label=path` pairs to compare builds or to time an installed `house` command: each round launches every one, and a second table shows the differences within a round. `--pause <seconds>` waits before every launch, to time first launches after a pause. Run it on an idle machine, with no build or test running.
+
+`.github/workflows/startup-timing.yml` uses it to compare a branch with its merge base (or `main` with the commit before) on Linux, Apple silicon and Intel Mac runners, and puts the tables in the job summary. It times launches one after another, without a pause. It runs only when you start it: `gh workflow run startup-timing.yml --ref <branch>`. Trust the differences, not the absolute numbers: a runner is not a user's computer. It never fails on a slow result.
+
 Any PR has to pass `typecheck`, `lint`, `format:check`, `test`, `npm:pack`, and the
 GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces.
 
@@ -54,6 +59,8 @@ Playwright pinned in its `package.json`: `pnpm exec playwright install chromium`
 `--with-deps` on Linux). It keeps normal `bun test` browser-independent.
 The artifact preview smoke starts the actual compiled executable with Bun removed from `PATH`,
 requests its embedded asset graph, and renders a real Mermaid SVG.
+
+The File Navigator smoke commands also fail if launches pile up files in the temp folder. Bun copies each native library embedded in the binary there to load it. With Bun 1.4.5, launches share one copy of each, named `.bun-<user id>-<hash>`, unless another user already owns that name; Bun 1.3.14 left a new 5 MB copy of OpenTUI's library on every launch. Never delete these copies from house: another running program may be using them.
 
 The File Navigator smoke commands first start the built House artifact's real TUI in a PTY from a
 temporary directory with no `node_modules`, then invoke its private headless mode; they do not
@@ -145,7 +152,7 @@ HTML plus headings, Mermaid presence, and diagnostics, and owns only its lazy hi
 I/O, URLs, serving, live reload, and asset building in `serve/`. Its content CSS and browser enhancer
 are separate exports; importing the renderer must not initialize Mermaid or require a DOM.
 
-For reader empty-state guidance, test the product contract rather than the exact source shape: the footer should continue to reflect currently actionable controls, while the reader tips should read like short English guidance about features/workflows and usually mention the relevant key inside the sentence. Only one reader tip should appear at a time; tips are ordered by relevance and rotate each time the reader empty state appears. Prefer asserting on representative sentences in the generic empty state and the zero-match filtered state, plus at least one leave/re-enter rotation check.
+For reader empty-state guidance, test the product contract rather than the exact source shape: the footer should keep its two shortcuts (none while text is being typed), while the reader tips should read like short English guidance about features/workflows and usually mention the relevant key inside the sentence. Only one reader tip should appear at a time; tips are ordered by relevance and rotate each time the reader empty state appears. Prefer asserting on representative sentences in the generic empty state and the zero-match filtered state, plus at least one leave/re-enter rotation check.
 
 ### Validating rendered output deeper than text
 
@@ -185,7 +192,7 @@ Tagged fenced-code blocks are covered by `apps/house/test/markdown-codeblock.tes
 
 ## Keymap changes
 
-Bindings are data: `apps/house/src/keymap/browser.ts` is the single source for `useKeyboard` and command-palette derivation. To add a binding, append a `KeyBinding` to `browserBindings` with `id`, `description`, `keys`, an optional `group`, optional `when` predicate, and `run`. Only add `hint` for the small fixed footer set of essential app controls; otherwise rely on the palette for discoverability.
+Bindings are data: `apps/house/src/keymap/browser.ts` is the single source for `useKeyboard` and command-palette derivation. To add a binding, append a `KeyBinding` to `browserBindings` with `id`, `description`, `keys`, an optional `group`, optional `when` predicate, and `run`. Do not add `hint`: the footer shows only `? help` and `q quit`, and the palette lists everything else.
 
 Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ctrl+[` and `ctrl+]`. `/` is taken by the filter.
 
@@ -282,7 +289,9 @@ and `.github/workflows/publish.yml` for publishing and verification.
    `apps/house/package.json`.
    CI on that PR only checks that it changes nothing but the version, the changelog and changesets.
    The other required checks still report, but skip their work.
-3. Review and merge the version PR. The full CI then runs on the merged commit. If it passes,
+3. Before a release, or for a change that may affect startup, run `startup-timing.yml` by hand
+   (see "Local loop"); on `main` it compares only the last commit with the one before.
+   Then review and merge the version PR. The full CI then runs on the merged commit. If it passes,
    `release.yml` creates the GitHub Release with that version's changelog section and starts
    publishing. If it fails, nothing is tagged or published; if a rerun passes, the release goes
    ahead with the same version. Nothing after the merge needs approval.

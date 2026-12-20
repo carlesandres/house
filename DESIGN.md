@@ -52,7 +52,7 @@ v1 ships when (the original v1 checklist; items marked _historical_ describe wha
 3. Selecting a file renders it in the reader pane with support for: headings, paragraphs, lists (ordered, unordered, nested), blockquotes, GFM tables, inline emphasis (bold, italic, and strike — strike rendered as dim/muted because opentui's syntax-style API has no strikethrough attribute), inline code, links (rendered, not followed), images-as-alt-text, horizontal rules, fenced code blocks, including language-tagged fences.
 4. The keymap in §7.2 works end-to-end, including the help overlay. _(Historical: the command palette, `ctrl+p` / `?`, has since replaced the help overlay.)_
 5. Dark and light themes ship; `--theme dark|light` selects (default `dark`). Terminal-background auto-detect is deferred to beta (§12). _(Historical: 33 bundled themes now ship; `--theme <name>` defaults to `opencode` and `--tone dark|light` sets the tone, default `dark`.)_
-6. `width` / `--width N` controls the reader wrap column (default 80), while `wrap` / `--wrap` / `--no-wrap` controls whether the session starts with fixed-width reader wrapping enabled. During a session, `w` toggles between the fixed wrap width and filling the reader pane.
+6. `width` / `--width N` controls the reader wrap column (default 80), while `wrap` / `--wrap` / `--no-wrap` controls whether the session starts with fixed-width reader wrapping enabled. During a session, `w` toggles between the fixed wrap width and filling the reader pane. `align` / `--align left|center` (default `left`) sets where the fixed-width column, front matter included, sits in the reader pane: against the left edge or with equal margins. It never changes text alignment inside the column and has no visible effect while wrap is off. During a session, `a` steps to the next value; nothing is written to the config file.
 7. The app ships as Bun standalone archives and through four-target npm platform packages. Supported
    npm installs run without Bun on `PATH`; standalone runners use the matching static Parcel host.
 8. `README.md` covers install + run; `DESIGN.md` reflects shipped behavior.
@@ -139,7 +139,13 @@ and only focuses the Reader. Selection movement and automatic selection never ch
 
 **Filter discoverability** — the active query stays visible in the sidebar filter row. Filter actions that are not in the footer (`/`, `ctrl+\`) remain available through the command palette rather than adding contextual footer hints.
 
-**Footer vs. reader tips** — these surfaces do different jobs. The footer is operational chrome: catalog-driven **footer controls** for opted-in options (wrap `W`, theme and browse-order abbrevs such as `op` / `re`) plus a compact set of essential keymap hints (`q`, `tab`, `s`, `ctrl+p`). Options declare footer opt-in on the `@house/options` catalog (`footer: { icon, activate?, labels? }`); choice options require a short `labels` entry per choice, and the live session value selects the glyph. House derives indicators from the session. Clicking a footer control Activates it (boolean toggle, or one-direction cycle through `choices`, with a short Info Notice for multi-value options). Theme still also cycles via `t` / `shift+t`. Browse order may change mid-session via the footer; that flip is session-only and does not rewrite the config file. Everything else is discoverable through the command palette. The reader empty state is product guidance: one short natural-language sentence about a capability or workflow, usually naming the relevant key (`/`, `ctrl+\`, `tab`, `ctrl+p`) but not trying to mirror the footer one-for-one. Tips are ordered by relevance and rotate one-at-a-time each time the reader empty state appears; clarity of feature guidance wins over strict derivation.
+**Footer vs. reader tips** — these surfaces do different jobs. The footer is operational chrome: two shortcuts, `? help` and `q quit`, plus Notices, scan progress and the `!` scan warning. `?` opens the command palette, which lists every other action, so wrap, alignment, theme, tone and browse order are all changed there (browse order has no key, and changing it is session-only: the config file is not rewritten). When space runs out, scan progress shortens first, then `q quit` drops, then `!`, and `? help` goes last. While the filter, the palette or a name prompt is open, `?` and `q` are typed characters, so the footer shows no shortcuts.
+
+**Header and footer cells share one background.** No cell in the first or last row may have a different background from the rest of its row: some terminals extend the colour of the edge cells into the window margin, so a badge there spills out of its line. Show state with text colour or weight instead. Nothing in either row is clickable unless it plainly looks it.
+
+**Scan warning.** A coloured `!` in the footer means some folders could not be read, or live updates stopped. The palette command **Show scan warning**, present only while there is a warning, opens the details; `escape` closes them.
+
+**Reader tips.** The reader empty state is product guidance: one short natural-language sentence about a capability or workflow, usually naming the relevant key (`/`, `ctrl+\`, `tab`, `ctrl+p`) but not trying to mirror the footer one-for-one. Tips are ordered by relevance and rotate one-at-a-time each time the reader empty state appears; clarity of feature guidance wins over strict derivation.
 
 ```
 wide, shown=true, inline           narrow, focus=sidebar
@@ -168,6 +174,7 @@ Conventions follow `ghui` (escape-to-back, return-to-confirm, vim letters as arr
 | `tab`                                                     | Toggle focus between sidebar and reader                |
 | `s`                                                       | Toggle sidebar visibility                              |
 | `w`                                                       | Toggle reader wrap                                     |
+| `a`                                                       | Toggle reader alignment (left / center); with wrap off, choosing center shows a Notice and leaves wrap off |
 | `N`                                                       | Prompt for a name, create an empty `.md` at the discovery root, select it, open in the editor `E` uses |
 | `R`                                                       | Prompt to rename the selected file's basename (same parent; no Move) |
 | `/`                                                       | Open filter input (basename-first fuzzy match on path) |
@@ -177,7 +184,7 @@ Conventions follow `ghui` (escape-to-back, return-to-confirm, vim letters as arr
 | `L`                                                       | Toggle dark / light tone                               |
 | `A`                                                       | Toggle hidden + gitignored entries for the session     |
 | `ctrl+\`                                                  | Clear the filter and edit a new query                  |
-| `ctrl+p`, `?`                                             | Command palette (`?` only when no text field is focused; while typing in filter / palette / prompts, `?` inserts a literal `?`) |
+| `?`, `ctrl+p`                                             | Command palette (`?` only when no text field is focused; while typing in filter / palette / prompts, `?` inserts a literal `?`) |
 | `q`, `ctrl+c`                                             | Quit                                                   |
 
 The filter is a modal-edit input rendered as a row inside the sidebar (above the file list, suppressed on an empty vault). Three reachable states: **idle** (`/ filter…` placeholder), **editing** (`/<query>▏` while the modal is open), and **applied** (`/<query>` after `Return` commits; the list stays narrowed and Reader navigation keys operate on the filtered set). Empty query preserves the selected browse order (`tree` or `recently-modified`). Non-empty query ranking is relevance-first on the relative path, then the selected browse order, then relative path. `Esc` closes the modal without reverting — the typed query is kept as the applied filter, so re-opening with `/` resumes editing it. `Ctrl+\` is the single "clear filter" chord, deliberately a chord (not a bare key) so it works _inside_ the filter input without colliding with typed characters: from outside the modal it clears the applied filter and reopens for editing; from inside the modal it clears the current input and stays in editing mode. `Ctrl+U` is _not_ overloaded for this — it stays reserved for sidebar/reader half-page-up to avoid mental overload. The footer stays fixed; clear/filter affordances are exposed by the sidebar filter row and command palette. `Return` on a real match is an **Open file** action and applies `autoHideSidebar`; `Return` on a zero-match list is treated as `Esc` (close, keep the query applied). `Backspace`/`Delete` while the query is empty closes the modal — the slash _is_ the prompt, so deleting it dismisses the prompt. Pattern adapted from ghui's PR list (a filter row that lives inside the list it filters), not from hunk's StatusBar.
@@ -226,7 +233,7 @@ flushes and opens the post-flush selection; `Ctrl+\` flushes an empty query and 
 
 **Invariant 7 — sticky first-match auto-select.** Once the applied query produces its first non-empty result, selection snaps to the first file and stays by stable file-path ID. Later-streamed entries with higher scores may change its derived index but never reseat selection under the user. The gate re-arms when the applied query changes.
 
-**Empty states.** Post-discovery, with nothing to select, the sidebar shows a single dim row in place of the file list: `no markdown files in <rootDir>` (empty pool) or `no matches for "<query>"` (pool non-empty, zero matches). The reader stays blank. The footer remains the same fixed essential-control row.
+**Empty states.** Post-discovery, with nothing to select, the sidebar shows a single dim row in place of the file list: `no markdown files in <rootDir>` (empty pool) or `no matches for "<query>"` (pool non-empty, zero matches). The reader stays blank. The footer keeps its two shortcuts.
 
 **What this replaces.** The previous design had an `App` component for file targets and a `Browser` for directory targets, each with its own keymap. That split is the bug that motivated this work: `s` and `O` silently no-op in `App` because they're `Browser`-scoped. Under the unified model, `App` is deleted, `--serve <path>` takes its own explicit path, and `house --filter docs/` walks `defaultRoot` and filter-matches `"docs/"` instead of walking `./docs/` directly.
 
@@ -291,7 +298,7 @@ Notices also close floating overlays. The footer remains presentational; the Bro
 
 **Notices.** A Notice is a short footer message that clears itself after one shared display time (`NOTICE_DISPLAY_MS` in `apps/house/src/notice.ts`). Every call states its kind through `notify.success`, `notify.error` or `notify.info` (see `CONTEXT.md`). Every asynchronous user action (open in editor, New file, Rename, copy, serve) ends with a Success Notice or an Error Notice; Option changes such as the theme show an Info Notice. Error Notices render in the `error` token, the other kinds in `primary`. The update-available Info Notice is the one exception to the shared display time: it stays up for 10 seconds, as decided when it shipped (#100). Errors inside an open prompt stay in the prompt's status line, because a Notice closes floating overlays.
 
-Reusable status popovers follow the same split: `StatusPopover` owns only the compact trigger and optional inline panel, while `StatusPopoverPanel` is the root-rendered panel used by Browser-owned overlays. Keyboard access is parent-controlled through `open` / `onOpenChange`; direct keyboard focus/activation for the compact trigger is tracked separately.
+`StatusPopoverPanel` is the root-rendered panel for a Browser-owned status popover such as the scan warning's details. It only draws its content; the Browser owns opening and closing it.
 
 This component contract intentionally does not expose anchor coordinates or placement. If a future surface needs true anchor-based placement, add that behavior deliberately with clamp/flip tests instead of advertising unsupported geometry props.
 
@@ -325,11 +332,9 @@ embedded assumptions.
 `packages/options` (`@house/options`) is a private workspace package for options whose initial
 values come from CLI / env / file / defaults and that may be mutated at runtime. It is
 framework-free: the consumer maps argv, env, and the config file onto catalog keys, then holds a
-session for in-app changes. Specs may optionally declare `footer: { icon, activate? }` —
-presentation metadata only (no React); House maps opted-in keys to footer indicators via
-`footerControlsFromSession`. House's catalog lives in
+session for in-app changes. House's catalog lives in
 `apps/house/src/config/options.ts` (`theme`, `tone`, `focus`, `defaultRoot`, `width`, `wrap`,
-`autoHideSidebar`, `order`). Persist policy is `session` (memory only) or `file` (caller
+`align`, `autoHideSidebar`, `order`). Persist policy is `session` (memory only) or `file` (caller
 writes). Do not put House-specific TOML, Commander, or Effect ConfigProvider code in the package.
 
 The shipped architecture in [`docs/file-navigator-design.md`](./docs/file-navigator-design.md) places
@@ -423,6 +428,8 @@ Numbers below are guesses informed by "feels fast" expectations; treat them as t
 | Resident memory on a typical repo         | <80MB         |
 
 A benchmark script checks these against a fixture corpus checked into `apps/house/test/fixtures/`.
+
+`bun run --cwd apps/house bench:startup` measures the cold-start row: from launch until a file name shows, on a generated 200-file repo. It repeats launches, so the files are usually already in the disk cache.
 
 ### 10.2 Tests
 

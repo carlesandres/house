@@ -20,6 +20,8 @@ export interface ParsedArgs {
 	readonly wrap: boolean | null
 	/** True when both `--wrap` and `--no-wrap` were passed. */
 	readonly wrapConflict: boolean
+	/** Value of `--align <mode>` (`left`, `center`), or null. Validated by the boot layer. */
+	readonly align: string | null
 	/** Startup Open-file sidebar auto-hide override. Null means config/env/default decides. */
 	readonly autoHideSidebar: boolean | null
 	/** True when both auto-hide sidebar flags were passed. */
@@ -64,6 +66,7 @@ const createProgram = () =>
 		.option("--width [N]")
 		.option("--wrap")
 		.option("--no-wrap")
+		.option("--align [mode]")
 		.option("--auto-hide-sidebar")
 		.option("--no-auto-hide-sidebar")
 		.option("--filter [text]")
@@ -85,6 +88,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--theme",
 	"--tone",
 	"--width",
+	"--align",
 	"--port",
 	"--focus",
 	"--order",
@@ -160,6 +164,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 		width: stringOrNull(opts["width"]),
 		wrap: hasWrap ? true : hasNoWrap ? false : null,
 		wrapConflict: hasWrap && hasNoWrap,
+		align: stringOrNull(opts["align"]),
 		autoHideSidebar: hasAutoHideSidebar ? true : hasNoAutoHideSidebar ? false : null,
 		autoHideSidebarConflict: hasAutoHideSidebar && hasNoAutoHideSidebar,
 		serve: stringOrNull(opts["serve"]),
@@ -193,6 +198,7 @@ options:
   --width <N>    reader wrap width used when wrapping is enabled (default: 80)
   --wrap         start with reader wrapping enabled
   --no-wrap      start with reader wrapping disabled
+  --align <mode> reader column position when wrapping is enabled: left or center (default: left)
   --auto-hide-sidebar     hide the sidebar after opening a file (default)
   --no-auto-hide-sidebar  keep the sidebar visible after opening a file
   --show <list>  reveal normally-skipped entries; comma-separated subset of:
@@ -216,6 +222,6 @@ examples:
 
 configuration:
   file: $XDG_CONFIG_HOME/house/config.toml  (default ~/.config/house/config.toml)
-	  keys: theme, tone, width, wrap, autoHideSidebar, extensions, show, focus, defaultRoot, order
-	  env:  HOUSE_THEME, HOUSE_TONE, HOUSE_WIDTH, HOUSE_WRAP, HOUSE_AUTO_HIDE_SIDEBAR, HOUSE_EXTENSIONS, HOUSE_SHOW, HOUSE_FOCUS, HOUSE_DEFAULT_ROOT, HOUSE_ORDER
+	  keys: theme, tone, width, wrap, align, autoHideSidebar, extensions, show, focus, defaultRoot, order
+	  env:  HOUSE_THEME, HOUSE_TONE, HOUSE_WIDTH, HOUSE_WRAP, HOUSE_ALIGN, HOUSE_AUTO_HIDE_SIDEBAR, HOUSE_EXTENSIONS, HOUSE_SHOW, HOUSE_FOCUS, HOUSE_DEFAULT_ROOT, HOUSE_ORDER
   precedence (high → low): flags → env → file → defaults`

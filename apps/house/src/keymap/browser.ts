@@ -39,8 +39,16 @@ export interface BrowserCtx {
 	readonly clearAndOpenFilter: () => void
 	readonly openPalette: () => void
 	readonly toggleWrap: () => void
+	/** Step to the next reader column alignment, for this session only. */
+	readonly cycleAlign: () => void
 	readonly cycleTheme: (delta: 1 | -1) => void
 	readonly toggleTone: () => void
+	/** Step to the next File Navigator browse order, for this session only. */
+	readonly cycleOrder: () => void
+	/** True while the footer shows the `!` scan warning. */
+	readonly hasScanWarning: boolean
+	/** Open the popover with the scan warning's details. */
+	readonly showScanWarning: () => void
 	readonly quit: () => void
 	/** Start (or retarget) the HTML preview server on the focused file. */
 	readonly serveCurrent: () => void
@@ -84,6 +92,23 @@ const inReaderWithSibling = (c: BrowserCtx) => inReader(c) && hasSelected(c) && 
 export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 	// Global
 	{
+		id: "palette.open",
+		group: "Global",
+		description: "Command palette",
+		hint: "help",
+		// First in the array so the footer drops `? help` last, and `?` first in
+		// `keys` because the footer shows a binding's first key. `?` is a typed
+		// character wherever text is entered: the filter / palette / name-prompt
+		// input branches in Browser.tsx must not special-case it the way they do
+		// `ctrl+p`, and Browser hides the footer's shortcuts there.
+		keys: ["?", "ctrl+p"],
+		// The filter modal handles ctrl+p directly so the palette can open
+		// while filter input owns the rest of the keyboard. This gate keeps the
+		// normal dispatcher from reopening an already-open palette.
+		when: paletteClosed,
+		run: (c) => c.openPalette(),
+	},
+	{
 		id: "quit",
 		group: "Global",
 		description: "Quit",
@@ -95,7 +120,6 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		id: "focus.toggle",
 		group: "Global",
 		description: "Toggle focus (sidebar ↔ reader)",
-		hint: "focus",
 		keys: ["tab"],
 		run: (c) => {
 			if (c.focus === "reader" && c.restoreFilterOnSidebarFocus) {
@@ -109,7 +133,6 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		id: "sidebar.toggle",
 		group: "Global",
 		description: "Toggle sidebar visibility",
-		hint: "sidebar",
 		keys: ["s"],
 		run: (c) => c.toggleShown(),
 	},
@@ -142,29 +165,9 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		run: (c) => c.clearAndOpenFilter(),
 	},
 	{
-		id: "palette.open",
-		group: "Global",
-		description: "Command palette",
-		hint: "palette",
-		// `ctrl+p` first so the footer keeps showing `ctrl+p palette`. `?` is a
-		// navigation alias only — filter / palette / name-prompt input branches
-		// in Browser.tsx must keep treating `?` as a typed character (do not
-		// special-case it the way `ctrl+p` is).
-		keys: ["ctrl+p", "?"],
-		hintWhen: () => true,
-		// The filter modal handles ctrl+p directly so the palette can open
-		// while filter input owns the rest of the keyboard. This gate keeps the
-		// normal dispatcher from reopening an already-open palette.
-		when: paletteClosed,
-		run: (c) => c.openPalette(),
-	},
-	{
 		id: "discovery.toggleAll",
 		group: "Sidebar",
 		description: "Show / hide hidden and gitignored files",
-		// No footer hint: shift+a is palette-only. The footer is reserved for
-		// essential app controls, and this is not a per-row action you reach for
-		// constantly.
 		keys: ["shift+a"],
 		// Selection-preservation logic lives in Browser.tsx — see the
 		// `pendingSelectionPath` ref. The toggle itself is session-only and
@@ -177,6 +180,13 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		description: "Toggle reader wrap",
 		keys: ["w"],
 		run: (c) => c.toggleWrap(),
+	},
+	{
+		id: "reader.align.cycle",
+		group: "Global",
+		description: "Toggle reader alignment (left / center)",
+		keys: ["a"],
+		run: (c) => c.cycleAlign(),
 	},
 	{
 		id: "theme.next",
