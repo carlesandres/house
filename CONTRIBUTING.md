@@ -204,7 +204,7 @@ Before using a token in UI code, check DESIGN.md §7.5's semantic token table. T
 
 ## Demo recordings
 
-`bun run record-demo` records house with [VHS](https://github.com/charmbracelet/vhs), in true colour, into `apps/house/recordings/out/` (git-ignored). You need VHS 2.0.1 and an `ffmpeg` with libwebp on `PATH`.
+`bun run record-demo` records house with [VHS](https://github.com/charmbracelet/vhs), in true colour, into `apps/house/recordings/out/` (git-ignored). You need VHS 2.0.1 and an `ffmpeg` with the `libwebp_anim` encoder on `PATH`. Not every build has it: `ffmpeg -encoders` lists what yours has. Ubuntu 26.04's `ffmpeg` package has it; Homebrew's `ffmpeg` formula is built without libwebp.
 
 | File | Use |
 | --- | --- |
@@ -216,7 +216,7 @@ Before using a token in UI code, check DESIGN.md §7.5's semantic token table. T
 - `apps/house/recordings/samples/` holds the Markdown files on screen. The tape waits for some of their text, so change both together.
 - `apps/house/dev/record-demo.ts` runs the tape. It starts house from this checkout's source, never an installed one, in a temporary folder with its own home folder, so your config and paths stay out of the video. It then checks that the still contains the exact colours of the theme on screen, and fails if it doesn't.
 
-The `# caption:` comments in the tape are the captions. VHS ignores them; an optional helper script, private and not part of this repo, turns them into captions in the MP4 and the WebP. To use such a script, set `HOUSE_DEMO_CAPTIONS` to its absolute path. The recorder runs it with `python3` in place of `vhs`, with the tape as its only argument, and expects it to write `recorded-captioned.mp4` next to `recorded.mp4`. Without the variable, the recorder says that the captions are missing and records with plain VHS. If the variable names a file that doesn't exist, it fails.
+The `# caption:` comments in the tape are the captions. VHS ignores them; an optional helper script, private and not part of this repo, turns them into captions in the MP4 and the WebP. To use such a script, set `HOUSE_DEMO_CAPTIONS` to its absolute path. The recorder runs it with `python3` in place of `vhs`, with the tape as its only argument, and expects it to write `recorded-captioned.mp4` next to `recorded.mp4`. The script must run the tape, so that the still is written too, and write the captioned video under that name as an H.264 MP4 that keeps the BT.601 colour matrix VHS uses. Without the variable, the recorder says that the captions are missing and records with plain VHS. If the variable names a file that doesn't exist, it fails.
 
 The recorder refuses any VHS version other than 2.0.1, because output changes between versions. To try another one, name it: `HOUSE_DEMO_VHS_VERSION=2.0.0 bun run record-demo`. To move to a new version, change `VHS_VERSION` in `record-demo.ts` and this section.
 

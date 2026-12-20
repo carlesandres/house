@@ -77,6 +77,11 @@ const checkTools = (): void => {
 				`To try another version, set ${VHS_VERSION_ENV}=<version>.`,
 		)
 	}
+	// Some ffmpeg builds have no WebP encoder, and the WebP is only made after the whole recording.
+	const encoders = Bun.spawnSync(["ffmpeg", "-hide_banner", "-encoders"]).stdout.toString()
+	if (!/\slibwebp_anim\s/.test(encoders)) {
+		fail("this ffmpeg has no libwebp_anim encoder, which the WebP needs (see CONTRIBUTING.md)")
+	}
 }
 
 /** Fixed, distinct times, because house lists the most recently modified file first. */
@@ -121,10 +126,15 @@ const checkStillColours = (still: string): void => {
 	const theme = getThemeDefinition(STILL_THEME)
 	if (theme === undefined) throw new Error(`no theme ${STILL_THEME}`)
 	const expected = resolveTheme(theme.source, "dark")
-	const pixels = Bun.spawnSync(
+	const decoded = Bun.spawnSync(
 		["ffmpeg", "-loglevel", "error", "-i", still, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
 		{ maxBuffer: Number.POSITIVE_INFINITY },
-	).stdout
+	)
+	if (!decoded.success) {
+		const reason = decoded.stderr.toString().trim()
+		throw new Error(`ffmpeg could not decode the still (${decoded.exitCode}): ${reason}`)
+	}
+	const pixels = decoded.stdout
 	const counts = new Map<number, number>()
 	for (let i = 0; i + 2 < pixels.length; i += 3) {
 		const colour = pixels.readUIntBE(i, 3)
