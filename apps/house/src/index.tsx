@@ -12,7 +12,7 @@ import { Effect } from "effect"
 import { useState } from "react"
 import pkg from "../package.json" with { type: "json" }
 import { Browser, type StartupFocus } from "./Browser.tsx"
-import type { FileNavigatorOrder } from "./config/options.ts"
+import type { FileNavigatorOrder, ReaderAlign } from "./config/options.ts"
 import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
 import { runCommand } from "./cli/run-command.ts"
 import { formatConfigError, loadConfig } from "./config/load.ts"
@@ -145,6 +145,7 @@ interface DiscoverShellProps {
 	readonly extensions: readonly string[]
 	readonly wrapWidth: number
 	readonly initialWrap: boolean
+	readonly initialAlign: ReaderAlign
 	readonly initialAutoHideSidebar: boolean
 	readonly startupFocus: StartupFocus
 	readonly order?: FileNavigatorOrder
@@ -158,6 +159,7 @@ export const DiscoverShell = ({
 	extensions,
 	wrapWidth,
 	initialWrap,
+	initialAlign,
 	initialAutoHideSidebar,
 	startupFocus,
 	order = "recently-modified",
@@ -172,6 +174,7 @@ export const DiscoverShell = ({
 			initialQuery={initialQuery}
 			wrapWidth={wrapWidth}
 			initialWrap={initialWrap}
+			initialAlign={initialAlign}
 			initialAutoHideSidebar={initialAutoHideSidebar}
 			rootLabel={rootLabel}
 			startupFocus={startupFocus}
@@ -269,6 +272,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 								return n
 							})(),
 				wrap: args.wrap,
+				align: args.align,
 				autoHideSidebar: args.autoHideSidebar,
 			},
 		}),
@@ -285,6 +289,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 		defaultRoot,
 		width: wrapWidth,
 		wrap: initialWrap,
+		align: initialAlign,
 		autoHideSidebar: initialAutoHideSidebar,
 		order,
 	} = config
@@ -347,6 +352,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 			tone,
 			wrapWidth,
 			initialWrap,
+			initialAlign,
 			initialAutoHideSidebar,
 			show,
 			extensions,
@@ -366,6 +372,7 @@ interface TuiBootOptions {
 	readonly tone: "dark" | "light"
 	readonly wrapWidth: number
 	readonly initialWrap: boolean
+	readonly initialAlign: ReaderAlign
 	readonly initialAutoHideSidebar: boolean
 	readonly show: readonly ShowCategory[]
 	readonly extensions: readonly string[]
@@ -383,6 +390,7 @@ async function runTui({
 	tone,
 	wrapWidth,
 	initialWrap,
+	initialAlign,
 	initialAutoHideSidebar,
 	show,
 	extensions,
@@ -433,6 +441,7 @@ async function runTui({
 				extensions={extensions}
 				wrapWidth={wrapWidth}
 				initialWrap={initialWrap}
+				initialAlign={initialAlign}
 				initialAutoHideSidebar={initialAutoHideSidebar}
 				startupFocus={startupFocus}
 				order={order}

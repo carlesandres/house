@@ -53,7 +53,7 @@
 		"format:check": "oxfmt --check src/",
 		"lint": "oxlint -c ../../.oxlintrc.json --tsconfig tsconfig.json src/ test/ dev/",
 		"npm:pack": "bun run build:npm-main && npm pack --dry-run ./dist/npm/main",
-		"record-demo": "bash recordings/record-demo.sh",
+		"record-demo": "bun run dev/record-demo.ts",
 		"repro:pty-codeblocks": "bun run dev/repro-pty-codeblocks.ts",
 		"start": "bun run src/index.tsx",
 		"smoke:file-navigator:standalone": "bun run dev/smoke-file-navigator.ts standalone",
