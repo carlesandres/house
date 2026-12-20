@@ -6,6 +6,7 @@ import { testRender } from "@opentui/react/test-utils"
 import { act, useState } from "react"
 import { Sidebar } from "../src/sidebar/index.ts"
 import type { SidebarAppearance } from "../src/sidebar/index.ts"
+import { frameLanded } from "./helpers/frame-landed.ts"
 
 beforeAll(() => {
 	// @ts-expect-error React's act environment flag is intentionally global.
@@ -62,11 +63,13 @@ describe("Sidebar", () => {
 			setup = await testRender(<Harness />, { width: 24, height: 5 })
 		})
 		await act(async () => setup!.renderOnce())
+		await frameLanded(setup!)
 		expect(setup!.captureCharFrame()).toContain("0:Alpha:true")
 		await act(async () => {
 			select!("c")
 		})
 		await act(async () => setup!.renderOnce())
+		await frameLanded(setup!)
 		expect(setup!.captureCharFrame()).toContain("2:Gamma:true")
 	})
 
@@ -90,6 +93,7 @@ describe("Sidebar", () => {
 				)
 			})
 			await act(async () => setup!.renderOnce())
+			await frameLanded(setup!)
 		}
 		await render()
 		expect(setup!.captureCharFrame()).toContain("No results found.")
@@ -119,6 +123,7 @@ describe("Sidebar", () => {
 			setup = await testRender(<Harness visible />, { width: 20, height: 4 })
 		})
 		await act(async () => setup!.renderOnce())
+		await frameLanded(setup!)
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("one")
 		expect(frame).toContain("┌")

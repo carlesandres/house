@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { testRender } from "@opentui/react/test-utils"
@@ -10,6 +10,7 @@ import type {
 	FileNavigatorSnapshot,
 	ParcelEvent,
 } from "../src/file-navigator/index.ts"
+import { frameLanded } from "./helpers/frame-landed.ts"
 import { holdReaddir } from "./helpers/readdir-gate.ts"
 
 beforeAll(() => {
@@ -77,6 +78,7 @@ const createRoot = async (): Promise<string> => {
 
 const waitFor = async (predicate: () => boolean, label: string): Promise<void> => {
 	for (let i = 0; i < 200; i++) {
+		if (setup) await frameLanded(setup)
 		if (predicate()) return
 		await act(async () => {
 			await new Promise<void>((resolve) => setTimeout(resolve, 10))
@@ -115,6 +117,7 @@ describe("public FileNavigator", () => {
 			selected = handle.current!.selectLast()
 		})
 		expect(selected!.selectedFile?.relativePath).toBe("docs/guide.md")
+		await frameLanded(setup!)
 		expect(setup!.captureCharFrame()).toContain("guide.md")
 	})
 
@@ -147,6 +150,7 @@ describe("public FileNavigator", () => {
 		})
 		expect(handle.current!.getSnapshot().scanning).toBe(true)
 		expect(handle.current!.getSnapshot().files).toEqual([])
+		await frameLanded(setup!)
 		const during = setup!.captureCharFrame()
 		expect(during).toContain("Scanning…")
 		expect(during).not.toContain("No files found.")
@@ -158,6 +162,7 @@ describe("public FileNavigator", () => {
 			"README.md",
 			"docs/guide.md",
 		])
+		await frameLanded(setup!)
 		const after = setup!.captureCharFrame()
 		expect(after).toContain("README.md")
 		expect(after).not.toContain("Scanning…")
@@ -380,10 +385,15 @@ describe("public FileNavigator", () => {
 		)
 		expect(handle.current!.getSnapshot().files.map((file) => file.relativePath)).toEqual(["old.md"])
 
+		// Hold the second scan, or it can finish before the pending state is read. The scanner reads
+		// the real path, which on macOS differs from the temp folder's path.
+		const held = holdReaddir(await realpath(second))
+		releaseReaddir = held.release
 		await act(async () => setRoot!(second))
 		const pending = handle.current!.getSnapshot()
 		expect(pending.root).toBe(second)
 		expect(pending.files).toEqual([])
+		held.release()
 		await waitFor(() => handle.current!.getSnapshot().files.length === 2, "second root files")
 		expect(handle.current!.getSnapshot().files.map((file) => file.relativePath)).toEqual([
 			"a.md",
@@ -585,6 +595,7 @@ describe("public FileNavigator", () => {
 		})
 		await waitFor(() => rows.some((row) => row.path === "README.md"), "custom file rows")
 		await act(async () => setup!.renderOnce())
+		await frameLanded(setup!)
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("CUSTOM HEADER")
 		expect(frame).toContain("custom:README.md:selected:#123456")
@@ -689,6 +700,7 @@ describe("public FileNavigator", () => {
 		await waitFor(() => contexts.at(-1)?.reason === "error", "error empty state")
 		await act(async () => setup!.renderOnce())
 		expect(contexts.at(-1)?.error).toBeInstanceOf(Error)
+		await frameLanded(setup!)
 		expect(setup!.captureCharFrame()).toContain("empty:error")
 	})
 
