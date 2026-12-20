@@ -2,41 +2,38 @@
 	"name": "@carlesandres/house",
 	"version": "0.14.0",
 	"description": "TUI-first markdown reader on opentui",
-	"type": "module",
+	"keywords": [
+		"bun",
+		"glow",
+		"house",
+		"markdown",
+		"opentui",
+		"reader",
+		"terminal",
+		"tui"
+	],
+	"homepage": "https://github.com/carlesandres/house#readme",
+	"bugs": {
+		"url": "https://github.com/carlesandres/house/issues"
+	},
 	"license": "MIT",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/carlesandres/house.git",
 		"directory": "apps/house"
 	},
-	"bugs": {
-		"url": "https://github.com/carlesandres/house/issues"
+	"bin": {
+		"house": "dist/bin.js"
 	},
-	"homepage": "https://github.com/carlesandres/house#readme",
-	"keywords": [
-		"markdown",
-		"reader",
-		"terminal",
-		"tui",
-		"bun",
-		"opentui",
-		"glow",
-		"house"
-	],
 	"files": [
 		"dist/bin.js",
 		"CHANGELOG.md"
 	],
+	"type": "module",
 	"publishConfig": {
 		"access": "public",
 		"provenance": true,
 		"registry": "https://registry.npmjs.org/"
-	},
-	"bin": {
-		"house": "dist/bin.js"
-	},
-	"engines": {
-		"node": ">=22"
 	},
 	"scripts": {
 		"audit:shipped": "bun run dev/audit-shipped.ts",
@@ -45,7 +42,6 @@
 		"build:npm-main": "bun run dev/build-npm-main.ts",
 		"build:npm-packages": "bun run dev/build-npm-packages.ts",
 		"build:standalone": "bun run dev/build-standalone.ts",
-		"build:themes": "bun run dev/build-themes.ts",
 		"bench:file-navigator": "bun run dev/bench-file-navigator.tsx",
 		"bench:startup": "bun run dev/bench-startup.ts",
 		"dev": "bun --watch src/index.tsx",
@@ -66,16 +62,11 @@
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json",
 		"verify:github": "bun test test/github-emulation.test.ts"
 	},
-	"optionalDependencies": {
-		"@carlesandres/house-darwin-arm64": "0.5.1",
-		"@carlesandres/house-darwin-x64": "0.5.1",
-		"@carlesandres/house-linux-arm64": "0.5.1",
-		"@carlesandres/house-linux-x64": "0.5.1"
-	},
 	"dependencies": {
 		"@effect/atom-react": "4.2.1",
 		"@house/options": "workspace:*",
 		"@house/ui": "workspace:*",
+		"@opencode/theme": "2.5.1",
 		"@opentui/core": "0.9.17",
 		"@opentui/react": "0.9.17",
 		"@parcel/watcher": "2.6.0",
@@ -105,5 +96,14 @@
 		"playwright": "1.66.0",
 		"tuistory": "^0.12.0",
 		"typescript": "7.0.2"
+	},
+	"optionalDependencies": {
+		"@carlesandres/house-darwin-arm64": "0.5.1",
+		"@carlesandres/house-darwin-x64": "0.5.1",
+		"@carlesandres/house-linux-arm64": "0.5.1",
+		"@carlesandres/house-linux-x64": "0.5.1"
+	},
+	"engines": {
+		"node": ">=22"
 	}
 }

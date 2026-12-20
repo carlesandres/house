@@ -8,6 +8,7 @@ import { act, createRef, Profiler, useEffect, useState } from "react"
 import type { ProfilerOnRenderCallback } from "react"
 import { testRender } from "@opentui/react/test-utils"
 import { FileNavigator } from "@house/ui/file-navigator"
+import { navigatorColors } from "../src/Sidebar.tsx"
 import type { FileNavigatorHandle } from "@house/ui/file-navigator"
 import pkg from "../package.json" with { type: "json" }
 
@@ -69,7 +70,8 @@ async function* oldWalk(directory: string, root: string): AsyncGenerator<string>
 		return left.name.localeCompare(right.name)
 	})
 	for (const entry of entries) {
-		if (entry.isFile() && entry.name.endsWith(".md")) yield relative(root, join(directory, entry.name))
+		if (entry.isFile() && entry.name.endsWith(".md"))
+			yield relative(root, join(directory, entry.name))
 	}
 	for (const entry of entries) {
 		if (entry.isDirectory()) yield* oldWalk(join(directory, entry.name), root)
@@ -184,10 +186,14 @@ const runCurrentTrial = async (root: string, expectedCount: number): Promise<Tri
 	const cpu = process.cpuUsage()
 	const started = performance.now()
 	const handle = createRef<FileNavigatorHandle>()
-	let emitEvents: ((events: readonly { type: "create" | "update" | "delete"; path: string }[]) => void) | null =
-		null
+	let emitEvents:
+		| ((events: readonly { type: "create" | "update" | "delete"; path: string }[]) => void)
+		| null = null
 	;(globalThis as Record<string, unknown>).__house_file_navigator_watcher_factory__ = () => ({
-		async subscribe(_directory: string, callback: (error: Error | null, events: readonly never[]) => void) {
+		async subscribe(
+			_directory: string,
+			callback: (error: Error | null, events: readonly never[]) => void,
+		) {
 			emitEvents = (events) => {
 				eventBatches++
 				callback(null, events as readonly never[])
@@ -223,28 +229,29 @@ const runCurrentTrial = async (root: string, expectedCount: number): Promise<Tri
 						height={10}
 						active
 						visible
+						appearance={navigatorColors(true)}
 						onSnapshot={() => {
 							reactSnapshots++
 						}}
 						onSelectionChange={(file) => {
-							if (file) void Bun.file(file.absolutePath).text().then(() => readerReads++)
+							if (file)
+								void Bun.file(file.absolutePath)
+									.text()
+									.then(() => readerReads++)
 						}}
 					/>
 				</Profiler>,
 				{ width: 80, height: 10 },
 			)
 		})
-		await waitFor(
-			() => {
-				const snapshot = handle.current?.getSnapshot()
-				return (
-					snapshot?.files.length === expectedCount + seededMutations &&
-					!snapshot.scanning &&
-					snapshot.watching
-				)
-			},
-			"current production completion",
-		)
+		await waitFor(() => {
+			const snapshot = handle.current?.getSnapshot()
+			return (
+				snapshot?.files.length === expectedCount + seededMutations &&
+				!snapshot.scanning &&
+				snapshot.watching
+			)
+		}, "current production completion")
 		completionMs = elapsed(started)
 		const startupSnapshots = reactSnapshots
 		const startupCpu = process.cpuUsage(cpu)
@@ -254,9 +261,9 @@ const runCurrentTrial = async (root: string, expectedCount: number): Promise<Tri
 			const rewritePath = join(root, `mutation-${(index + 1).toString().padStart(3, "0")}.md`)
 			const atomicPath = join(root, `mutation-${(index + 2).toString().padStart(3, "0")}.md`)
 			const removePath = join(root, `mutation-${(index + 3).toString().padStart(3, "0")}.md`)
-			const rewriteBefore = handle.current!.getSnapshot().files.find(
-				(file) => file.absolutePath === rewritePath,
-			)!
+			const rewriteBefore = handle
+				.current!.getSnapshot()
+				.files.find((file) => file.absolutePath === rewritePath)!
 			const temporary = `${atomicPath}.tmp`
 			await writeFile(temporary, "after atomic")
 			const mutationStarted = performance.now()
@@ -275,16 +282,19 @@ const runCurrentTrial = async (root: string, expectedCount: number): Promise<Tri
 			])
 			await handle.current!.refresh()
 			try {
-				await waitFor(() => {
-					const files = handle.current!.getSnapshot().files
-					return (
-						files.some((file) => file.absolutePath === createPath) &&
-						files.find((file) => file.absolutePath === rewritePath)?.mtimeMs !==
-							rewriteBefore.mtimeMs &&
-						files.find((file) => file.absolutePath === atomicPath)?.size === 12 &&
-						!files.some((file) => file.absolutePath === removePath)
-					)
-				}, `mixed burst ${index / 4 + 1}`)
+				await waitFor(
+					() => {
+						const files = handle.current!.getSnapshot().files
+						return (
+							files.some((file) => file.absolutePath === createPath) &&
+							files.find((file) => file.absolutePath === rewritePath)?.mtimeMs !==
+								rewriteBefore.mtimeMs &&
+							files.find((file) => file.absolutePath === atomicPath)?.size === 12 &&
+							!files.some((file) => file.absolutePath === removePath)
+						)
+					},
+					`mixed burst ${index / 4 + 1}`,
+				)
 			} catch (error) {
 				const files = handle.current!.getSnapshot().files
 				throw new Error(
@@ -368,7 +378,9 @@ for (const count of fixtureCounts) {
 				productionCommit: "working-tree",
 				liveMutationSupport: true,
 				trials: currentTrials,
-				mutationLatencyMs: summarize(currentTrials.flatMap((trial) => trial.mutationLatencyMs ?? [])),
+				mutationLatencyMs: summarize(
+					currentTrials.flatMap((trial) => trial.mutationLatencyMs ?? []),
+				),
 				atomicSaveLatencyMs: summarize(
 					currentTrials.flatMap((trial) => trial.atomicSaveLatencyMs ?? []),
 				),

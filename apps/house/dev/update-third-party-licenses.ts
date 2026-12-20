@@ -3,8 +3,8 @@
 /**
  * Downloads the licence texts in dev/third-party-licenses from the exact upstream commits and
  * records each one's URL and SHA-256 in its sources.json (ADR 0006). Run it with the Bun in
- * .bun-version after changing that file, and after an OpenTUI upgrade changes the uucode pins in
- * dev/opentui-native.env:
+ * .bun-version after changing that file, after an OpenTUI upgrade changes the uucode pins in
+ * dev/opentui-native.env, and after changing the version of @opencode/theme:
  *
  *   bun run --cwd apps/house dev/update-third-party-licenses.ts
  */

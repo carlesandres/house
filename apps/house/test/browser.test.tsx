@@ -18,10 +18,10 @@ import { defaultPreferredWidth, resolveSidebarWidth } from "../src/layout/resolv
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
 import type { EditorRunResult, OpenInEditorOptions } from "../src/io/editor.ts"
 import { DiscoverShell } from "../src/index.tsx"
+import { resolveThemeDocument } from "@opencode/theme/tui"
 import { colors, setActiveTheme } from "../src/theme/colors.ts"
 import { themeAtom } from "../src/theme/atom.ts"
 import { themeDefinitions } from "../src/theme/registry.ts"
-import { resolveTheme } from "../src/theme/resolve.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -76,11 +76,11 @@ const deferred = <T,>() => {
 }
 
 // `colors` is a process-wide singleton and theme tests mutate it.
-const initialColors = structuredClone(colors)
+const initialColors = { ...colors }
 
 afterEach(async () => {
 	delete (globalThis as Record<string, unknown>)[WATCHER_FACTORY_KEY]
-	Object.assign(colors, structuredClone(initialColors))
+	Object.assign(colors, initialColors)
 	navigatorBecameIdle = true
 	await destroyTestRenderer(setup)
 	setup = null
@@ -404,7 +404,7 @@ const readerTitleContains = (frame: string, name: string): boolean => {
 }
 
 /** Bg color at (row, col) in a captured frame. Used for focus assertions:
- *  the sidebar tints to colors.background when focused, colors.backgroundPanel
+ *  the sidebar tints to colors.background.base when focused, colors.background.raised.base
  *  otherwise. */
 const bgAt = (frame: CapturedFrame, row: number, col: number): RGBA | null => {
 	const line = frame.lines[row]
@@ -433,7 +433,7 @@ const rowContaining = (charFrame: string, needle: string, after = -1): number =>
 }
 
 /** True when the sidebar pane is rendered AND focused. Active panes
- *  stay on colors.background; inactive ones dim to colors.backgroundPanel. We
+ *  stay on colors.background.base; inactive ones dim to colors.background.raised.base. We
  *  sample 3 rows from the bottom (past footer + bottom rule, into the
  *  pane area) at col 0 — that cell sits in the sidebar's paddingLeft
  *  and is reliably empty, so its bg reflects the pane bg rather than a
@@ -444,7 +444,7 @@ const sidebarIsFocused = (frame: CapturedFrame, charFrame: string): boolean => {
 	if (!sidebarIsVisible(charFrame)) return false
 	const bg = bgAt(frame, frame.rows - 3, 0)
 	if (!bg) return false
-	return RGBA.fromHex(colors.background).equals(bg)
+	return colors.background.base.equals(bg)
 }
 
 /** True when the sidebar pane is rendered. Two shapes:
@@ -1001,7 +1001,7 @@ describe("Browser — focus", () => {
 		await stepFrame(setup!.renderOnce)
 		let spans = setup!.captureSpans()
 
-		expect(fgAt(spans, 1, 1)?.equals(RGBA.fromHex(colors.border))).toBe(true)
+		expect(fgAt(spans, 1, 1)?.equals(colors.border.base)).toBe(true)
 
 		await act(async () => {
 			setup!.mockInput.pressTab()
@@ -1011,12 +1011,12 @@ describe("Browser — focus", () => {
 		const topRule = setup!.captureCharFrame().split("\n")[1] ?? ""
 		const readerBorderCol = topRule.indexOf("┬") + 1
 
-		expect(fgAt(spans, 1, 1)?.equals(RGBA.fromHex(colors.border))).toBe(true)
+		expect(fgAt(spans, 1, 1)?.equals(colors.border.base)).toBe(true)
 		expect(readerBorderCol).toBeGreaterThan(0)
-		expect(fgAt(spans, 1, readerBorderCol)?.equals(RGBA.fromHex(colors.border))).toBe(true)
+		expect(fgAt(spans, 1, readerBorderCol)?.equals(colors.border.base)).toBe(true)
 	})
 
-	test("selected sidebar row stays visibly highlighted when sidebar is inactive", async () => {
+	test("selected sidebar row keeps its own text colour when sidebar is inactive", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -1038,13 +1038,12 @@ describe("Browser — focus", () => {
 		const spans = setup!.captureSpans()
 		const selectedRow = rowContaining(frame, "a.md", 1)
 		expect(selectedRow).toBeGreaterThanOrEqual(0)
-		const selectedBg = bgAt(spans, selectedRow, 1)
-		const selectedRowTailBg = bgAt(spans, selectedRow, 12)
+		// No longer the row the keyboard is on, but still the open file.
+		const { focused, selected } = colors.text.action.primary
+		expect(selected.equals(focused)).toBe(false)
+		expect(bgAt(spans, selectedRow, 1)?.equals(bgAt(spans, selectedRow + 1, 1)!)).toBe(true)
 		const selectedFg = fgAt(spans, selectedRow, 1)
-		const inactiveBg = bgAt(spans, selectedRow + 2, 1)
-		expect(selectedBg?.equals(inactiveBg!)).toBe(false)
-		expect(selectedRowTailBg?.equals(selectedBg!)).toBe(true)
-		expect(selectedFg?.equals(selectedBg!)).toBe(false)
+		expect(selectedFg?.equals(fgAt(spans, selectedRow + 1, 1)!)).toBe(false)
 	})
 
 	test("starts with the sidebar focused", async () => {
@@ -1192,10 +1191,7 @@ describe("Browser — focus", () => {
 
 	test("Open with no selected file preserves the visible sidebar", async () => {
 		await act(async () => {
-			setup = await renderBrowser(
-				<Browser root={makeFiles([])} onQuit={() => {}} />,
-				VIEWPORT,
-			)
+			setup = await renderBrowser(<Browser root={makeFiles([])} onQuit={() => {}} />, VIEWPORT)
 		})
 		await stepFrame(setup!.renderOnce)
 
@@ -1649,7 +1645,9 @@ describe("Browser — #22 layout v2", () => {
 
 		await runPaletteCommand("show scan warning")
 		await stepFrame(setup!.renderOnce)
-		expect(setup!.captureCharFrame()).toMatch(/live updates stopped: FSEvents stream dr[\s\S]*opped/)
+		expect(setup!.captureCharFrame()).toMatch(
+			/live updates stopped: FSEvents stream dr[\s\S]*opped/,
+		)
 	})
 
 	test("renders partial discovery warnings behind the footer mark and opens them from the palette", async () => {
@@ -1859,7 +1857,7 @@ describe("Browser — pane frame joints", () => {
 		const spans = setup!.captureSpans()
 		for (const row of [HEADER_ROWS, height - FOOTER_ROWS - 1]) {
 			for (const col of [sidebarWidth - 2, sidebarWidth - 1, sidebarWidth]) {
-				expect(fgAt(spans, row, col)?.equals(RGBA.fromHex(colors.border))).toBe(true)
+				expect(fgAt(spans, row, col)?.equals(colors.border.base)).toBe(true)
 			}
 		}
 	}
@@ -2840,7 +2838,9 @@ describe("Browser — editor", () => {
 				launched,
 				result: { ok: false, reason: "not-found", detail: "ENOENT" },
 			})
-			expect(await waitForFrameContaining('$EDITOR "vimm" not found')).toContain('$EDITOR "vimm" not found')
+			expect(await waitForFrameContaining('$EDITOR "vimm" not found')).toContain(
+				'$EDITOR "vimm" not found',
+			)
 		}))
 
 	test("E whose $VISUAL editor exits non-zero names the program and the variable", () =>
@@ -2852,7 +2852,9 @@ describe("Browser — editor", () => {
 				launched,
 				result: { ok: false, reason: "non-zero", detail: "1" },
 			})
-			expect(await waitForFrameContaining("vim (from $VISUAL) exited 1")).toContain("vim (from $VISUAL) exited 1")
+			expect(await waitForFrameContaining("vim (from $VISUAL) exited 1")).toContain(
+				"vim (from $VISUAL) exited 1",
+			)
 		}))
 
 	test("E whose fallback editor exits non-zero says it was the fallback", () =>
@@ -3092,7 +3094,7 @@ describe("Browser — footer", () => {
 				)
 			})
 			await stepFrame(setup!.renderOnce)
-			const panel = RGBA.fromHex(colors.backgroundPanel).toString()
+			const panel = colors.background.raised.base.toString()
 			expect(rowBackgrounds(setup!.captureSpans(), 0)).toEqual([panel])
 			expect(rowBackgrounds(setup!.captureSpans(), 23)).toEqual([panel])
 
@@ -3101,11 +3103,11 @@ describe("Browser — footer", () => {
 				setup!.mockInput.pressKey("l", { shift: true })
 			})
 			await stepFrame(setup!.renderOnce)
-			const tonedPanel = RGBA.fromHex(colors.backgroundPanel).toString()
+			const tonedPanel = colors.background.raised.base.toString()
 			expect(tonedPanel).not.toBe(panel)
 			expect(rowBackgrounds(setup!.captureSpans(), 0)).toEqual([tonedPanel])
 			expect(rowBackgrounds(setup!.captureSpans(), 23)).toEqual([tonedPanel])
-			Object.assign(colors, structuredClone(initialColors))
+			Object.assign(colors, initialColors)
 		}
 	})
 
@@ -3252,8 +3254,8 @@ describe("Browser — theme cycling", () => {
 			const a = themeDefinitions[i]
 			const b = themeDefinitions[(i + 1) % themeDefinitions.length]
 			if (a && b) {
-				const bgA = resolveTheme(a.source, "dark").background
-				const bgB = resolveTheme(b.source, "dark").background
+				const bgA = resolveThemeDocument(a.document, "dark").background.base.toString()
+				const bgB = resolveThemeDocument(b.document, "dark").background.base.toString()
 				if (bgA !== bgB) return i
 			}
 		}
@@ -3283,13 +3285,13 @@ describe("Browser — theme cycling", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		const before = colors.background
+		const before = colors.background.base.toString()
 		await act(async () => {
 			setup!.mockInput.pressKey("t")
 		})
 		await stepFrame(setup!.renderOnce)
 
-		expect(colors.background).not.toBe(before)
+		expect(colors.background.base.toString()).not.toBe(before)
 	})
 
 	test("T steps backward (t then T returns to original)", async () => {
@@ -3307,21 +3309,21 @@ describe("Browser — theme cycling", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		const start = colors.background
+		const start = colors.background.base.toString()
 
 		// advance one step
 		await act(async () => {
 			setup!.mockInput.pressKey("t")
 		})
 		await stepFrame(setup!.renderOnce)
-		expect(colors.background).not.toBe(start)
+		expect(colors.background.base.toString()).not.toBe(start)
 
 		// step back — should return to start
 		await act(async () => {
 			setup!.mockInput.pressKey("t", { shift: true })
 		})
 		await stepFrame(setup!.renderOnce)
-		expect(colors.background).toBe(start)
+		expect(colors.background.base.toString()).toBe(start)
 	})
 
 	test("t wraps around — pressing t themeDefinitions.length times returns to start", async () => {
@@ -3339,7 +3341,7 @@ describe("Browser — theme cycling", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		const start = colors.background
+		const start = colors.background.base.toString()
 
 		for (let i = 0; i < themeDefinitions.length; i++) {
 			await act(async () => {
@@ -3348,15 +3350,15 @@ describe("Browser — theme cycling", () => {
 			await stepFrame(setup!.renderOnce)
 		}
 
-		expect(colors.background).toBe(start)
+		expect(colors.background.base.toString()).toBe(start)
 	})
 
 	test("shift+L toggles tone (colors.background changes)", async () => {
 		// Use the first theme that has a distinct light background to avoid false negatives.
 		const toneTheme = themeDefinitions.find((d) => {
-			const dark = resolveTheme(d.source, "dark")
-			const light = resolveTheme(d.source, "light")
-			return dark.background !== light.background
+			const dark = resolveThemeDocument(d.document, "dark").background.base
+			const light = resolveThemeDocument(d.document, "light").background.base
+			return !dark.equals(light)
 		})!
 		const iv = seedTheme(toneTheme.id, "dark")
 		await act(async () => {
@@ -3372,12 +3374,12 @@ describe("Browser — theme cycling", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		const darkBg = colors.background
+		const darkBg = colors.background.base.toString()
 		await act(async () => {
 			setup!.mockInput.pressKey("l", { shift: true })
 		})
 		await stepFrame(setup!.renderOnce)
-		const lightBg = colors.background
+		const lightBg = colors.background.base.toString()
 		expect(lightBg).not.toBe(darkBg)
 
 		// toggle back — should return to original dark background
@@ -3385,7 +3387,7 @@ describe("Browser — theme cycling", () => {
 			setup!.mockInput.pressKey("l", { shift: true })
 		})
 		await stepFrame(setup!.renderOnce)
-		expect(colors.background).toBe(darkBg)
+		expect(colors.background.base.toString()).toBe(darkBg)
 	})
 })
 
@@ -5421,8 +5423,8 @@ describe("Browser — command palette", () => {
 				themeDefinitions[(index - 1 + themeDefinitions.length) % themeDefinitions.length]
 			return (
 				previous !== undefined &&
-				resolveTheme(theme.source, "dark").background !==
-					resolveTheme(previous.source, "dark").background
+				resolveThemeDocument(theme.document, "dark").background.base.toString() !==
+					resolveThemeDocument(previous.document, "dark").background.base.toString()
 			)
 		})
 		const index = startIdx >= 0 ? startIdx : 0
@@ -5442,7 +5444,7 @@ describe("Browser — command palette", () => {
 			)
 		})
 		await stepFrame(setup!.renderOnce)
-		const before = colors.background
+		const before = colors.background.base.toString()
 
 		await act(async () => {
 			setup!.mockInput.pressKey("p", { ctrl: true })
@@ -5465,8 +5467,10 @@ describe("Browser — command palette", () => {
 			setup!.mockInput.pressEnter()
 		})
 		await stepFrame(setup!.renderOnce)
-		expect(colors.background).not.toBe(before)
-		expect(colors.background).toBe(resolveTheme(previousTheme.source, "dark").background)
+		expect(colors.background.base.toString()).not.toBe(before)
+		expect(colors.background.base.toString()).toBe(
+			resolveThemeDocument(previousTheme.document, "dark").background.base.toString(),
+		)
 	})
 
 	test("rapid Down then Return runs the highlighted command, not the previous command", async () => {
@@ -5475,8 +5479,8 @@ describe("Browser — command palette", () => {
 				themeDefinitions[(index - 1 + themeDefinitions.length) % themeDefinitions.length]
 			return (
 				previous !== undefined &&
-				resolveTheme(theme.source, "dark").background !==
-					resolveTheme(previous.source, "dark").background
+				resolveThemeDocument(theme.document, "dark").background.base.toString() !==
+					resolveThemeDocument(previous.document, "dark").background.base.toString()
 			)
 		})
 		const index = startIdx >= 0 ? startIdx : 0
@@ -5517,7 +5521,9 @@ describe("Browser — command palette", () => {
 		})
 		await stepFrame(setup!.renderOnce)
 
-		expect(colors.background).toBe(resolveTheme(previousTheme.source, "dark").background)
+		expect(colors.background.base.toString()).toBe(
+			resolveThemeDocument(previousTheme.document, "dark").background.base.toString(),
+		)
 	})
 
 	test("ctrl+p a second time closes the palette (toggle)", async () => {

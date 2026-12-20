@@ -79,7 +79,7 @@ import { StatusPopoverPanel } from "./StatusPopover.tsx"
 import { buildReaderEmptyStateTips, pickTipByRotation } from "./tips.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
 import type { ServerHandle, startServer } from "./serve/server.ts"
-import { colors, setActiveTheme } from "./theme/colors.ts"
+import { colors, setActiveTheme, syntaxStyles } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
 import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
 import {
@@ -303,9 +303,13 @@ export const Browser = ({
 	const theme = useAtomValue(themeAtom)
 	const setTheme = useAtomSet(themeAtom)
 	const syntaxStyle = useMemo(
-		() => SyntaxStyle.fromStyles(colors.syntax, renderer.nativeScene),
+		() => SyntaxStyle.fromStyles(syntaxStyles(), renderer.nativeScene),
 		[renderer, theme],
 	)
+	// Text selected with the mouse, in every component.
+	useLayoutEffect(() => {
+		renderer.setSelectionColors(colors.background.selection, colors.text.selection)
+	}, [renderer, theme])
 
 	const optionsSession = useRef<ReturnType<typeof houseOptions.createSession> | null>(null)
 	if (optionsSession.current === null) {
@@ -1633,10 +1637,16 @@ export const Browser = ({
 	// these lines (see DIVIDER_BORDER_CHARS in Sidebar.tsx).
 	const readerBorderSides: BorderSides[] = ["top", "bottom"]
 	const INACTIVE_PANE_OPACITY = 0.62
+	const readerBackground = readerActive ? colors.background.base : colors.background.raised.base
 
 	return (
 		<box
-			style={{ width, height, flexDirection: "column", backgroundColor: colors.backgroundPanel }}
+			style={{
+				width,
+				height,
+				flexDirection: "column",
+				backgroundColor: colors.background.raised.base,
+			}}
 		>
 			<Header width={width} currentFile={currentFile} rootLabel={rootLabel} />
 			<box
@@ -1644,7 +1654,7 @@ export const Browser = ({
 					flexDirection: "row",
 					flexGrow: 1,
 					flexShrink: 1,
-					backgroundColor: colors.backgroundPanel,
+					backgroundColor: colors.background.raised.base,
 				}}
 			>
 				<Sidebar
@@ -1707,12 +1717,12 @@ export const Browser = ({
 					<box
 						style={{
 							border: readerBorderSides,
-							borderColor: colors.border,
+							borderColor: colors.border.base,
 							flexGrow: 1,
 							flexShrink: 1,
 							flexDirection: "column",
 							// Dim by default (see sidebar note); inner body overrides when active.
-							backgroundColor: colors.backgroundPanel,
+							backgroundColor: colors.background.raised.base,
 						}}
 					>
 						<box
@@ -1721,12 +1731,12 @@ export const Browser = ({
 								flexShrink: 1,
 								flexDirection: "column",
 								padding: 1,
-								backgroundColor: readerActive ? colors.background : colors.backgroundPanel,
+								backgroundColor: readerBackground,
 								opacity: readerActive ? 1 : INACTIVE_PANE_OPACITY,
 							}}
 						>
 							{error ? (
-								<text content={error} style={{ fg: colors.error }} />
+								<text content={error} style={{ fg: colors.text.feedback.error.base }} />
 							) : !renderedPath ? (
 								// Reader empty state — no file selected. Brand mark centered as a
 								// welcome anchor; reusable tips live here too.
@@ -1736,21 +1746,21 @@ export const Browser = ({
 										flexShrink: 1,
 										alignItems: "center",
 										justifyContent: "center",
-										backgroundColor: readerActive ? colors.background : colors.backgroundPanel,
+										backgroundColor: readerBackground,
 									}}
 								>
 									<box style={{ flexDirection: "column", gap: 1, alignItems: "center" }}>
 										<text
 											content={readerEmptyStateTitle}
 											wrapMode="none"
-											style={{ fg: colors.textMuted }}
+											style={{ fg: colors.text.muted }}
 										/>
 										{readerEmptyStateTip && (
 											<text
 												key={readerEmptyStateTip.id}
 												content={readerEmptyStateTip.text}
 												wrapMode="none"
-												style={{ fg: colors.textMuted }}
+												style={{ fg: colors.text.muted }}
 											/>
 										)}
 									</box>
@@ -1760,14 +1770,20 @@ export const Browser = ({
 								// the last column free for the scrollbar even while it is hidden: if the text
 								// got narrower when the scrollbar appears, that alone could make it overflow.
 								<scrollbox
-									verticalScrollbarOptions={{ position: "absolute" }}
+									verticalScrollbarOptions={{
+										position: "absolute",
+										trackOptions: {
+											foregroundColor: colors.scrollbar.base,
+											backgroundColor: readerBackground,
+										},
+									}}
 									contentOptions={{ paddingRight: 1 }}
 									style={{
 										scrollY: true,
 										scrollX: false,
 										flexGrow: 1,
 										flexShrink: 1,
-										backgroundColor: readerActive ? colors.background : colors.backgroundPanel,
+										backgroundColor: readerBackground,
 									}}
 									// opentui's scrollbox consumes arrow keys at the focused-element
 									// level *before* useKeyboard fires, so a modal that handles
@@ -1789,12 +1805,12 @@ export const Browser = ({
 													<text
 														content={`${field.key}:`}
 														wrapMode="word"
-														style={{ fg: colors.secondary }}
+														style={{ fg: colors.text.base }}
 													/>
 													<text
 														content={field.value}
 														wrapMode="word"
-														style={{ fg: colors.textMuted }}
+														style={{ fg: colors.text.muted }}
 													/>
 												</box>
 											))}
@@ -1804,8 +1820,8 @@ export const Browser = ({
 										key={renderedPath ?? "empty"}
 										content={parsedContent.body}
 										syntaxStyle={syntaxStyle}
-										fg={colors.text}
-										bg={readerActive ? colors.background : colors.backgroundPanel}
+										fg={colors.markdown.text}
+										bg={readerBackground}
 										conceal
 										style={readerColumnStyle}
 									/>

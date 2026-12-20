@@ -1,12 +1,4 @@
-export interface FileNavigatorTheme {
-	readonly background: string
-	readonly backgroundPanel: string
-	readonly backgroundElement: string
-	readonly text: string
-	readonly textMuted: string
-	readonly border: string
-	readonly selectedListItemText: string
-}
+import type { SidebarAppearance } from "../sidebar/index.ts"
 
 const SEPARATOR = " "
 const MIN_PARENT_BUDGET = 3
@@ -56,18 +48,23 @@ export const DefaultFileRow = ({
 	path,
 	selected,
 	width,
-	theme,
+	appearance,
 }: {
 	readonly path: string
 	readonly selected: boolean
 	readonly width: number
-	readonly theme: FileNavigatorTheme
+	readonly appearance: SidebarAppearance
 }) => {
 	const { basename, parent, separator } = formatFileRow(path, width)
+	const { textColor, mutedTextColor, selectedTextColor } = appearance
 	return (
 		<text wrapMode="none">
-			<span style={{ fg: selected ? theme.selectedListItemText : theme.text }}>{basename}</span>
-			{parent !== "" && <span style={{ fg: theme.textMuted }}>{`${separator}${parent}`}</span>}
+			<span style={{ fg: selected ? selectedTextColor : textColor }}>{basename}</span>
+			{parent !== "" && (
+				<span
+					style={{ fg: selected ? selectedTextColor : mutedTextColor }}
+				>{`${separator}${parent}`}</span>
+			)}
 		</text>
 	)
 }
