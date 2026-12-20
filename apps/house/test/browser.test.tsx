@@ -22,6 +22,7 @@ import { colors, setActiveTheme } from "../src/theme/colors.ts"
 import { themeAtom } from "../src/theme/atom.ts"
 import { themeDefinitions } from "../src/theme/registry.ts"
 import { resolveTheme } from "../src/theme/resolve.ts"
+import { frameLanded } from "../../../packages/ui/test/helpers/frame-landed.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -169,6 +170,7 @@ const stepFrame = async (renderOnce: () => Promise<void>) => {
 		await new Promise<void>((resolve) => setTimeout(resolve, 100))
 		await renderOnce()
 	})
+	await frameLanded(setup!)
 }
 
 /** Wrap a <Browser> element in RegistryProvider so atom hooks resolve.
@@ -505,6 +507,7 @@ const waitForFrame = async (predicate: (frame: string) => boolean): Promise<stri
 
 const waitForCondition = async (predicate: () => boolean, label: string): Promise<void> => {
 	for (let i = 0; i < 20; i++) {
+		await frameLanded(setup!)
 		if (predicate()) return
 		await act(async () => {
 			await new Promise<void>((resolve) => setTimeout(resolve, 25))
@@ -6034,6 +6037,7 @@ describe("Browser — new file prompt", () => {
 
 	const waitUntil = async (pred: () => boolean, label: string) => {
 		for (let i = 0; i < 30; i++) {
+			if (setup) await frameLanded(setup)
 			if (pred()) return
 			await act(async () => {
 				await new Promise<void>((resolve) => setTimeout(resolve, 40))
@@ -6782,6 +6786,7 @@ describe("Browser — rename prompt", () => {
 
 	const waitUntil = async (pred: () => boolean, label: string) => {
 		for (let i = 0; i < 30; i++) {
+			if (setup) await frameLanded(setup)
 			if (pred()) return
 			await act(async () => {
 				await new Promise<void>((resolve) => setTimeout(resolve, 40))
