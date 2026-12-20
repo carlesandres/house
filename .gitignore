@@ -1,5 +1,7 @@
 # reference material (read-only inspiration, not part of this project)
 reference/
+# the demo's sample notes have a folder with the same name
+!/apps/house/recordings/samples/reference/
 
 # dependencies
 node_modules/
@@ -18,8 +20,8 @@ coverage/
 # logs
 *.log
 
-# generated terminal recordings
-**/recordings/*.termctrl
+# generated demo recordings
+/apps/house/recordings/out/
 
 # editor and OS files
 .DS_Store

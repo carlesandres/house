@@ -2,7 +2,7 @@
 
 A terminal markdown reader and navigator — themable and configurable, with a keyboard-driven modern UI. Browse a directory of `.md` files without leaving the terminal.
 
-<video src="apps/house/recordings/house-demo.mp4" controls muted loop playsinline></video>
+![Captioned demo of house in a terminal: filtering a folder of Markdown notes, opening and scrolling a file, switching themes, opening the command palette and toggling the sidebar](https://raw.githubusercontent.com/carlesandres/house/main/apps/house/recordings/house-demo.webp)
 
 ## Features
 

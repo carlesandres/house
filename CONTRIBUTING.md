@@ -204,16 +204,25 @@ Before using a token in UI code, check DESIGN.md §7.5's semantic token table. T
 
 ## Demo recordings
 
-`apps/house/recordings/` holds the `termctrl` recording workflow used to capture house running for the README hero asset.
+`bun run record-demo` records house with [VHS](https://github.com/charmbracelet/vhs), in true colour, into `apps/house/recordings/out/` (git-ignored). You need VHS 2.0.1 and an `ffmpeg` with the `libwebp_anim` encoder on `PATH`. Not every build has it: `ffmpeg -encoders` lists what yours has. Ubuntu 26.04's `ffmpeg` package has it; Homebrew's `ffmpeg` formula is built without libwebp.
 
-```bash
-brew install termctrl ffmpeg          # one-time
-bun run --cwd apps/house record-demo  # → apps/house/recordings/house-demo.mp4
-```
+| File | Use |
+| --- | --- |
+| `house-demo.mp4` | the full-quality video, for a website |
+| `house-demo.webp` | the small looping image at the top of `README.md`; smaller, with fewer frames per second and lossy, so its colours are close but not exact |
+| `house-demo.png` | a still from the end of the demo |
 
-The recorder starts from a clean `zsh` session, types `house`, drives the demo via `termctrl send`, and exports `apps/house/recordings/house-demo.mp4`. Tweak timing, terminal size, or key flow in `apps/house/recordings/record-demo.sh`. Inside the demo, `t` cycles house's theme.
+- `apps/house/recordings/house-demo.tape` is the script: keys, pauses, terminal size and the terminal's own colours. It waits for text on screen where it can; each `Sleep` is there for the viewer.
+- `apps/house/recordings/samples/` holds the Markdown files on screen. The tape waits for some of their text, so change both together.
+- `apps/house/dev/record-demo.ts` runs the tape. It starts house from this checkout's source, never an installed one, in a temporary folder with its own home folder, so your config and paths stay out of the video. It then checks that the still contains the exact colours of the theme on screen, and fails if it doesn't.
 
-After regenerating, commit the asset and update the embed in `README.md`.
+The `# caption:` comments in the tape are the captions. VHS ignores them; an optional helper script, private and not part of this repo, turns them into captions in the MP4 and the WebP. To use such a script, set `HOUSE_DEMO_CAPTIONS` to its absolute path. The recorder runs it with `python3` in place of `vhs`, with the tape as its only argument, and expects it to write `recorded-captioned.mp4` next to `recorded.mp4`. The script must run the tape, so that the still is written too, and write the captioned video under that name as an H.264 MP4 that keeps the BT.601 colour matrix VHS uses. Without the variable, the recorder says that the captions are missing and records with plain VHS. If the variable names a file that doesn't exist, it fails.
+
+The recorder refuses any VHS version other than 2.0.1, because output changes between versions. To try another one, name it: `HOUSE_DEMO_VHS_VERSION=2.0.0 bun run record-demo`. To move to a new version, change `VHS_VERSION` in `record-demo.ts` and this section.
+
+Watch the whole video before using it. If the motion stutters, close other heavy programs and record again before changing the tape. To publish a new recording, make it with captions, copy `house-demo.webp` from `out/` over `apps/house/recordings/house-demo.webp` and commit it. Don't commit the MP4. `README.md` loads the image from `main` by its full URL, because the same README is published to npm, so GitHub and npm show the new image only after the merge.
+
+The tape sets no font, so VHS uses a monospace font it finds on your machine, and the same tape can look slightly different elsewhere.
 
 ## Patterns we deliberately did not adopt
 
