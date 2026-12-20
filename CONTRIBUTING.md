@@ -88,7 +88,7 @@ House's binaries embed an OpenTUI native library built without FFmpeg (`docs/adr
 
 ### Licence notices and Bun upgrades
 
-`build:standalone` writes `THIRD_PARTY_NOTICES` beside the binary: the Bun runtime that `bun build --compile` embeds, with its version and the WebKit and TinyCC commits read from the Bun running the build, then the OpenTUI native library's notices (`docs/adr/0006-bun-lgpl-notices-without-forks.md`). The licence texts no build input carries live in `apps/house/dev/third-party-licenses/`, with their source URL and SHA-256 in `sources.json`; never edit them by hand. To upgrade Bun, change `.bun-version`, install that Bun, and run `bun run --cwd apps/house dev/update-third-party-licenses.ts` with it in the same PR. Until then a test fails and `build:standalone` refuses to build on a Bun other than the one the notices are for.
+`build:standalone` writes `THIRD_PARTY_NOTICES` beside the binary: the Bun runtime that `bun build --compile` embeds, with its version and the WebKit and TinyCC commits read from the Bun running the build, then the OpenTUI native library's notices, then opencode's licence for the themes (`docs/adr/0006-bun-lgpl-notices-without-forks.md`). The licence texts no build input carries live in `apps/house/dev/third-party-licenses/`, with their source URL and SHA-256 in `sources.json`; never edit them by hand. To upgrade Bun, change `.bun-version`, install that Bun, and run `bun run --cwd apps/house dev/update-third-party-licenses.ts` with it in the same PR. Until then a test fails and `build:standalone` refuses to build on a Bun other than the one the notices are for.
 
 ### Upgrade smoke test
 
@@ -115,7 +115,7 @@ components live in the private `packages/ui` source package:
 - `apps/house/src/discovery/` — root resolution, show policy, and root labels
 - `apps/house/src/io/` — file reads (Effect)
 - `apps/house/src/keymap/` — declarative bindings + dispatch
-- `apps/house/src/theme/` — typed palette + mutable singleton
+- `apps/house/src/theme/` — opencode V2 themes + mutable singleton of the active one
 - `apps/house/src/markdown-html/` — extractable text-in/safe-fragment-out renderer, content CSS,
   and optional root-scoped Mermaid enhancer
 - `apps/house/src/serve/` — House preview shell, loopback server, live reload, and embedded assets
@@ -198,9 +198,13 @@ Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ct
 
 ## Themes
 
-A theme resolves from opencode-style JSON into the typed token surface in `apps/house/src/theme/types.ts`, then into the `ColorPalette` singleton. The exposed UI tokens keep OpenCode's naming (`background`, `backgroundPanel`, `backgroundElement`, `borderSubtle`, `primary`, `secondary`, etc.). The themes in `apps/house/src/theme/themes/` come from opencode. To add one, save its file there, in the same format, and list it in `apps/house/src/theme/loader.ts`.
+Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it.
 
-Before using a token in UI code, check DESIGN.md §7.5's semantic token table. Tokens are role-based: choose by intended meaning, not by the color a single bundled theme happens to render. In particular: section/category headers should usually be `textMuted` (optionally bold), while selected interactive rows should use `backgroundElement` plus `primary`/`selectedListItemText`.
+The themes in `apps/house/src/theme/themes/` are in V2 of opencode's theme format. `apps/house/dev/convert-themes.ts` makes them from the V1 files in `apps/house/dev/themes-v1/`, with `migrateV1` from `@opencode/theme`, so don't edit them by hand: `convert-themes.test.ts` converts them again, without downloading anything, and fails when a file differs. The V1 files are house's copies of opencode's themes, not exact ones: house removed the colours it did not use, and in June 2026 changed a few in aura, carbonfox, lucent-orng, nightowl, orng, solarized and vesper (commit `323bc50`). The converter needs twelve of the removed ones, `diff*`, so the script derives them from the same theme; house does not show them.
+
+To add a theme that is already in V2, or to take one over and edit it by hand, save its V2 file in `themes/`, list it in `loader.ts`, delete its V1 file if it has one, and change `convert-themes.test.ts` to expect it. `theme.test.ts` checks that every file is valid.
+
+`@opencode/theme` is pinned to an exact version and shares house's OpenTUI and effect through the overrides in `pnpm-workspace.yaml`: update those with either dependency. After changing its version, rerun `apps/house/dev/update-third-party-licenses.ts`, which copies opencode's licence for that release, and `convert-themes.ts`, because its converter may have changed.
 
 ## Demo recordings
 

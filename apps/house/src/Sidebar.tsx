@@ -49,6 +49,24 @@ const DIVIDER_BORDER_CHARS = {
 	bottomRight: BorderChars.single.bottomT,
 }
 
+/**
+ * The active theme as the navigator's colours. The open file's row is "focused" while the keyboard
+ * moves it, and only "selected" while another pane has the keyboard.
+ */
+export const navigatorColors = (active: boolean) => {
+	const { background, border, text } = colors
+	const state = active ? "focused" : "selected"
+	return {
+		borderColor: border.base,
+		backgroundColor: background.base,
+		panelColor: background.raised.base,
+		textColor: text.action.primary.base,
+		mutedTextColor: text.muted,
+		selectedColor: background.action.primary[state],
+		selectedTextColor: text.action.primary[state],
+	}
+}
+
 /** Maps House product copy, dimensions, and theme tokens into the shared navigator. */
 export const Sidebar = ({
 	root,
@@ -134,7 +152,7 @@ export const Sidebar = ({
 							>
 								<text
 									content={`${emptyState.label}: "${emptyState.value}"`}
-									style={{ fg: colors.textMuted }}
+									style={{ fg: colors.text.muted }}
 								/>
 							</box>
 						),
@@ -142,11 +160,7 @@ export const Sidebar = ({
 			appearance={{
 				border: narrow ? (["top", "bottom"] as const) : (["top", "bottom", "right"] as const),
 				borderChars: DIVIDER_BORDER_CHARS,
-				borderColor: colors.border,
-				backgroundColor: colors.background,
-				panelColor: colors.backgroundPanel,
-				selectedColor: colors.backgroundElement,
-				selectedTextColor: colors.selectedListItemText,
+				...navigatorColors(active),
 				horizontalPadding: HORIZONTAL_PADDING,
 			}}
 		/>

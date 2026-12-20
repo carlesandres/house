@@ -1,4 +1,8 @@
-// The bundled themes. To add one, save its file in `themes/`, in the same format, and list it here.
+/**
+ * The bundled themes, in opencode's V2 format. They come from opencode's V1 themes (MIT, see
+ * dev/third-party-licenses/LICENSE-OPENCODE), converted by dev/convert-themes.ts. To add one, see
+ * "Themes" in CONTRIBUTING.md.
+ */
 import auraJson from "./themes/aura.json" with { type: "json" }
 import ayuJson from "./themes/ayu.json" with { type: "json" }
 import carbonfoxJson from "./themes/carbonfox.json" with { type: "json" }
@@ -32,65 +36,55 @@ import tokyonightJson from "./themes/tokyonight.json" with { type: "json" }
 import vercelJson from "./themes/vercel.json" with { type: "json" }
 import vesperJson from "./themes/vesper.json" with { type: "json" }
 import zenburnJson from "./themes/zenburn.json" with { type: "json" }
-import { isThemeJson } from "./resolve.ts"
-import type { ThemeDefinition, ThemeJson } from "./types.ts"
+import type { ThemeDocument } from "@opencode/theme/tui"
+import type { ThemeDefinition } from "./types.ts"
 
 interface BundledEntry {
 	readonly id: string
+	readonly name: string
+	/** Not parsed here, which would slow every launch; theme.test.ts checks every file instead. */
 	readonly json: unknown
 }
 
 const bundled: readonly BundledEntry[] = [
-	{ id: "aura", json: auraJson },
-	{ id: "ayu", json: ayuJson },
-	{ id: "carbonfox", json: carbonfoxJson },
-	{ id: "catppuccin", json: catppuccinJson },
-	{ id: "catppuccin-frappe", json: catppuccinFrappeJson },
-	{ id: "catppuccin-macchiato", json: catppuccinMacchiatoJson },
-	{ id: "cobalt2", json: cobalt2Json },
-	{ id: "cursor", json: cursorJson },
-	{ id: "dracula", json: draculaJson },
-	{ id: "everforest", json: everforestJson },
-	{ id: "flexoki", json: flexokiJson },
-	{ id: "github", json: githubJson },
-	{ id: "gruvbox", json: gruvboxJson },
-	{ id: "kanagawa", json: kanagawaJson },
-	{ id: "lucent-orng", json: lucentOrngJson },
-	{ id: "material", json: materialJson },
-	{ id: "matrix", json: matrixJson },
-	{ id: "mercury", json: mercuryJson },
-	{ id: "monokai", json: monokaiJson },
-	{ id: "nightowl", json: nightowlJson },
-	{ id: "nord", json: nordJson },
-	{ id: "one-dark", json: oneDarkJson },
-	{ id: "opencode", json: opencodeJson },
-	{ id: "orng", json: orngJson },
-	{ id: "osaka-jade", json: osakaJadeJson },
-	{ id: "palenight", json: palenightJson },
-	{ id: "rosepine", json: rosepineJson },
-	{ id: "solarized", json: solarizedJson },
-	{ id: "synthwave84", json: synthwave84Json },
-	{ id: "tokyonight", json: tokyonightJson },
-	{ id: "vercel", json: vercelJson },
-	{ id: "vesper", json: vesperJson },
-	{ id: "zenburn", json: zenburnJson },
+	{ id: "aura", name: "Aura", json: auraJson },
+	{ id: "ayu", name: "Ayu", json: ayuJson },
+	{ id: "carbonfox", name: "Carbonfox", json: carbonfoxJson },
+	{ id: "catppuccin", name: "Catppuccin", json: catppuccinJson },
+	{ id: "catppuccin-frappe", name: "Catppuccin Frappe", json: catppuccinFrappeJson },
+	{ id: "catppuccin-macchiato", name: "Catppuccin Macchiato", json: catppuccinMacchiatoJson },
+	{ id: "cobalt2", name: "Cobalt2", json: cobalt2Json },
+	{ id: "cursor", name: "Cursor", json: cursorJson },
+	{ id: "dracula", name: "Dracula", json: draculaJson },
+	{ id: "everforest", name: "Everforest", json: everforestJson },
+	{ id: "flexoki", name: "Flexoki", json: flexokiJson },
+	{ id: "github", name: "Github", json: githubJson },
+	{ id: "gruvbox", name: "Gruvbox", json: gruvboxJson },
+	{ id: "kanagawa", name: "Kanagawa", json: kanagawaJson },
+	{ id: "lucent-orng", name: "Lucent Orng", json: lucentOrngJson },
+	{ id: "material", name: "Material", json: materialJson },
+	{ id: "matrix", name: "Matrix", json: matrixJson },
+	{ id: "mercury", name: "Mercury", json: mercuryJson },
+	{ id: "monokai", name: "Monokai", json: monokaiJson },
+	{ id: "nightowl", name: "Nightowl", json: nightowlJson },
+	{ id: "nord", name: "Nord", json: nordJson },
+	{ id: "one-dark", name: "One Dark", json: oneDarkJson },
+	{ id: "opencode", name: "Opencode", json: opencodeJson },
+	{ id: "orng", name: "Orng", json: orngJson },
+	{ id: "osaka-jade", name: "Osaka Jade", json: osakaJadeJson },
+	{ id: "palenight", name: "Palenight", json: palenightJson },
+	{ id: "rosepine", name: "Rosepine", json: rosepineJson },
+	{ id: "solarized", name: "Solarized", json: solarizedJson },
+	{ id: "synthwave84", name: "Synthwave84", json: synthwave84Json },
+	{ id: "tokyonight", name: "Tokyonight", json: tokyonightJson },
+	{ id: "vercel", name: "Vercel", json: vercelJson },
+	{ id: "vesper", name: "Vesper", json: vesperJson },
+	{ id: "zenburn", name: "Zenburn", json: zenburnJson },
 ]
 
-const toDefinition = (id: string, raw: unknown): ThemeDefinition | null => {
-	if (!isThemeJson(raw)) return null
-	const json = raw as ThemeJson
-	return { id, name: json.name ?? id, source: json }
-}
-
-/** Load all bundled themes, indexed by id. Invalid entries are dropped. */
-export const loadBundledThemes = (): Map<string, ThemeDefinition> => {
-	const map = new Map<string, ThemeDefinition>()
-	for (const { id, json } of bundled) {
-		const def = toDefinition(id, json)
-		if (def) map.set(id, def)
-	}
-	return map
-}
+/** Load all bundled themes, indexed by id. */
+export const loadBundledThemes = (): Map<string, ThemeDefinition> =>
+	new Map(bundled.map(({ id, name, json }) => [id, { id, name, document: json as ThemeDocument }]))
 
 /**
  * Stub for user-supplied themes. A future release will load these from the

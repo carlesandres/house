@@ -241,38 +241,38 @@ flushes and opens the post-flush selection; `Ctrl+\` flushes an empty query and 
 
 ### 7.5 Theming
 
-Themes are opencode-derived JSON definitions resolved into the typed token surface in `apps/house/src/theme/types.ts`, then exposed through the `ColorPalette` singleton consumed by House UI components. Selection is via config/CLI and can be cycled at runtime. Reusable package components do not import that singleton: House adapters map its current values into a narrowed semantic theme prop on every render.
+**Every colour in the terminal interface comes from the active opencode theme.** House defines, adds and hard-codes none of its own. Where a theme leaves its background to the terminal, house lets it show through. The web pages house produces (`src/serve`, `src/markdown-html`) are separate and have their own colours.
 
-The semantic tokens are intentionally about UI role, not color names. When styling chrome, pick the token by meaning first and only then check how each bundled theme renders it.
+Themes are files in V2 of opencode's theme format. The [`@opencode/theme`](https://github.com/anomalyco/opencode/tree/dev/packages/theme) package resolves the active one into named tokens, which components read from the `colors` singleton (`apps/house/src/theme/colors.ts`). Anything that floats over the page reads `dialogColors()` instead: the same tokens with the theme's dialog overrides, on a background that is never see-through. Selection is via config/CLI and can be cycled at runtime. Reusable package components do not import that singleton: House adapters pass them the colours they need on every render, and those props have no defaults.
 
-| Token                  | Intended use                                                                                                                             |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `background`           | Main active pane background and base canvas.                                                                                             |
-| `backgroundPanel`      | Panel chrome and inactive pane background.                                                                                               |
-| `backgroundElement`    | Raised inner element background and active selection background.                                                                         |
-| `text`                 | Default readable UI text.                                                                                                                |
-| `textMuted`            | Secondary copy, labels, separators, disabled-looking metadata.                                                                           |
-| `border`               | Default pane and modal borders.                                                                                                          |
-| `borderActive`         | Focused/active border where a border itself carries state.                                                                               |
-| `borderSubtle`         | Low-contrast dividers and subdued separators.                                                                                            |
-| `selectedListItemText` | Foreground for selected list rows when a theme needs explicit contrast.                                                                  |
-| `primary`              | Brand/primary accent, strong emphasis, and selected foreground.                                                                          |
-| `secondary`            | Active contextual metadata: focused prompt marker, active filter chip, pending/discovery state, agent-like labels. Not generic emphasis. |
-| `accent`               | Decorative or alternate accent for uncommon UI highlights.                                                                               |
-| `error`                | Errors and destructive/failed states.                                                                                                    |
-| `warning`              | Warnings, caution, or needs-attention states.                                                                                            |
-| `success`              | Completed, confirmed, or positive states.                                                                                                |
-| `info`                 | Informational status distinct from active metadata.                                                                                      |
-| `syntax`               | Markdown and fenced-code `SyntaxStyle` scope map built from `markdown*` and `syntax*` theme tokens.                                      |
+Choose a token by what it means, never by which one looks closest. Do not read `hue` or `categorical` directly: those are raw palette steps with no meaning.
+
+| Token | Use in house |
+| --- | --- |
+| `background.base` | The active pane. |
+| `background.raised.base` | Header, footer, inactive panes, and code in a document. |
+| `background.action.primary.focused` with `text.action.primary.focused` | The row the keyboard is on, in the sidebar and in the command palette. Only this text colour is made to be read on that fill, so use it for everything in the row. |
+| `background.action.primary.selected` with `text.action.primary.selected` | The open file's row while the reader has the keyboard. |
+| `text.action.primary.base` | Every other row in those lists. |
+| `text.base` | Default text: the open file in the header, shortcut keys, front matter keys, dialog titles. |
+| `text.muted` | Secondary text: labels, separators, category headers (bold), hints, placeholders, parent folders, front matter values. |
+| `text.formfield.focused`, `text.formfield.base` | The filter or prompt field, while it is being edited and while it is not. |
+| `text.feedback.error`, `.warning`, `.success`, `.info` | Notices by their kind, failures, scan warnings, and scan progress (`info`). |
+| `border.base` | Pane and dialog borders, and the lines OpenTUI draws in a document: tables, rules and the bar beside a quote. |
+| `scrollbar.base` | The scrollbar's thumb. Its track is the pane's background. |
+| `background.selection`, `text.selection` | Text selected with the mouse. |
+| `markdown.*`, `syntax.*` | Document content, through `syntaxStyles()`. Never use UI tokens for it, or these for UI. |
+
+V2 has no token for three things, so house uses the nearest meaning:
+
+- **The layer that dims the page behind a dialog** is `background.base`, partly see-through (`scrimColor()`).
+- **The border of the scan warning popover** is `text.feedback.warning`, because V2 has a single border colour.
+- **A muted text colour on the focused row**: the row uses one text colour.
 
 Token application rules for common chrome patterns:
 
-- **Section/category headers inside palettes and lists** are organizational chrome, not active state — use `textMuted` (optionally bold).
-- **Pane frames** use `border`, not `borderActive`; full-frame accent borders are visually too loud. Pane focus is carried by the active pane body tint and local interaction chrome.
-- **Selected interactive rows** use `backgroundElement` for background in both active and inactive panes, and `selectedListItemText` for foreground. Bundled themes must keep those tokens visually distinct from pane backgrounds.
-- **Do not use `borderActive` for text labels** unless the text itself is acting as active chrome; it is primarily for focused borders.
-
-The raw theme token surface also includes markdown-specific tokens (`markdownHeading`, `markdownLink`, etc.) and fenced-code syntax tokens (`syntaxKeyword`, `syntaxString`, etc.). Use those through `colors.syntax` for rendered markdown instead of applying UI accent tokens to document content.
+- **Section/category headers inside palettes and lists** are organizational chrome, not active state — use `text.muted` (optionally bold).
+- **Pane frames** use `border.base` in both states; full-frame accent borders are visually too loud. Pane focus is carried by the active pane body tint and local interaction chrome.
 
 Terminal-background auto-detect (OSC 11 / `COLORFGBG` / fallback) is **deferred to beta** — see §12. Until that lands, users opt in via `--theme`.
 
@@ -349,12 +349,11 @@ apps/house/src/
 ├── io/readFile.ts         Effect.tryPromise wrapper around fs/promises.readFile
 ├── keymap/keymap.ts       KeyBinding<C> + parseChord/dispatch
 ├── keymap/browser.ts      browserBindings + BrowserCtx (single source for bindings + help)
-├── theme/types.ts         ColorPalette interface (§7.5 semantic tokens), ThemeId
-├── theme/themes/*.json    bundled opencode-derived theme definitions (dark + light tones)
+├── theme/types.ts         ThemeDefinition, Tone
+├── theme/themes/*.json    bundled opencode themes, in its V2 format (dark + light tones)
 ├── theme/loader.ts        list of the bundled themes
-├── theme/resolve.ts       theme JSON + tone → resolved tokens
 ├── theme/registry.ts      themeDefinitions, getThemeDefinition, isThemeId
-├── theme/colors.ts        mutable singleton `colors` + setActiveTheme
+├── theme/colors.ts        mutable singleton `colors` (§7.5 tokens) + setActiveTheme, syntaxStyles
 ├── markdown-html/         extractable safe HTML renderer, styles, Mermaid enhancer
 ├── serve/                 browser-preview shell, loopback server, reload, embedded assets
 ├── Browser.tsx            orchestration, focus, immediate filter input, reader, overlays
@@ -433,7 +432,7 @@ A benchmark script checks these against a fixture corpus checked into `apps/hous
 
 ### 10.2 Tests
 
-- The theme's tree-sitter scope map (`buildSyntaxMap` in `apps/house/src/theme/colors.ts`) has an entry for every markdown node type §5.1.3 promises. This is the integration surface we own; opentui's own test suite covers the renderer end. Regression-style tests for _our_ uses of `<markdown>` (e.g. the code-block invisibility bug in `apps/house/test/markdown-codeblock.test.tsx`) are kept as targeted coverage, not blanket per-node snapshots.
+- The theme's tree-sitter scope map (`syntaxStyles` in `apps/house/src/theme/colors.ts`) has an entry for every markdown node type §5.1.3 promises. This is the integration surface we own; opentui's own test suite covers the renderer end. Regression-style tests for _our_ uses of `<markdown>` (e.g. the code-block invisibility bug in `apps/house/test/markdown-codeblock.test.tsx`) are kept as targeted coverage, not blanket per-node snapshots.
 - Every keymap binding has at least one integration test (boot TUI, send keys, assert state).
 - Discovery edge cases covered: the file list matches real git (nested `.gitignore`, ignore files above the opened folder, `.git/info/exclude`, the global ignore file, `core.ignorecase`), hidden files, symlinks not followed, missing dir, empty dir.
 - Smoke test on the built standalone binary in CI.
@@ -488,7 +487,7 @@ Inline `// TODO(revisit: <topic>)` markers in the code point here from the relev
   - Trigger to revisit: a third interactive overlay/modal lands (search, filter, command palette), OR a real need for chord/count input emerges.
   - **Trigger status:** the third-overlay threshold has started to fire. Browser now owns a small single-`floatingOverlay` state machine (§7.6) so floating surfaces do not stack accidentally, but scoped keymap composition remains deferred until keyboard routing itself becomes hard to follow.
 
-- **Theme as a typed token interface — landed.** Implemented in `apps/house/src/theme/`: `ColorPalette` interface (the semantic tokens in §7.5), a `themeDefinitions` registry, and a mutable singleton `colors` consumers read directly. Modeled on ghui but at our smaller scale.
+- **Theme as a typed token interface — landed.** Implemented in `apps/house/src/theme/`: opencode's V2 tokens (§7.5), a `themeDefinitions` registry, and a mutable singleton `colors` consumers read directly. Modeled on ghui but at our smaller scale.
   - **Since landed:** 33 bundled themes with dark and light tones, `theme` / `tone` keys in the config file, and runtime cycling (`t` / `T`, `L`).
   - **Outstanding ghui machinery (still deferred):** `ThemeConfig` distinguishing fixed-vs-system mode, OS appearance auto-detect.
   - Trigger to revisit (system mode + auto-detect): a user explicitly asks for it. The other original trigger, the persistent config file, has fired: the global config file shipped.

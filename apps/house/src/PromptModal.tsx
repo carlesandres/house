@@ -9,12 +9,9 @@
  * See: docs/adr/0003-rename-basename-prompt.md
  */
 
-import { RGBA } from "@opentui/core"
-import { colors } from "./theme/colors.ts"
+import { dialogColors, scrimColor } from "./theme/colors.ts"
 import { middleTruncate } from "./ui/middleTruncate.ts"
 import { PromptRow } from "./PromptRow.tsx"
-
-const SCRIM = RGBA.fromInts(0, 0, 0, 150)
 
 export type PromptStatusKind = "error" | "warning"
 
@@ -52,7 +49,7 @@ const PromptStatusLine = ({
 		<text
 			wrapMode="none"
 			content={content}
-			style={{ fg: kind === "error" ? colors.error : colors.warning }}
+			style={{ fg: dialogColors().text.feedback[kind].base }}
 		/>
 	)
 }
@@ -70,6 +67,7 @@ export const PromptModal = ({
 	onInputReady,
 	inputEnabled = true,
 }: PromptModalProps) => {
+	const theme = dialogColors()
 	const overlayWidth = Math.min(viewportWidth - 4, 64)
 	const statusLines = status?.lines ?? []
 	const statusHeight = Math.max(1, statusLines.length)
@@ -94,7 +92,7 @@ export const PromptModal = ({
 			width={viewportWidth}
 			height={viewportHeight}
 			zIndex={20}
-			style={{ backgroundColor: SCRIM }}
+			style={{ backgroundColor: scrimColor() }}
 		>
 			<box
 				position="absolute"
@@ -104,23 +102,25 @@ export const PromptModal = ({
 				height={overlayHeight}
 				title={` ${title} `}
 				titleAlignment="left"
+				titleColor={theme.text.base}
 				paddingLeft={1}
 				paddingRight={1}
 				style={{
 					border: true,
-					borderColor: colors.textMuted,
+					borderColor: theme.border.base,
 					flexDirection: "column",
-					backgroundColor: colors.backgroundPanel,
+					backgroundColor: theme.background.base,
 				}}
 			>
 				{context !== undefined && context.length > 0 && (
 					<text
 						wrapMode="none"
 						content={middleTruncate(context, rowWidth)}
-						style={{ fg: colors.textMuted }}
+						style={{ fg: theme.text.muted }}
 					/>
 				)}
 				<PromptRow
+					theme={theme}
 					query={query}
 					editing={inputEnabled}
 					placeholder={placeholder}
@@ -136,7 +136,7 @@ export const PromptModal = ({
 						<PromptStatusLine key={i} kind={status.kind} text={line} width={rowWidth} />
 					))
 				)}
-				<text wrapMode="none" content={fit(hints, rowWidth)} style={{ fg: colors.textMuted }} />
+				<text wrapMode="none" content={fit(hints, rowWidth)} style={{ fg: theme.text.muted }} />
 			</box>
 		</box>
 	)
