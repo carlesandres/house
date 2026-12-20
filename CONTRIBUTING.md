@@ -198,7 +198,7 @@ Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ct
 
 ## Themes
 
-Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it.
+Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it. `bun run lint` fails on a colour written in the code, and `apps/house/test/theme-coverage.test.tsx` fails on one that OpenTUI falls back to.
 
 The themes in `apps/house/src/theme/themes/` are in V2 of opencode's theme format. `apps/house/dev/convert-themes.ts` makes them from the V1 files in `apps/house/dev/themes-v1/`, with `migrateV1` from `@opencode/theme`, so don't edit them by hand: `convert-themes.test.ts` converts them again, without downloading anything, and fails when a file differs. The V1 files are house's copies of opencode's themes, not exact ones: house removed the colours it did not use, and in June 2026 changed a few in aura, carbonfox, lucent-orng, nightowl, orng, solarized and vesper (commit `323bc50`). The converter needs twelve of the removed ones, `diff*`, so the script derives them from the same theme; house does not show them.
 

@@ -30,7 +30,11 @@
 		},
 		"format:check": {},
 		"lint": {
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.oxlintrc.json"]
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/.oxlintrc.json",
+				"$TURBO_ROOT$/dev/oxlint-theme-colors.mjs"
+			]
 		},
 		"npm:pack": {
 			"dependsOn": ["build:npm-main"],
@@ -47,7 +51,13 @@
 			"cache": false,
 			"persistent": true
 		},
-		"test": {},
+		"test": {
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/.oxlintrc.json",
+				"$TURBO_ROOT$/dev/oxlint-theme-colors.mjs"
+			]
+		},
 		"test:preview": {
 			"cache": false
 		},

@@ -274,6 +274,8 @@ Token application rules for common chrome patterns:
 - **Section/category headers inside palettes and lists** are organizational chrome, not active state — use `text.muted` (optionally bold).
 - **Pane frames** use `border.base` in both states; full-frame accent borders are visually too loud. Pane focus is carried by the active pane body tint and local interaction chrome.
 
+Two checks enforce the rule. The lint rule `theme/no-hard-coded-color` (`dev/oxlint-theme-colors.mjs`) fails on a colour written in the code. `apps/house/test/theme-coverage.test.tsx` draws the screens and fails on a colour the theme does not have, which also catches OpenTUI's own default colours.
+
 Terminal-background auto-detect (OSC 11 / `COLORFGBG` / fallback) is **deferred to beta** — see §12. Until that lands, users opt in via `--theme`.
 
 Visual direction is **typographic**: generous whitespace, light accents, lots of contrast on headings. Glow's dense background-bar style is a workaround for constrained renderers — we are not constrained.
