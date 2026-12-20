@@ -2,4 +2,4 @@
 "@carlesandres/house": minor
 ---
 
-Every colour in the terminal now comes from the theme you chose, read from opencode's newer theme format. Dialogs are solid in see-through themes such as `lucent-orng`, the page behind them dims in the theme's own colour, and the scrollbar, mouse selection, selected file and footer messages now follow the theme too.
+Every colour in the terminal now comes from the theme you chose, read from opencode's newer theme format. The selected row is much easier to see, `lucent-orng` lets your terminal's own background show through as its theme asks, and dialogs, the dimmed page behind them, the scrollbar, mouse selection and footer messages all follow the theme.
