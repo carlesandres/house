@@ -4,7 +4,7 @@ import { themeDefinitions } from "../theme/registry.ts"
 export const FILE_NAVIGATOR_ORDERS = ["tree", "recently-modified"] as const
 export type FileNavigatorOrder = (typeof FILE_NAVIGATOR_ORDERS)[number]
 
-/** Where the reader column sits in its pane when wrapping is enabled. `c` steps through these. */
+/** Where the reader column sits in its pane when wrapping is enabled. `a` steps through these. */
 export const READER_ALIGNS = ["left", "center"] as const
 export type ReaderAlign = (typeof READER_ALIGNS)[number]
 

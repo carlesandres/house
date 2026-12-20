@@ -185,7 +185,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		id: "reader.align.cycle",
 		group: "Global",
 		description: "Toggle reader alignment (left / center)",
-		keys: ["c"],
+		keys: ["a"],
 		run: (c) => c.cycleAlign(),
 	},
 	{

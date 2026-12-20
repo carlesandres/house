@@ -2269,14 +2269,14 @@ describe("Browser — reader right edge", () => {
 			})
 		}
 
-		test("c switches between center and left without a notice while wrap is on", async () => {
+		test("a switches between center and left without a notice while wrap is on", async () => {
 			await open(withFrontmatter, WIDE)
 			const left = setup!.captureCharFrame()
 			expect(margins(WIDE, true).left).toBe(1)
-			await press("c")
+			await press("a")
 			expectCentred(WIDE, true)
 			expect(setup!.captureCharFrame()).not.toContain(NOTICE)
-			await press("c")
+			await press("a")
 			expect(setup!.captureCharFrame()).toBe(left)
 		})
 
@@ -2284,7 +2284,7 @@ describe("Browser — reader right edge", () => {
 			const content = `---\nstatus: draft\n---\n${"ab ".repeat(100)}Z`
 			await open(content, WIDE, { initialWrap: false, disableNoticeAutoClear: true })
 			const before = readerRows(WIDE, true)
-			await press("c")
+			await press("a")
 			expect(setup!.captureCharFrame()).toContain(NOTICE)
 			expect(readerRows(WIDE, true)).toEqual(before)
 
@@ -2296,9 +2296,55 @@ describe("Browser — reader right edge", () => {
 
 		test("with wrap off, going back to left shows no notice", async () => {
 			await open("ab ab", WIDE, { initialWrap: false, initialAlign: "center" })
-			await press("c")
+			await press("a")
 			expect(setup!.captureCharFrame()).not.toContain(NOTICE)
 		})
+
+		test("a only changes the alignment, and shift+a only toggles the files", async () => {
+			let toggles = 0
+			await open(body, WIDE, { onToggleAll: () => (toggles += 1) })
+			await press("a")
+			expectCentred(WIDE, true)
+			expect(toggles).toBe(0)
+			await act(async () => {
+				setup!.mockInput.pressKey("a", { shift: true })
+			})
+			await stepFrame(setup!.renderOnce)
+			expect(toggles).toBe(1)
+			expectCentred(WIDE, true)
+		})
+
+		for (const { name, key, modifiers } of [
+			{ name: "filter", key: "/", modifiers: {} },
+			{ name: "command palette", key: "p", modifiers: { ctrl: true } },
+			{ name: "new file prompt", key: "n", modifiers: { shift: true } },
+			{ name: "rename prompt", key: "r", modifiers: { shift: true } },
+		]) {
+			test(`a types the letter in the ${name} and leaves the alignment alone`, async () => {
+				const editor = process.env.EDITOR
+				process.env.EDITOR = "true"
+				try {
+					// The filter matches this name fuzzily, so "banana" on screen is the typed text.
+					await open(body, WIDE, { root: makeFiles(["b-anana.md"]) })
+					await act(async () => {
+						setup!.mockInput.pressKey(key, modifiers)
+					})
+					await stepFrame(setup!.renderOnce)
+					for (const letter of "banana") await press(letter)
+					await waitForFrame((frame) => frame.includes("banana"))
+					await act(async () => {
+						setup!.mockInput.pressEscape()
+					})
+					await waitForFrame(
+						(frame) => (name === "filter" || !frame.includes("banana")) && frame.includes("ab ab"),
+					)
+					expect(margins(WIDE, true).left).toBe(1)
+				} finally {
+					if (editor === undefined) delete process.env.EDITOR
+					else process.env.EDITOR = editor
+				}
+			})
+		}
 
 		test("center neither clips nor shifts text in a pane no wider than the column", async () => {
 			const content = `---\nsummary: ${"ab ".repeat(50)}Y\n---\n${paragraphs(30, 120)}`

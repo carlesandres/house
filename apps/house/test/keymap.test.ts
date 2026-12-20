@@ -297,20 +297,29 @@ describe("browserBindings — discovery.toggleAll", () => {
 		expect(cycled).toBe(1)
 	})
 
-	test("c and its palette command step the reader alignment; ctrl+c still quits", async () => {
+	test("a and its palette command step the reader alignment; shift+a only toggles files", async () => {
 		const { buildCommands } = await import("../src/commands/buildCommands.ts")
 		const calls: string[] = []
-		const ctx = stubCtx({ cycleAlign: () => calls.push("align"), quit: () => calls.push("quit") })
-		dispatch(browserBindings, ctx, k("c"))
-		dispatch(browserBindings, ctx, k("c", { ctrl: true }))
+		const ctx = stubCtx({
+			cycleAlign: () => calls.push("align"),
+			toggleAll: () => calls.push("files"),
+		})
+		dispatch(browserBindings, ctx, k("a"))
+		expect(calls).toEqual(["align"])
+		dispatch(browserBindings, ctx, k("a", { shift: true }))
+		expect(calls).toEqual(["align", "files"])
 		const command = buildCommands(ctx).find((c) => c.id === "reader.align.cycle")
 		expect(command).toMatchObject({
 			title: "Toggle reader alignment (left / center)",
 			category: "View",
-			shortcut: "c",
+			shortcut: "a",
 		})
 		command?.run()
-		expect(calls).toEqual(["align", "quit", "align"])
+		expect(calls).toEqual(["align", "files", "align"])
+	})
+
+	test("plain c is unbound", () => {
+		expect(dispatch(browserBindings, stubCtx(), k("c"))).toBeNull()
 	})
 
 	test("the scan warning command exists only while there is a warning", async () => {

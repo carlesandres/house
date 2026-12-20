@@ -155,7 +155,7 @@ Precedence, highest to lowest:
 
 `width` is the fixed reader width used when wrapping is enabled. `wrap` controls startup mode; press `w` in the TUI to toggle reader wrapping for the current session without editing config.
 
-`align` sets where the reader column sits when wrapping is enabled: `left` (default) against the left edge of the reader pane, or `center` with equal margins. Lines inside the column stay left-aligned. Press `c` in the TUI to switch for the current session without editing config. With wrapping off, the text fills the pane, so `align` has no visible effect.
+`align` sets where the reader column sits when wrapping is enabled: `left` (default) against the left edge of the reader pane, or `center` with equal margins. Lines inside the column stay left-aligned. Press `a` in the TUI to switch for the current session without editing config. With wrapping off, the text fills the pane, so `align` has no visible effect.
 
 `autoHideSidebar` hides the sidebar when you explicitly open a selected file with `↵`, `→`, `l`,
 the command palette, or a matching filter Return. Selection movement still previews files without
@@ -179,7 +179,7 @@ The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command pal
 | `s`            | Toggle sidebar visibility                                   |
 | `?` / `ctrl+p` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
 | `w`            | Toggle reader wrap                                          |
-| `c`            | Toggle reader alignment (left / center); shows when wrap is on |
+| `a`            | Toggle reader alignment (left / center); shows when wrap is on |
 | `O`            | Open current file in browser as HTML                        |
 | `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence; if neither is set or both are empty, the first of `vim`, `nano`, `vi` that is installed) |
 | `N`            | Prompt for a name, create an empty markdown file at the discovery root, then open it in your editor (same choice as `E`) |
