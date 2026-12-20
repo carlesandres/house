@@ -5655,6 +5655,58 @@ describe("Browser — command palette", () => {
 	})
 })
 
+describe("Browser — click in the reader", () => {
+	const FILES = ["a.md", "b.md", "c.md"]
+	const text = (name: string) =>
+		Array.from({ length: 80 }, (_, i) => `${name}-line${String(i).padStart(2, "0")}`).join("\n\n")
+
+	const openAndClickReader = async (before: () => void = () => {}) => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(FILES)}
+					readFile={makeReader(Object.fromEntries(FILES.map((name) => [name, text(name)])))}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrameContaining("a.md-line00")
+		await act(async () => before())
+		await stepFrame(setup!.renderOnce)
+		await act(async () => {
+			await setup!.mockMouse.click(VIEWPORT.width - 10, 10)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	const press = async (key: string) => {
+		await act(async () => {
+			setup!.mockInput.pressKey(key)
+		})
+		await stepFrame(setup!.renderOnce)
+	}
+
+	test("regression: the first j scrolls the open file instead of selecting the next one", async () => {
+		await openAndClickReader()
+		await press("j")
+		const frame = await waitForFrame((next) => !next.includes("a.md-line00"))
+		expect(readerTitleContains(frame, "a.md")).toBe(true)
+		expect(frame).not.toContain("a.md-line00")
+		expect(frame).toContain("a.md-line05")
+	})
+
+	test("leaves the filter as Tab does, so j scrolls and / opens the filter again", async () => {
+		await openAndClickReader(() => setup!.mockInput.pressKey("/"))
+		await press("j")
+		const scrolled = await waitForFrame((frame) => !frame.includes("a.md-line00"))
+		expect(scrolled).toContain("a.md-line05")
+		await press("/")
+		await press("b")
+		expect(await waitForFrameContaining("b.md-line00")).toContain("> b")
+	})
+})
+
 describe("Browser — updateNotice", () => {
 	const TEXT = "update available: 0.5.0 (current 0.4.0)"
 
