@@ -56,6 +56,10 @@ const annotations: Record<string, Annotation> = {
 	},
 	"reader.back": { title: "Back to sidebar", category: "Navigation" },
 	"reader.wrap.toggle": { title: "Toggle reader wrap", category: "View" },
+	"reader.align.cycle": {
+		category: "View",
+		keywords: ["align", "centre", "column", "margins"],
+	},
 	"reader.prevFile": { title: "Previous file", category: "Navigation" },
 	"reader.nextFile": { title: "Next file", category: "Navigation" },
 	"serve.current": { title: "Open in browser", category: "File" },

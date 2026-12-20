@@ -58,6 +58,7 @@ const makeCtx = (o: CtxOverrides = {}): BrowserCtx => ({
 	clearAndOpenFilter: noop,
 	openPalette: noop,
 	toggleWrap: noop,
+	cycleAlign: noop,
 	cycleTheme: noop,
 	toggleTone: noop,
 	cycleOrder: noop,
