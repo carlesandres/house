@@ -684,8 +684,11 @@ describe("release", () => {
 		expect(setups).toEqual(["verify", "build-binary", "verify-published"])
 		// The parser keeps the last of two equal keys; GitHub refuses the file.
 		expect(repoFile(".github/workflows/publish.yml").match(/no-cache:/g)).toHaveLength(3)
-		// setup-node caches by itself when package.json names npm as the package manager.
-		expect(JSON.parse(repoFile("package.json")).packageManager).toStartWith("pnpm@")
+		// setup-node caches by itself when package.json's devEngines.packageManager or packageManager
+		// names npm.
+		const manifest = JSON.parse(repoFile("package.json"))
+		expect(manifest.packageManager).toStartWith("pnpm@")
+		expect(manifest.devEngines?.packageManager).toBeUndefined()
 	})
 
 	test("dry-runs publish.yml's exact npm publish steps on the version commit without a publish token", () => {
