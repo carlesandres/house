@@ -241,9 +241,12 @@ DESIGN.md §12 records design choices we deferred and the trigger that should br
 
 ### Pictures of what changed
 
-A PR that changes app code shows what a user sees before and after it, in its description. App code is the source that ships: `src/` of `apps/house` and of the packages in `packages/`, which are bundled into house, without test files. Tests, `dev/` scripts, docs, workflows, changesets and `package.json` or lockfile updates are not app code. The `pr-pictures` check (`.github/workflows/pr-pictures.yml`, logic in `apps/house/dev/check-pr-pictures.ts`) enforces this and passes at once on a PR that changes no app code.
+A PR that changes app code shows what a user sees, in its description. App code is the source that ships: `src/` of `apps/house` and of the packages in `packages/`, which are bundled into house, without test files. The `pr-pictures` check (`.github/workflows/pr-pictures.yml`, logic in `apps/house/dev/check-pr-pictures.ts`) passes at once on a PR that changes no app code. Otherwise it needs one of these, outside HTML comments (`<!-- -->`), so the template's examples never pass:
 
-Run the same steps, with the same sample files and window size, on a commit of the base branch and on your PR, and name both commits, each on its own line:
+- a picture or video uploaded to GitHub, in any layout: an image, an `<img>` or `<video>` tag, or a bare link to the upload. Save the description in `body.md` and run `gh pr edit <number> --body-file body.md --attach ./before.png --attach ./after.png` (your gh must list `--attach` in `gh pr edit --help`), which uploads each file and replaces its path, or drag the file into the description on github.com. A path to a file on your machine is not a picture: nobody else can open it. Never commit captures.
+- a line such as `No visual change: only renames an internal function`, with the real reason. The reviewer blocks on a reason that isn't true.
+
+Take the pictures with the same steps, sample files and window size on a commit of the base branch and on your PR, and name both commits, each on its own line:
 
 ```markdown
 - **Before:** `<commit on the base branch, or none for a new screen>`
@@ -252,15 +255,9 @@ Run the same steps, with the same sample files and window size, on a commit of t
 ![<what the picture shows>](./after.png)
 ```
 
-- **Before** must be a commit of the base branch, such as the one your branch starts from (`git merge-base origin/main HEAD`). A commit of an earlier version of your own PR is not a Before. Write `none` for a screen that didn't exist.
-- **After** must be a commit of your PR, and the app code must not have changed since: later commits that change only tests or docs need no new pictures, but any app code change does, including one that comes in when you merge `main` into your branch. The check lists the files that changed.
-- At least one picture must be uploaded to GitHub and embedded. A path to a file on your machine is not a picture: nobody else can open it. Upload with gh, which replaces `./after.png` in the description with the uploaded picture: save the description in `body.md` and run `gh pr edit <number> --body-file body.md --attach ./before.png --attach ./after.png` (your gh must list `--attach` in `gh pr edit --help`). You can also drag a picture into the description on github.com. Never commit captures.
+The check does not read these lines or look at the pictures: the reviewer checks that Before is on the base branch and that the pictures show the PR's current app code.
 
-If app code changed but nothing a user sees did, write the reason on a line of its own instead, in a few words a reviewer can check, for example `No visual change: only renames an internal function`. The reviewer blocks on a reason that isn't true. The check refuses a reason that says no app code changed, since it only asks when some did.
-
-Text inside HTML comments (`<!-- -->`) and code blocks doesn't count, so the template's own examples never pass the check. The check runs again when you push, and when you edit the description or change the base branch. Rerunning an old run from the Actions page reads the description as it was then, so edit the description instead. In a stacked PR, Before is a commit of the PR below; when that one is merged and your base becomes `main`, the check fails until you take the Before pictures again on `main`.
-
-The version PR (`changeset-release/main`) changes no app code; `pr-pictures` never starts on it, so `ci.yml`'s `release-status` job reports it as passed once `version-pr-scope` has checked the PR's files. Dependabot's updates change only `package.json` files and the lockfile, so they pass without pictures; if an update changes what users see, add pictures by hand. The check runs the PR's own copy of the workflow, as every `pull_request` workflow does, so a PR that edits it can change what it checks: review changes to it like any workflow change.
+The check runs again when you push, edit the description or change the base branch. The version PR (`changeset-release/main`) never starts it, so `ci.yml`'s `release-status` job reports it as passed once `version-pr-scope` has checked the PR's files. The check runs the PR's own copy of the workflow, as every `pull_request` workflow does, so review changes to it like any workflow change.
 
 ## Preview server security
 

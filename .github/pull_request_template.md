@@ -14,9 +14,11 @@ Thanks for the contribution. A few quick checks before you submit:
 ## Pictures
 
 <!--
-Required when the PR changes app code (`src/` of apps/house or packages/*); the pr-pictures check
-enforces it. Run the same steps on a commit of the base branch and on this PR, then write, each on
-its own line and outside this comment:
+Required when the PR changes app code (`src/` of apps/house or packages/*): the pr-pictures check
+needs a picture or video uploaded to GitHub in this description, or a No visual change line.
+
+Take the same picture on a commit of the base branch and on this PR, and name both commits, each on
+its own line and outside this comment. The check does not read them; the reviewer does:
 
 - **Before:** `<commit on the base branch, or none for a new screen>`
 - **After:** `<commit of this PR>`
@@ -30,7 +32,7 @@ or drag them into the description on github.com. A path to a file on your machin
 If nothing a user sees changed, write a line like this instead, with the real reason:
 No visual change: only renames an internal function
 
-Delete this section when the PR changes no app code. CONTRIBUTING.md, "Pictures of what changed", has the rules.
+Delete this section when the PR changes no app code. CONTRIBUTING.md, "Pictures of what changed", says more.
 -->
 
 ## Test plan

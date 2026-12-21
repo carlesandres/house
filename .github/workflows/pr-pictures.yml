@@ -1,8 +1,8 @@
 name: pr-pictures
 
-# A pull request that changes app code must show before/after pictures in its description, or say
-# why nothing a user sees changed (CONTRIBUTING.md, "Pictures of what changed"). The logic and its
-# tests are in apps/house/dev/check-pr-pictures.ts.
+# A pull request that changes app code must have a picture uploaded to GitHub in its description, or
+# say why nothing a user sees changed (CONTRIBUTING.md, "Pictures of what changed"). The logic is in
+# apps/house/dev/check-pr-pictures.ts, its tests in apps/house/test/check-pr-pictures.test.ts.
 #
 # Its own workflow, so that editing a description reruns only this. "edited" covers changes to the
 # description and to the base branch. No path filter: a required check that never starts blocks the
@@ -12,7 +12,7 @@ name: pr-pictures
 #
 # The repo is public: pull_request only, read-only token, no secret. The description, title and
 # branch names are untrusted, so the script reads them from the event file, never through an
-# expression.
+# expression, and never prints them.
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, edited]
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # All branches, to check that Before is on the base branch and After is in this pull request.
+      # Full history, so git can find where the pull request leaves its base branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
