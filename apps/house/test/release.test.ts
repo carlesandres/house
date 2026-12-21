@@ -677,7 +677,8 @@ describe("release", () => {
 				expect([id, uses, step.with?.cache]).toEqual([id, uses, undefined])
 				if (uses.startsWith("oven-sh/setup-bun@")) {
 					setups.push(id)
-					expect([id, step.with?.["no-cache"]]).toEqual([id, true])
+					// YAML reads `true` as a boolean, whatever WorkflowStep says.
+					expect([id, step.with?.["no-cache"] as unknown]).toEqual([id, true])
 				}
 			}
 		}
