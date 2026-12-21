@@ -10,8 +10,8 @@ import { existsSync } from "node:fs"
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, stat, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { resolveThemeDocument, type ResolvedTheme } from "@opencode/theme/tui"
 import { getThemeDefinition } from "../src/theme/registry.ts"
-import { resolveTheme } from "../src/theme/resolve.ts"
 
 const VHS_VERSION = "2.0.1"
 /** Records with another VHS version, for trying one out. */
@@ -21,13 +21,13 @@ const CAPTIONS_ENV = "HOUSE_DEMO_CAPTIONS"
 
 /** The theme on screen when the tape takes its still, and the tokens that must be there exactly. */
 const STILL_THEME = "osaka-jade"
-const STILL_TOKENS = [
-	"background",
-	"backgroundPanel",
-	"text",
-	"textMuted",
-	"markdownHeading",
-] as const
+const stillTokens = (theme: ResolvedTheme) => ({
+	"background.base": theme.background.base,
+	"background.raised.base": theme.background.raised.base,
+	"text.base": theme.text.base,
+	"text.muted": theme.text.muted,
+	"markdown.heading": theme.markdown.heading,
+})
 
 /** The README shows the image about 830 px wide. Lower quality leaves ghosts on dark backgrounds. */
 const WEBP_WIDTH = 1000
@@ -125,7 +125,7 @@ const demoEnv = (bin: string): Record<string, string | undefined> => ({
 const checkStillColours = (still: string): void => {
 	const theme = getThemeDefinition(STILL_THEME)
 	if (theme === undefined) throw new Error(`no theme ${STILL_THEME}`)
-	const expected = resolveTheme(theme.source, "dark")
+	const expected = stillTokens(resolveThemeDocument(theme.document, "dark"))
 	const decoded = Bun.spawnSync(
 		["ffmpeg", "-loglevel", "error", "-i", still, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
 		{ maxBuffer: Number.POSITIVE_INFINITY },
@@ -140,9 +140,11 @@ const checkStillColours = (still: string): void => {
 		const colour = pixels.readUIntBE(i, 3)
 		counts.set(colour, (counts.get(colour) ?? 0) + 1)
 	}
-	for (const token of STILL_TOKENS) {
-		const hex = expected[token]
-		const count = counts.get(Number.parseInt(hex.slice(1), 16)) ?? 0
+	for (const [token, color] of Object.entries(expected)) {
+		const [r, g, b] = color.toInts()
+		const value = (r << 16) | (g << 8) | b
+		const hex = `#${value.toString(16).padStart(6, "0")}`
+		const count = counts.get(value) ?? 0
 		console.log(`${STILL_THEME} ${token} ${hex}: ${count} pixels`)
 		if (count === 0) throw new Error(`${token} ${hex} is not in the still: colours are wrong`)
 	}

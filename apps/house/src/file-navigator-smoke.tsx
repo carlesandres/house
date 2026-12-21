@@ -10,6 +10,7 @@ import type {
 	FileNavigatorHandle,
 	FileNavigatorSnapshot,
 } from "@house/ui/file-navigator"
+import { navigatorColors } from "./Sidebar.tsx"
 
 const timeoutMs = 10_000
 
@@ -76,6 +77,7 @@ export const runFileNavigatorSmoke = async (): Promise<void> => {
 				height={10}
 				active
 				visible
+				appearance={navigatorColors(true)}
 				onSnapshot={() => snapshotCount++}
 				onDiagnostic={(diagnostic) => diagnostics.push(diagnostic)}
 			/>,

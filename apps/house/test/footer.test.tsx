@@ -1,11 +1,12 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import { RGBA } from "@opentui/core"
+import type { RGBA } from "@opentui/core"
 import { testRender } from "@opentui/react/test-utils"
 import { act, type ComponentProps } from "react"
 import { Footer } from "../src/Footer.tsx"
 import type { KeyBinding } from "../src/keymap/keymap.ts"
 import type { NoticeKind } from "../src/notice.ts"
 import { colors } from "../src/theme/colors.ts"
+import { frameLanded } from "../../../packages/ui/test/helpers/frame-landed.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -27,6 +28,7 @@ const stepFrame = async (renderOnce: () => Promise<void>) => {
 		await renderOnce()
 		await new Promise<void>((resolve) => setTimeout(resolve, 1))
 	})
+	await frameLanded(setup!)
 }
 
 type FooterOverrides = Partial<ComponentProps<typeof Footer<null>>>
@@ -66,7 +68,7 @@ describe("Footer", () => {
 	test("shows a scan warning as bold text in the warning colour, without its details", async () => {
 		expect(await renderFooter(80, { discoveryStatus: WARNING })).toBe("! · ? help  q quit")
 		const mark = setup!.captureSpans().lines[0]!.spans.find((span) => span.text.includes("!"))
-		expect(mark?.fg.equals(RGBA.fromHex(colors.warning))).toBe(true)
+		expect(mark?.fg.equals(colors.text.feedback.warning.base)).toBe(true)
 		expect(mark?.attributes).toBe(1)
 	})
 
@@ -139,11 +141,14 @@ describe("Footer", () => {
 
 	test("an Error Notice uses the theme's error colour", async () => {
 		const fg = await noticeColor("error", "copy failed: no clipboard tool found")
-		expect(fg?.equals(RGBA.fromHex(colors.error))).toBe(true)
+		expect(fg?.equals(colors.text.feedback.error.base)).toBe(true)
 	})
 
-	test.each(["success", "info"] as const)("a %s Notice uses the primary colour", async (kind) => {
-		const fg = await noticeColor(kind, "created notes.md")
-		expect(fg?.equals(RGBA.fromHex(colors.primary))).toBe(true)
-	})
+	test.each(["success", "info"] as const)(
+		"a %s Notice uses the theme's colour for it",
+		async (kind) => {
+			const fg = await noticeColor(kind, "created notes.md")
+			expect(fg?.equals(colors.text.feedback[kind].base)).toBe(true)
+		},
+	)
 })

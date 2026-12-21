@@ -1,12 +1,13 @@
 import { readdir } from "node:fs/promises"
 import { resolve } from "node:path"
+import pkg from "../package.json" with { type: "json" }
 import { noticeSection, thirdPartyNotices } from "./opentui-native.ts"
 
 /**
  * Licence texts house ships in THIRD_PARTY_NOTICES that no build input carries: Bun's, the LGPL
- * texts of the libraries Bun links statically, and the two uucode licences OpenTUI's copy leaves
- * out. dev/update-third-party-licenses.ts writes them, with sources.json recording where each one
- * came from and its SHA-256 (ADR 0006).
+ * texts of the libraries Bun links statically, the two uucode licences OpenTUI's copy leaves out,
+ * and opencode's, which its npm package leaves out. dev/update-third-party-licenses.ts writes them,
+ * with sources.json recording where each one came from and its SHA-256 (ADR 0006).
  */
 export const VENDORED_LICENSES_DIR = resolve(import.meta.dir, "third-party-licenses")
 export const VENDORED_SOURCES = "sources.json"
@@ -69,7 +70,18 @@ export const UUCODE_LICENSES = [
 	},
 ] as const satisfies readonly VendoredLicense[]
 
-export const VENDORED_LICENSES: readonly VendoredLicense[] = [...BUN_LICENSES, ...UUCODE_LICENSES]
+/** Covers both the bundled themes and the package that reads them, at the release house depends on. */
+export const OPENCODE_LICENSE = {
+	file: "LICENSE-OPENCODE",
+	component: "opencode: house's themes, and @opencode/theme",
+	url: () => raw("anomalyco/opencode", `v${pkg.dependencies["@opencode/theme"]}`, "LICENSE"),
+} as const satisfies VendoredLicense
+
+export const VENDORED_LICENSES: readonly VendoredLicense[] = [
+	...BUN_LICENSES,
+	...UUCODE_LICENSES,
+	OPENCODE_LICENSE,
+]
 
 export const sha256Hex = (text: string): string =>
 	new Bun.CryptoHasher("sha256").update(text).digest("hex")
@@ -193,5 +205,10 @@ under these notices.
 
 ${bunNotices(options.houseVersion, options.runtime, texts)}
 ${part("Part 2: OpenTUI's native library")}
-${opentui}`
+${opentui}
+${part("Part 3: opencode's themes")}
+house's themes come from opencode (https://github.com/anomalyco/opencode), converted to its
+newer theme format, and house reads them with opencode's @opencode/theme package.
+
+${noticeSection(OPENCODE_LICENSE.component, OPENCODE_LICENSE.file, texts.get(OPENCODE_LICENSE.file)!)}`
 }

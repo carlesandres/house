@@ -23,7 +23,7 @@ Notes for AI assistants (and humans) working in this repo. This file is about *t
 - Scalar options (CLI + env + file initial values) are declared in `apps/house/src/config/options.ts` via `@house/options`. Add the spec there and thread layers through `loadConfig`. Browser holds a session for runtime wrap/theme/tone; file-policy keys persist via `persistHouseOption`. Do not add per-key parse helpers for catalog keys. Lists (`show`, `extensions`) stay on Effect Config. The package itself stays agnostic of TOML, Commander, and Effect ConfigProvider.
 - `TODO(revisit: <topic>)` markers in source point back at `DESIGN.md` §12. `grep -r 'TODO(revisit:' apps/house/src/` lists them.
 - Bindings live in `apps/house/src/keymap/browser.ts` as data. Adding a key: append a `KeyBinding`; the command palette and the footer's two shortcuts derive from the same array. Reserved keys (`r`, and §7.3’s remaining reservations) are off-limits in v1; `/` is the filter opener.
-- Themes resolve into typed semantic tokens (`apps/house/src/theme/types.ts`) consumed via the mutable singleton `colors`. Pattern lifted from ghui at small scale; do not introduce React Context for theme. Before adding or changing token usage, check DESIGN.md §7.5's token table and choose by semantic role, not by a single theme's color.
+- Themes resolve into opencode's typed V2 tokens (`ResolvedTheme` from `@opencode/theme`), consumed via the mutable singleton `colors` in `apps/house/src/theme/colors.ts`. Pattern lifted from ghui at small scale; do not introduce React Context for theme. Before adding or changing token usage, check DESIGN.md §7.5's token table and choose by semantic role, not by a single theme's color.
 - The Browser is the only non-serve render target. `@house/ui/file-navigator` owns scanner membership,
   filtering, and selection; its rendered collection is always the projection of the discovered pool and
   query. Do not imperatively push entries into the generic `@house/ui/sidebar`. See `DESIGN.md` §7.4
@@ -40,6 +40,8 @@ If `bun dev` and `bun run dev` seem to differ, check for stale watcher processes
 For fenced code blocks, rely on opentui's built-in `<markdown>` renderer and keep `apps/house/test/markdown-codeblock.test.tsx` covering tagged fences. Do not replace the markdown renderer or reintroduce a broad `renderNode` override unless DESIGN.md §12's custom-renderer trigger has fired.
 
 Write tests as if the machine is slow. Don't assume a scan, a timer or a render finishes within a set time: wait for the result you're about to assert, with a polling wait such as `waitFor`, and let the wait's limit only decide when to give up. A fixed sleep is allowed only to show that something does *not* happen. `renderer.idle()` covers rendering only, not file-system scans. When reviewing tests, treat a sleep or `idle()` followed by an assertion on scanned or debounced results as a bug, even if the test passes.
+
+OpenTUI sends a frame over several event-loop turns, and `captureCharFrame()` or `captureSpans()` throws `OutputBusy` in between. `act()` can return in the middle of a frame, so after `act()` await `frameLanded(setup)` (`packages/ui/test/helpers/frame-landed.ts`) before you capture.
 
 ## termctrl
 

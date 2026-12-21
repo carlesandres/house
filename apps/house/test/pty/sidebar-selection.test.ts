@@ -13,8 +13,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { rgbToHex } from "@opentui/core"
+import { resolveThemeDocument } from "@opencode/theme/tui"
 import { launchTerminal, type Session } from "tuistory"
-import { resolveTheme } from "../../src/theme/resolve.ts"
 import { getThemeDefinition } from "../../src/theme/registry.ts"
 
 const HOUSE_ENTRY = new URL("../../src/index.tsx", import.meta.url).pathname
@@ -23,8 +24,8 @@ const RUN = process.env.HOUSE_PTY === "1"
 setDefaultTimeout(20_000)
 
 const theme = getThemeDefinition("opencode")!
-const resolved = resolveTheme(theme.source, "dark")
-const selectedRowBg = resolved.backgroundElement
+const resolved = resolveThemeDocument(theme.document, "dark")
+const selectedRowBg = rgbToHex(resolved.background.action.primary.focused)
 
 const tempDirs: string[] = []
 const sessions: Session[] = []

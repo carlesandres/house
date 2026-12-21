@@ -102,7 +102,7 @@ export interface FileNavigatorProps {
 	readonly header?: ReactNode
 	readonly renderFile?: (context: FileNavigatorRowContext) => ReactNode
 	readonly renderEmpty?: (context: FileNavigatorEmptyContext) => ReactNode
-	readonly appearance?: FileNavigatorAppearance
+	readonly appearance: FileNavigatorAppearance
 	readonly ref?: Ref<FileNavigatorHandle>
 }
 
@@ -457,6 +457,7 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 								error: "Unable to load files.",
 							}[emptyReason]
 						}
+						style={{ fg: appearance.mutedTextColor }}
 					/>
 				)
 			}
@@ -468,19 +469,11 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 						path={item.relativePath}
 						selected={selected}
 						width={rowWidth}
-						theme={{
-							background: resolved.backgroundColor ?? "#111827",
-							backgroundPanel: resolved.panelColor ?? "#1f2937",
-							backgroundElement: resolved.selectedColor ?? "#374151",
-							text: resolved.selectedTextColor ?? "#f9fafb",
-							textMuted: resolved.borderColor ?? "#4b5563",
-							border: resolved.borderColor ?? "#4b5563",
-							selectedListItemText: resolved.selectedTextColor ?? "#f9fafb",
-						}}
+						appearance={resolved}
 					/>
 				)
 			}
-			{...(appearance === undefined ? {} : { appearance })}
+			appearance={appearance}
 		/>
 	)
 }

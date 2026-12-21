@@ -41,8 +41,8 @@ navigation commands, product copy, or House-specific styling. It receives generi
 identity, an identity accessor, and a required item renderer. The current default file row moves to
 the File Navigator layer.
 
-Sidebar provides a complete neutral rectangular frame by default. A backend-neutral appearance input
-configures border presence, sides and characters, active/inactive colors, inactive opacity, horizontal
+Sidebar draws a rectangular frame in colours its caller must pass; it has none of its own. A
+backend-neutral appearance input configures border presence, sides and characters, active/inactive colors, inactive opacity, horizontal
 padding, and selected-row colors. House's connected border junctions and exact pane styling are caller
 configuration.
 

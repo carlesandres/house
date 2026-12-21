@@ -139,26 +139,26 @@ export const Header = ({ width, currentFile, rootLabel, version = pkg.version }:
 				justifyContent: "space-between",
 				paddingLeft: 1,
 				paddingRight: 1,
-				backgroundColor: colors.backgroundPanel,
+				backgroundColor: colors.background.raised.base,
 			}}
 		>
 			<text wrapMode="none">
 				{layout.left.map((segment, idx) => [
 					idx > 0 ? (
-						<span key={`${segment.id}-${idx}-separator`} style={{ fg: colors.textMuted }}>
+						<span key={`${segment.id}-${idx}-separator`} style={{ fg: colors.text.muted }}>
 							{FILE_SEPARATOR}
 						</span>
 					) : null,
 					<span
 						key={`${segment.id}-${idx}`}
-						style={{ fg: segment.tone === "primary" ? colors.text : colors.textMuted }}
+						style={{ fg: segment.tone === "primary" ? colors.text.base : colors.text.muted }}
 					>
 						{segment.text}
 					</span>,
 				])}
 			</text>
 			{layout.right !== null && (
-				<text content={layout.right} wrapMode="none" style={{ fg: colors.textMuted }} />
+				<text content={layout.right} wrapMode="none" style={{ fg: colors.text.muted }} />
 			)}
 		</box>
 	)

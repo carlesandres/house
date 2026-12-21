@@ -4,11 +4,6 @@ import type { SidebarProps } from "./types.ts"
 
 const DEFAULT_APPEARANCE = {
 	border: ["top", "right", "bottom", "left"] as const,
-	borderColor: "#4b5563",
-	backgroundColor: "#111827",
-	panelColor: "#1f2937",
-	selectedColor: "#374151",
-	selectedTextColor: "#f9fafb",
 	inactiveOpacity: 0.62,
 	horizontalPadding: 1,
 }
@@ -85,7 +80,7 @@ export const Sidebar = <TItem, TId extends string | number>({
 				{header}
 				{items.length === 0 ? (
 					emptyState === undefined ? (
-						<text content="No results found." />
+						<text content="No results found." style={{ fg: resolved.mutedTextColor }} />
 					) : (
 						emptyState
 					)
