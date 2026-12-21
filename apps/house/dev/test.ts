@@ -65,15 +65,21 @@ const jobs: Job[] = [
 	...Object.entries(SPLIT).flatMap(([file, count]) =>
 		Array.from({ length: count }, (_, i) => ({
 			label: `${file} (shard ${i + 1}/${count})`,
-			cmd: [process.execPath, "test", file],
+			cmd: [process.execPath, "test", `./${file}`],
 			env: { HOUSE_TEST_SHARD: `${i + 1}/${count}` },
 		})),
 	),
 ]
 // With no files, `bun test` would run every test a second time, so an empty SERIAL means no job.
+// The jobs name files as ./path: a bare path is a filter that matches any path containing it.
 const serialJobs: Job[] =
 	SERIAL.length > 0
-		? [{ label: `${SERIAL.join(", ")} (alone)`, cmd: [process.execPath, "test", ...SERIAL] }]
+		? [
+				{
+					label: `${SERIAL.join(", ")} (alone)`,
+					cmd: [process.execPath, "test", ...SERIAL.map((file) => `./${file}`)],
+				},
+			]
 		: []
 
 const color = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {}
