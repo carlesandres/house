@@ -78,6 +78,8 @@ requests its embedded asset graph, and renders a real Mermaid SVG.
 
 The File Navigator smoke commands also fail if launches pile up files in the temp folder. Bun copies each native library embedded in the binary there to load it. With Bun 1.4.5, launches share one copy of each, named `.bun-<user id>-<hash>`, unless another user already owns that name; Bun 1.3.14 left a new 5 MB copy of OpenTUI's library on every launch. Never delete these copies from house: another running program may be using them.
 
+Bun 1.4.5 writes each shared copy through a private file named after the library's hash combined with the current time. Two launches that read the same time pick the same name: the second can't create the file, and if the library is the file watcher's, it crashes with `ERR_DLOPEN_FAILED` (HOU-362). On macOS the time only changes every microsecond, so this happens there more often. The standalone entry (`dev/standalone-host.ts`) therefore loads the watcher's library while holding a lock on an empty file in the same temp folder, `.house-<user id>.lock` (`src/native-library-lock.ts`), so a second launch waits and then finds the first one's copy. The smoke commands check that a launch waits while the lock is held, and allow that file in the temp folder. OpenTUI's library is not behind the lock: when its private file can't be created, Bun tries again under another name.
+
 The File Navigator smoke commands first start the built House artifact's real TUI in a PTY from a
 temporary directory with no `node_modules`, then invoke its private headless mode; they do not
 compile a workspace-only substitute. Installed mode packs the staged main and host platform packages
