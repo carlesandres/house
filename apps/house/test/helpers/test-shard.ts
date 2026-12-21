@@ -29,6 +29,11 @@ const parseShard = (value: string | undefined): { index: number; count: number }
 }
 
 const shard = parseShard(process.env["HOUSE_TEST_SHARD"])
+if (shard) {
+	process.stderr.write(
+		`HOUSE_TEST_SHARD=${shard.index}/${shard.count}: running a share of this file\n`,
+	)
+}
 let position = 0
 const isMine = (): boolean => !shard || position++ % shard.count === shard.index - 1
 

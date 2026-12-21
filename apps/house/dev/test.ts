@@ -14,7 +14,9 @@ import { availableParallelism } from "node:os"
 import { join } from "node:path"
 
 // Measured on 8 cores: 4 shards take 33 s, 6 take 23 s, 8 take 18 s, 12 take 16 s, and the
-// other files take 13 s. Each shard holds about 170 MB, so 8 is where more stops paying.
+// other files take 13 s. Each shard holds about 170 MB, so 8 is where more stops paying. The
+// shards mostly wait, so the count doesn't follow the cores: 8 took the same time on 4 cores,
+// and 23 s on 2.
 const SPLIT: Readonly<Record<string, number>> = { "test/browser.test.tsx": 8 }
 // Bun's own workers for the other files. Measured on 8 cores: 23 s with one, 14 s with four,
 // 13 s with eight, so more than four buys little and costs a small machine its headroom.
@@ -23,7 +25,7 @@ const WORKERS = Math.max(1, Math.min(4, availableParallelism()))
 const packageDir = join(import.meta.dir, "..")
 const args = process.argv.slice(2)
 if (args.length > 0) {
-	const child = Bun.spawn(["bun", "test", ...args], {
+	const child = Bun.spawn([process.execPath, "test", ...args], {
 		cwd: packageDir,
 		stdio: ["inherit", "inherit", "inherit"],
 	})
@@ -32,9 +34,10 @@ if (args.length > 0) {
 
 for (const file of Object.keys(SPLIT)) {
 	const source = await Bun.file(join(packageDir, file)).text()
-	if (!source.includes('from "./helpers/test-shard.ts"')) {
+	const fromBunTest = /import \{([^}]*)\} from "bun:test"/.exec(source)?.[1] ?? ""
+	if (!source.includes('from "./helpers/test-shard.ts"') || /\b(test|it)\b/.test(fromBunTest)) {
 		throw new Error(
-			`${file} must import test from ./helpers/test-shard.ts, or every shard runs all of it`,
+			`${file} must take test from ./helpers/test-shard.ts, not bun:test, or every shard runs all of it`,
 		)
 	}
 }
@@ -44,7 +47,7 @@ const jobs: Job[] = [
 	{
 		label: `all other test files (--parallel=${WORKERS})`,
 		cmd: [
-			"bun",
+			process.execPath,
 			"test",
 			`--parallel=${WORKERS}`,
 			...Object.keys(SPLIT).map((file) => `--path-ignore-patterns=${file}`),
@@ -53,7 +56,7 @@ const jobs: Job[] = [
 	...Object.entries(SPLIT).flatMap(([file, count]) =>
 		Array.from({ length: count }, (_, i) => ({
 			label: `${file} (shard ${i + 1}/${count})`,
-			cmd: ["bun", "test", file],
+			cmd: [process.execPath, "test", file],
 			env: { HOUSE_TEST_SHARD: `${i + 1}/${count}` },
 		})),
 	),
@@ -63,6 +66,19 @@ const color = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {}
 const counts = { pass: 0, skip: 0, fail: 0 }
 const failed: string[] = []
 const started = performance.now()
+
+// A job's output prints when it ends. If the run is stopped first, e.g. by a CI timeout, print
+// what each unfinished job has written so far, so a stuck one is named.
+const unfinished = new Map<string, { child: Bun.Subprocess; chunks: string[] }>()
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+	process.on(signal, () => {
+		for (const [label, { child, chunks }] of unfinished) {
+			child.kill()
+			process.stdout.write(`\n━━ ${label} (stopped before it finished)\n${chunks.join("")}`)
+		}
+		process.exit(signal === "SIGINT" ? 130 : 143)
+	})
+}
 
 await Promise.all(
 	jobs.map(async (job) => {
@@ -75,19 +91,27 @@ await Promise.all(
 		// Print a job's output whole, so jobs never interleave. Bun writes its results to stderr;
 		// a test's own console output goes to stdout and may land apart from them.
 		const chunks: string[] = []
-		const collect = async (stream: ReadableStream<Uint8Array>) => {
+		const stderr: string[] = []
+		unfinished.set(job.label, { child, chunks })
+		const collect = async (stream: ReadableStream<Uint8Array>, also?: string[]) => {
 			const decoder = new TextDecoder()
-			for await (const chunk of stream) chunks.push(decoder.decode(chunk, { stream: true }))
+			for await (const chunk of stream) {
+				const text = decoder.decode(chunk, { stream: true })
+				chunks.push(text)
+				also?.push(text)
+			}
 		}
-		await Promise.all([collect(child.stdout), collect(child.stderr)])
+		await Promise.all([collect(child.stdout), collect(child.stderr, stderr)])
 		const exitCode = await child.exited
-		const output = chunks.join("")
-		const plain = Bun.stripANSI(output)
+		unfinished.delete(job.label)
+		// Bun's summary is the last of these lines on stderr; a test's console output can't fake it.
+		const summary = Bun.stripANSI(stderr.join(""))
 		for (const kind of ["pass", "skip", "fail"] as const) {
-			counts[kind] += Number(new RegExp(`^ *(\\d+) ${kind}$`, "m").exec(plain)?.[1] ?? 0)
+			const matches = [...summary.matchAll(new RegExp(`^ *(\\d+) ${kind}$`, "gm"))]
+			counts[kind] += Number(matches.at(-1)?.[1] ?? 0)
 		}
 		if (exitCode !== 0) failed.push(`${job.label}: exit code ${exitCode}`)
-		process.stdout.write(`\n━━ ${job.label}\n${output}`)
+		process.stdout.write(`\n━━ ${job.label}\n${chunks.join("")}`)
 	}),
 )
 
@@ -97,5 +121,6 @@ console.log(
 )
 if (failed.length > 0) {
 	console.log(`Failed:\n${failed.map((line) => `  ${line}`).join("\n")}`)
-	process.exit(1)
+	// Not process.exit: it can cut off output still on its way through a pipe.
+	process.exitCode = 1
 }
