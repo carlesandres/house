@@ -1,8 +1,5 @@
-import { dlopen } from "bun:ffi"
 import { closeSync, openSync } from "node:fs"
-
-const LOCK_EX = 2
-const LOCK_NB = 4
+import { flock, LOCK_EX, LOCK_NB } from "../flock.ts"
 
 /**
  * Locks an existing folder for this process, or returns null when another process has it.
@@ -11,11 +8,8 @@ const LOCK_NB = 4
  * clean up, to mistake for a live one after a crash, or for another user to plant.
  */
 export const lockFolder = (folder: string): (() => void) | null => {
-	const libc = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
-		flock: { args: ["i32", "i32"], returns: "i32" },
-	})
 	const descriptor = openSync(folder, "r")
-	if (libc.symbols.flock(descriptor, LOCK_EX | LOCK_NB) !== 0) {
+	if (flock(descriptor, LOCK_EX | LOCK_NB) !== 0) {
 		closeSync(descriptor)
 		return null
 	}
