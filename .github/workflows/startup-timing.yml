@@ -1,17 +1,37 @@
 name: startup-timing
 
-# Times how long house takes to reach its first screen (DESIGN.md §10.1), before and after a change.
-# It runs only when started by hand, because it keeps three runners busy:
+# Times how long house takes to reach its first screen (DESIGN.md §10.1) in two versions. Compare
+# numbers only within one job, which times both in turn on one machine: runners differ from each other
+# and from a user's computer.
+#
+# ci.yml calls it on the version commit, where it compares with the last release and must pass before
+# release.yml tags the version. It keeps three runners busy, so otherwise it runs only by hand:
 #   gh workflow run startup-timing.yml --ref <branch>
-# Each job builds both versions and times them in turn on the same machine. Compare numbers only
-# within one job: runners differ from each other and from a user's computer. It reports, and never
-# fails on a slow result.
+#   gh workflow run startup-timing.yml --ref <branch> -f compare-with=last-release
+#
+# Against the last release, it fails if the first screen is slower than apps/house/dev/startup-limit.ts
+# allows. Against the merge base, it only reports.
 
 on:
   workflow_dispatch:
+    inputs:
+      compare-with:
+        description: Version to compare with. Only last-release fails on a slowdown.
+        type: choice
+        options: [merge-base, last-release]
+        default: merge-base
+  workflow_call:
+    inputs:
+      compare-with:
+        description: merge-base or last-release
+        type: string
+        required: true
 
+# A newer hand run replaces an older one of the same kind on the same branch. A called run sees its
+# caller's event and gets a group of its own, so no other run of this workflow can cancel a release's
+# timing.
 concurrency:
-  group: startup-timing-${{ github.ref }}
+  group: "startup-timing-${{ github.event_name == 'workflow_dispatch' && format('{0}-{1}', github.ref, inputs.compare-with) || github.run_id }}"
   cancel-in-progress: true
 
 permissions:
@@ -35,13 +55,41 @@ jobs:
     timeout-minutes: 45
     env:
       TARGET: ${{ matrix.target }}
+      COMPARE_WITH: ${{ inputs.compare-with }}
     steps:
+      - name: Check the comparison
+        run: |
+          case "${COMPARE_WITH}" in
+            merge-base | last-release) ;;
+            *) echo "::error::compare-with must be merge-base or last-release, not \"${COMPARE_WITH}\""; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: head
           fetch-depth: 0
           persist-credentials: false
-      - name: Check out the version to compare with
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: head/package.json
+
+      # The published packages, as users have them. Nothing is built, so the last release's source
+      # needn't have the files these steps use.
+      - name: Install the last release
+        if: inputs.compare-with == 'last-release'
+        run: |
+          set -euo pipefail
+          version="$(sh head/apps/house/dev/ci-install-release.sh "${TARGET}" "${RUNNER_TEMP}/base")"
+          {
+            echo "## Startup on ${TARGET}"
+            echo
+            echo "\`base\` is the last release, ${version}, from npm, and \`head\` is $(git -C head rev-parse HEAD)."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Check out the merge base
+        if: inputs.compare-with == 'merge-base'
         working-directory: head
         run: |
           set -euo pipefail
@@ -53,30 +101,26 @@ jobs:
           {
             echo "## Startup on ${TARGET}"
             echo
-            echo "\`base\` is ${base} and \`head\` is ${head}, timed in turn on one CI runner."
-            echo "The difference is the result; a real computer gives other absolute numbers."
-            echo "\`base-again\` is \`base\` timed twice: its difference is noise."
+            echo "\`base\` is ${base} and \`head\` is ${head}."
           } >> "${GITHUB_STEP_SUMMARY}"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: head/package.json
 
       # Each version is built with its own Bun and OpenTUI library. The library comes from ci.yml's
-      # cache, with the same path and key. This workflow saves no cache, Bun's included: OpenTUI's build
-      # code can run in this job, and publish.yml trusts main's caches.
+      # cache, with the same path and key. No step here saves a cache, Bun's included: OpenTUI's build
+      # code can run in this job, and publish.yml trusts main's caches. That is no barrier against
+      # hostile code in the job, which could save one itself.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: inputs.compare-with == 'merge-base'
         with:
           bun-version-file: base/.bun-version
           no-cache: true
       - name: Read base's pinned OpenTUI and Zig versions
+        if: inputs.compare-with == 'merge-base'
         id: base-pins
         run: |
           sed -n -e 's/^OPENTUI_VERSION=/opentui=/p' -e 's/^ZIG_VERSION=/zig=/p' \
             base/apps/house/dev/opentui-native.env >> "${GITHUB_OUTPUT}"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.compare-with == 'merge-base'
         with:
           path: ${{ runner.temp }}/opentui-native-out
           key: >-
@@ -84,6 +128,7 @@ jobs:
             matrix.target }}-${{ hashFiles('base/apps/house/dev/opentui-native.env',
             'base/apps/house/dev/ci-build-opentui-native.sh', 'base/apps/house/dev/build-opentui-native.sh') }}
       - name: Build and install base
+        if: inputs.compare-with == 'merge-base'
         run: |
           sh head/apps/house/dev/ci-install-house.sh "${GITHUB_WORKSPACE}/base" "${TARGET}" \
             "${RUNNER_TEMP}/opentui-native-out/opentui-native-${TARGET}.tar" "${RUNNER_TEMP}/base"
@@ -113,17 +158,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          {
+            echo
+            echo "Both were timed in turn on one CI runner. The difference is the result; a real computer"
+            echo "gives other absolute numbers. \`base-again\` is \`base\` timed twice: its difference is noise."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          limit=()
+          if [ "${COMPARE_WITH}" = last-release ]; then limit=(--limit head); fi
+          failed=0
           measure() {
-            title="$1"
-            shift
-            { echo; echo "### ${title}"; echo; } >> "${GITHUB_STEP_SUMMARY}"
-            bun run head/apps/house/dev/bench-startup.ts "$@" | tee -a "${GITHUB_STEP_SUMMARY}"
+            { echo; echo "### $1"; echo; } >> "${GITHUB_STEP_SUMMARY}"
+            bun run head/apps/house/dev/bench-startup.ts --runs 42 ${limit[@]+"${limit[@]}"} \
+              "base=${RUNNER_TEMP}/base/$2" "base-again=${RUNNER_TEMP}/base/$2" \
+              "head=${RUNNER_TEMP}/head/$2" | tee -a "${GITHUB_STEP_SUMMARY}" || failed=1
           }
-          base="${GITHUB_WORKSPACE}/base/apps/house/dist/release/${TARGET}/house"
-          head="${GITHUB_WORKSPACE}/head/apps/house/dist/release/${TARGET}/house"
-          base_npm="${RUNNER_TEMP}/base/npm/bin/house"
-          head_npm="${RUNNER_TEMP}/head/npm/bin/house"
-          measure "Standalone binary, later launches" --runs 42 \
-            "base=${base}" "base-again=${base}" "head=${head}"
-          measure "Installed npm package, later launches" --runs 42 \
-            "base=${base_npm}" "base-again=${base_npm}" "head=${head_npm}"
+          measure "Standalone binary, later launches" house
+          measure "Installed npm package, later launches" npm/bin/house
+          if [ "${failed}" != 0 ]; then
+            echo "::error title=Startup timing failed::Too slow on ${TARGET}, or it could not be timed: see the job summary and log, and \"Startup limit\" in CONTRIBUTING.md."
+            exit 1
+          fi
