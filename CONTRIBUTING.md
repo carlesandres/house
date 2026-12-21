@@ -67,7 +67,8 @@ To accept a slowdown on purpose:
 3. Set `SLOWDOWN_LIMIT` and its tests back. The next release is compared with the slower one, so it needs no exception.
 
 Any PR has to pass `typecheck`, `lint`, `format:check`, `test`, `npm:pack`, and the
-GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces.
+GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces. A PR that changes app code also needs
+pictures in its description (see "Pictures of what changed").
 
 `test:preview` requires Playwright Chromium. Install it from `apps/house` so the browser matches the
 Playwright pinned in its `package.json`: `pnpm exec playwright install chromium` (add
@@ -252,6 +253,26 @@ DESIGN.md §12 records design choices we deferred and the trigger that should br
 - Branch off `main`. Force-pushes to `main` are not allowed.
 - Commit messages: imperative, lowercase prefix (`feat:`, `fix:`, `refactor:`, `docs:`, `ci:`, `chore:`, `build:`, `test:`). The one-line subject is the contract; bodies are encouraged when the _why_ isn't obvious.
 - PR titles match the same shape. Keep PRs small enough to review in one sitting.
+
+### Pictures of what changed
+
+A PR that changes app code shows what a user sees, in its description. App code is the source that ships: `src/` of `apps/house` and of the packages in `packages/`, which are bundled into house, without test files. The `pr-pictures` check (`.github/workflows/pr-pictures.yml`, logic in `apps/house/dev/check-pr-pictures.ts`) passes at once on a PR that changes no app code. Otherwise it needs one of these, outside HTML comments (`<!-- -->`), so the template's examples never pass:
+
+- a picture or video uploaded to GitHub, in any layout: an image, an `<img>` or `<video>` tag, or a bare link to the upload. Save the description in `body.md` and run `gh pr edit <number> --body-file body.md --attach ./before.png --attach ./after.png` (your gh must list `--attach` in `gh pr edit --help`), which uploads each file and replaces its path, or drag the file into the description on github.com. A path to a file on your machine is not a picture: nobody else can open it. Never commit captures.
+- a line such as `No visual change: only renames an internal function`, with the real reason. The reviewer blocks on a reason that isn't true.
+
+Take the pictures with the same steps, sample files and window size on a commit of the base branch and on your PR, and name both commits, each on its own line:
+
+```markdown
+- **Before:** `<commit on the base branch, or none for a new screen>`
+- **After:** `<commit of this PR>`
+
+![<what the picture shows>](./after.png)
+```
+
+The check does not read these lines or look at the pictures: the reviewer checks that Before is on the base branch and that the pictures show the PR's current app code.
+
+The check runs again when you push, edit the description or change the base branch. The version PR (`changeset-release/main`) never starts it, so `ci.yml`'s `release-status` job reports it as passed once `version-pr-scope` has checked the PR's files. The check runs the PR's own copy of the workflow, as every `pull_request` workflow does, so review changes to it like any workflow change.
 
 ## Preview server security
 
