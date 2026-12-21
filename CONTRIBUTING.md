@@ -20,7 +20,7 @@ pnpm installs dependencies, and Bun runs the app, scripts and tests.
 pnpm install
 bun run dev             # watch + run from source; add --filter <text> or --root <dir> as needed
 bun test                # House app tests, one file after another (root bunfig.toml scope)
-bun run test            # all workspace tests through Turbo; House's run in parallel
+bun run test            # all workspace tests through Turbo; House's run eight files at a time
 bun run test:preview    # Chromium smoke for static fallback, contents, Mermaid, and responsive layout
 bun run test:pty        # opt-in PTY suite (HOUSE_PTY=1), three files at a time; also run by CI
 bun run --cwd packages/ui test # reusable UI package tests only
@@ -153,7 +153,7 @@ Direct `bun test` remains intentionally scoped to `apps/house/test` by the root 
 `apps/house/test/pty/` stays skipped unless `HOUSE_PTY=1` (or `bun run test:pty`); CI runs that
 suite after the normal workspace tests.
 
-House's `bun run test` runs `apps/house/dev/test.ts`. It hands every test file to Bun's `--parallel` (four worker processes at most) and finds new files the same way plain `bun test` does, so a new file needs nothing. Bun runs a file in one process, and `browser.test.tsx` takes about two minutes on its own, nearly all of it in fixed waits, so the script also starts that file eight times at once with `HOUSE_TEST_SHARD=<k>/8`. The file imports `test` from `test/helpers/test-shard.ts`, which registers every eighth test in each run; without the variable it registers them all. To split another long file, import `test` from that helper in it and add the file to `SPLIT` in `dev/test.ts`; the script refuses a listed file that doesn't import the helper or still takes `test` or `it` from `bun:test`, by name or as a namespace. `release.test.ts` runs alone after the rest (`SERIAL` in the script): it spawns hundreds of processes, and beside the other runs its tests could pass Bun's 5 s limit on CI's four cores. Each process's output prints whole when it ends, followed by one line with the totals, and the command fails if any process fails. Give a file or a filter to run plain `bun test` instead: `bun run --cwd apps/house test test/cli.test.ts`.
+House's `bun run test` is `bun test --parallel=8`: Bun runs eight test files at a time, each in its own worker process, and finds files the same way plain `bun test` does, so a new file needs nothing. Bun runs the tests inside one file one after another, so keep a slow file short; the Browser suite is split into topic files for that reason. Most of the run is waiting rather than processor work, so eight workers take about the same time on four cores as on eight; Bun's default (`--parallel` with no number) starts one worker per core, which on four cores (as on CI) took 45 s instead of 32 s. Pass a file or a filter as usual, for example `bun run --cwd apps/house test test/cli.test.ts` or `… test -t "rename"`; they run with the same workers.
 
 With `--parallel`, Bun runs each file in a fresh global, so a test can't rely on what another file left behind, and files run beside each other: create temporary folders with `mkdtemp`, prefer listening on port 0 to a fixed port, and keep changes to `process.env` inside the test that makes them.
 

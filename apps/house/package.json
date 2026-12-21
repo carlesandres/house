@@ -58,7 +58,7 @@
 		"smoke:file-navigator:standalone": "bun run dev/smoke-file-navigator.ts standalone",
 		"smoke:file-navigator:installed": "bun run dev/smoke-file-navigator.ts installed",
 		"smoke:upgrade": "bun run dev/smoke-upgrade.ts",
-		"test": "bun run dev/test.ts",
+		"test": "bun test --parallel=8",
 		"test:preview": "bun run dev/smoke-preview.ts",
 		"smoke:preview:artifact": "bun run dev/smoke-preview-artifact.ts",
 		"test:pty": "HOUSE_PTY=1 bun test --parallel=3 test/pty/",
