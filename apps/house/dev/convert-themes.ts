@@ -4,7 +4,8 @@
  * Makes house's V2 themes in src/theme/themes-v2 from opencode's original theme files, saved
  * unchanged in dev/opencode-themes (see its README.md). A file in opencode's old format (V1) is
  * converted with opencode's own converter, `migrateV1NewDesigns`, the one opencode uses for its
- * built-in themes; a file already in V2 is copied as it is. Nothing is added, removed or adjusted.
+ * built-in themes; a file already in V2 is copied with the same content, which oxfmt then spaces like
+ * the others. Nothing is added, removed or adjusted.
  * It reads only files in this repo and downloads nothing.
  *
  *   bun run --cwd apps/house dev/convert-themes.ts
