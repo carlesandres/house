@@ -58,10 +58,10 @@
 		"smoke:file-navigator:standalone": "bun run dev/smoke-file-navigator.ts standalone",
 		"smoke:file-navigator:installed": "bun run dev/smoke-file-navigator.ts installed",
 		"smoke:upgrade": "bun run dev/smoke-upgrade.ts",
-		"test": "bun test",
+		"test": "bun run dev/test.ts",
 		"test:preview": "bun run dev/smoke-preview.ts",
 		"smoke:preview:artifact": "bun run dev/smoke-preview-artifact.ts",
-		"test:pty": "HOUSE_PTY=1 bun test test/pty/",
+		"test:pty": "HOUSE_PTY=1 bun test --parallel=3 test/pty/",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json",
 		"verify:github": "bun test test/github-emulation.test.ts"
 	},

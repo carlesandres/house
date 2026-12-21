@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect } from "bun:test"
+import { test } from "./helpers/test-shard.ts"
 import { existsSync, mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { rm, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
