@@ -56,7 +56,11 @@ const lazyDefinition = (id: string, name: string): ThemeDefinition => {
 		get document() {
 			const text = themeFiles[id]
 			if (text === undefined) throw new Error(`no file for the bundled theme ${id}`)
-			return (document ??= JSON.parse(text) as ThemeDocument)
+			try {
+				return (document ??= JSON.parse(text) as ThemeDocument)
+			} catch (error) {
+				throw new Error(`the bundled theme ${id} is not valid JSON`, { cause: error })
+			}
 		},
 	}
 }
