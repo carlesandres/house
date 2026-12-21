@@ -350,8 +350,7 @@ apps/house/src/
 ├── keymap/keymap.ts       KeyBinding<C> + parseChord/dispatch
 ├── keymap/browser.ts      browserBindings + BrowserCtx (single source for bindings + help)
 ├── theme/types.ts         ThemeDefinition, Tone
-├── theme/themes-v2/*.json bundled opencode themes, in its V2 format (dark + light tones)
-├── theme/themes/*.json    the same themes in opencode's V1 format: input of dev/convert-themes.ts, not read
+├── theme/themes-v2/*.json bundled opencode themes in its V2 format (dark + light tones), made by dev/convert-themes.ts from opencode's originals in dev/opencode-themes/
 ├── theme/loader.ts        list of the bundled themes
 ├── theme/registry.ts      themeDefinitions, getThemeDefinition, isThemeId
 ├── theme/colors.ts        mutable singleton `colors` (§7.5 tokens) + setActiveTheme, syntaxStyles
