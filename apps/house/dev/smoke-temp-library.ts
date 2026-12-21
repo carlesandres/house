@@ -20,6 +20,103 @@ const within = async <T>(promise: Promise<T>, failure: () => string): Promise<T>
 	}
 }
 
+/** TEMPORARY (HOU-362): rounds of two first launches at once, each with an empty temp folder. */
+const RACE_ROUNDS = 100
+
+/** TEMPORARY (HOU-362): counts the rounds in which a launch fails to draw. Removed before review. */
+const repeatRace = async (
+	mode: string,
+	binary: string,
+	env: Record<string, string | undefined>,
+): Promise<void> => {
+	const base = await mkdtemp(resolve(tmpdir(), "house-race-"))
+	const trace = resolve(base, "fs_usage.txt")
+	const traced =
+		process.platform === "darwin" && Bun.spawnSync(["sudo", "-n", "true"]).exitCode === 0
+	const tracer = traced
+		? Bun.spawn(["sudo", "-n", "fs_usage", "-w", "-f", "filesys", "house"], {
+				stdout: Bun.file(trace),
+				stderr: "ignore",
+			})
+		: undefined
+	if (tracer) await Bun.sleep(2000)
+	const failures: string[] = []
+	try {
+		for (let round = 1; round <= RACE_ROUNDS; round++) {
+			const directory = resolve(base, `round-${round}`)
+			const root = resolve(directory, "root")
+			const temporary = resolve(directory, "tmp")
+			await mkdir(root, { recursive: true })
+			await mkdir(temporary)
+			await writeFile(resolve(root, "smoke.md"), `# ${HEADING}\n`)
+			const once = () =>
+				new Promise<string | null>((done) => {
+					const decoder = new TextDecoder()
+					let output = ""
+					let settled = false
+					const finish = (result: string | null) => {
+						if (settled) return
+						settled = true
+						clearTimeout(timer)
+						done(result)
+					}
+					const proc = Bun.spawn([binary, "--no-update-check", "--root", root], {
+						cwd: root,
+						env: { ...env, TERM: "xterm-256color", TMPDIR: temporary, BUN_TMPDIR: temporary },
+						terminal: {
+							cols: 120,
+							rows: 24,
+							data(_terminal, data) {
+								output += decoder.decode(data, { stream: true })
+								if (output.includes(HEADING)) {
+									finish(null)
+									try {
+										process.kill(-proc.pid, "SIGKILL")
+									} catch {}
+								}
+							},
+						},
+					})
+					const timer = setTimeout(() => {
+						finish(`did not draw\n${output.slice(-2000)}`)
+						try {
+							process.kill(-proc.pid, "SIGKILL")
+						} catch {}
+					}, LIMIT_MS)
+					void proc.exited.then(() =>
+						finish(`exited with ${proc.exitCode}\n${output.slice(-2000)}`),
+					)
+				})
+			const results = await Promise.all([once(), once()])
+			for (const result of results)
+				if (result !== null) failures.push(`round ${round} (${directory}): ${result}`)
+		}
+	} finally {
+		if (tracer) {
+			Bun.spawnSync(["sudo", "-n", "pkill", "-INT", "fs_usage"])
+			await tracer.exited
+		}
+	}
+	console.log(
+		`race repeat: ${mode} ${failures.length} failed launches in ${RACE_ROUNDS} rounds of 2 at once` +
+			(traced ? " (fs_usage traced)" : " (no fs_usage)"),
+	)
+	for (const failure of failures.slice(0, 3)) console.log(failure)
+	if (tracer) {
+		const lines = (await Bun.file(trace).text()).split("\n")
+		const libraries = lines.filter((line) => /\.(node|dylib)\b/.test(line))
+		console.log(`race repeat: fs_usage lines naming a library: ${libraries.length}`)
+		const failedRounds = failures.map((failure) => failure.split(" ")[1])
+		for (const line of libraries)
+			if (failedRounds.some((round) => line.includes(`round-${round}/`)) || /\[\s*17\]/.test(line))
+				console.log(`fs_usage: ${line}`)
+		for (const line of libraries.slice(0, 12)) console.log(`fs_usage sample: ${line}`)
+	}
+	await rm(base, { recursive: true, force: true })
+	if (failures.length > 0)
+		throw new Error(`race repeat: ${mode} ${failures.length} failed launches in ${RACE_ROUNDS}`)
+}
+
 /**
  * Fails if launches pile up files in the temp folder (HOU-356). Bun copies each embedded native
  * library there to load it, and Bun 1.3.14 left a new 5 MB copy of OpenTUI's on every launch. One
@@ -31,6 +128,7 @@ export const checkTempLibraries = async (
 	binary: string,
 	env: Record<string, string | undefined>,
 ): Promise<void> => {
+	await repeatRace(mode, binary, env)
 	const directory = await mkdtemp(resolve(tmpdir(), "house-temp-library-smoke-"))
 	const running = new Set<Bun.Subprocess>()
 	try {
