@@ -1,6 +1,18 @@
 {
 	"plugins": ["unicorn", "typescript", "oxc", "import"],
+	"jsPlugins": ["./dev/oxlint-theme-colors.mjs"],
 	"rules": {
 		"import/no-cycle": "error"
-	}
+	},
+	"overrides": [
+		{
+			"files": ["apps/house/src/**", "packages/ui/src/**"],
+			"rules": { "theme/no-hard-coded-color": "error" }
+		},
+		{
+			// The web pages house produces, which have their own colours.
+			"files": ["apps/house/src/serve/**", "apps/house/src/markdown-html/**"],
+			"rules": { "theme/no-hard-coded-color": "off" }
+		}
+	]
 }

@@ -198,7 +198,7 @@ Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ct
 
 ## Themes
 
-Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it.
+Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it. `bun run lint` fails on a colour written in the code, and `apps/house/test/theme-coverage.test.tsx` fails on one that OpenTUI falls back to.
 
 House reads the themes in `apps/house/src/theme/themes-v2/`, which are in V2 of opencode's theme format. They are opencode's themes as opencode ships them, with no changes of house's: `apps/house/dev/opencode-themes/` keeps opencode's original files byte for byte (its `README.md` names the release), and `apps/house/dev/convert-themes.ts` makes `themes-v2/` from them. It converts a file in the old format (V1) with `migrateV1NewDesigns` from `@opencode/theme`, the converter opencode itself uses for its built-in themes, and copies a file already in V2, such as `opencode.json`, with the same content (the formatter only changes its spacing). Don't edit either folder by hand: `convert-themes.test.ts` fails when an original no longer matches its hash in `SHA256SUMS`, or when a file in `themes-v2/` differs from what the script makes.
 
