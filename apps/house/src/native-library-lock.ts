@@ -17,8 +17,9 @@ export const nativeLibraryLockPath = (folder: string): string =>
  * which fails. Behind this lock, a later launch finds the shared copy and writes nothing.
  *
  * The lock file is empty, is never written or loaded, and stays for the next launch. House only
- * locks a regular file it owns, opened without following a link, so another user can neither make
- * house wait nor point it at another file. When it can't lock, house loads without the lock.
+ * locks a regular file it owns that has no other name, opened without following a link, so another
+ * user can neither make house wait, through a link to a file of this user's that they lock, nor
+ * point it at another file. When it can't lock, house loads without the lock.
  * The system releases the lock if the process ends while holding it.
  */
 export const lockNativeLibraries = (folder = process.env.BUN_TMPDIR || tmpdir()): (() => void) => {
@@ -30,12 +31,12 @@ export const lockNativeLibraries = (folder = process.env.BUN_TMPDIR || tmpdir())
 			0o600,
 		)
 		const stat = fstatSync(descriptor)
-		if (stat.isFile() && stat.uid === uid && flock(descriptor, LOCK_EX) === 0) {
+		if (stat.isFile() && stat.uid === uid && stat.nlink === 1 && flock(descriptor, LOCK_EX) === 0) {
 			const locked = descriptor
 			return () => closeSync(locked)
 		}
 	} catch {
-		// Load without the lock, as before.
+		// Can't lock: load without it.
 	}
 	if (descriptor !== undefined) closeSync(descriptor)
 	return () => {}

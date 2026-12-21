@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { access, lstat, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises"
+import {
+	access,
+	link,
+	lstat,
+	mkdir,
+	mkdtemp,
+	readdir,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { lockNativeLibraries, nativeLibraryLockPath } from "../src/native-library-lock.ts"
@@ -56,6 +66,42 @@ test("does not follow a link planted at the lock's name", async () => {
 
 	await expect(access(target)).rejects.toThrow()
 	expect((await lstat(nativeLibraryLockPath(dir))).isSymbolicLink()).toBe(true)
+})
+
+test("does not wait on a hard link planted at the lock's name", async () => {
+	// Another user can link the name to a file this user owns, such as a library copy, and lock it.
+	const owned = join(dir, "owned")
+	await writeFile(owned, "")
+	await link(owned, nativeLibraryLockPath(dir))
+	const script = `
+		import { openSync } from "node:fs"
+		import { flock, LOCK_EX } from ${JSON.stringify(new URL("../src/flock.ts", import.meta.url).pathname)}
+		flock(openSync(${JSON.stringify(owned)}, "r"), LOCK_EX)
+		console.log("holding")
+		await Bun.stdin.text()
+	`
+	const holder = Bun.spawn([process.execPath, "-e", script], { stdin: "pipe", stdout: "pipe" })
+	try {
+		const { value } = await holder.stdout.getReader().read()
+		expect(new TextDecoder().decode(value)).toBe("holding\n")
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				"-e",
+				`import { lockNativeLibraries } from ${JSON.stringify(new URL("../src/native-library-lock.ts", import.meta.url).pathname)}
+			lockNativeLibraries(${JSON.stringify(dir)})()
+			console.log("loaded")`,
+			],
+			{ stdout: "pipe" },
+		)
+		const output = new Response(child.stdout).text()
+		// A fixed wait, because it only gives a hanging lock time to show itself.
+		expect(await Promise.race([output, Bun.sleep(2000).then(() => "waiting")])).toBe("loaded\n")
+		child.kill("SIGKILL")
+	} finally {
+		holder.kill("SIGKILL")
+		await holder.exited
+	}
 })
 
 test("loads without the lock when the name is not a regular file", async () => {
