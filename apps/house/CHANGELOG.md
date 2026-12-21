@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.15.0
+
+### Minor Changes
+
+- The reader column can now sit in the middle of its pane when wrapping is on: press `a`, or start with `--align center`, `HOUSE_ALIGN=center` or `align = "center"` in the config file. Front matter now keeps to the same width and position as the text below it.
+- Every colour in the terminal now comes from the theme you chose, exactly as opencode ships it, in opencode's newer theme format. The selected row has the theme's own quiet fill, with text that is easy to read in every theme, the open file is marked by its text colour alone while you read, `lucent-orng` lets your terminal's own background show through as its theme asks, and dialogs, the dimmed page behind them, the scrollbar, mouse selection and footer messages all follow the theme.
+- The footer now shows only `? help` and `q quit`, without coloured badges that spilled into the window margin in some terminals. The Commands window, which `?` opens, lists every other action and can now change the file order and show the details of a scan warning.
+
+### Patch Changes
+
+- Clicking in the reader now moves the keyboard there, so the first `j` scrolls the text instead of also selecting the next file in the sidebar.
+- house reaches its first screen sooner: it now ships React's production build, and no longer reads the browser preview's code on every launch.
+- The lines around the sidebar and the reader now join where the two panes meet, so the frame no longer has a gap at the top and bottom of the divider.
+- house no longer leaves a new copy of a 5 MB library in the temp folder on every launch, and reaches its first screen sooner: its binaries are now built with Bun 1.4.5.
+- The reader no longer hides the last character of a line behind the scrollbar, so you can read every line of a long document.
+
 ## 0.14.0
 
 ### Minor Changes
