@@ -106,8 +106,8 @@ jobs:
 
       # Each version is built with its own Bun and OpenTUI library. The library comes from ci.yml's
       # cache, with the same path and key. No step here saves a cache, Bun's included: OpenTUI's build
-      # code can run in this job, and publish.yml trusts main's caches. That is no barrier against
-      # hostile code in the job, which could save one itself.
+      # code can run in this job, and ci.yml's jobs on main trust main's caches. That is no barrier
+      # against hostile code in the job, which could save one itself.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: inputs.compare-with == 'merge-base'
         with:

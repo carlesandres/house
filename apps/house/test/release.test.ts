@@ -662,6 +662,25 @@ describe("release", () => {
 		)
 	})
 
+	test("restores no cache in publish.yml, Bun's included", () => {
+		// Any job on main can save a cache that a tag run restores, and the contents aren't checked.
+		const setups: string[] = []
+		for (const [id, job] of Object.entries(publishJobs())) {
+			for (const step of job.steps) {
+				const uses = step.uses ?? ""
+				expect([id, uses.startsWith("actions/cache")]).toEqual([id, false])
+				expect([id, uses, step.with?.cache]).toEqual([id, uses, undefined])
+				if (uses.startsWith("oven-sh/setup-bun@")) {
+					setups.push(id)
+					expect([id, step.with?.["no-cache"]]).toEqual([id, true])
+				}
+			}
+		}
+		expect(setups).toEqual(["verify", "build-binary", "verify-published"])
+		// The parser keeps the last of two equal keys; GitHub refuses the file.
+		expect(repoFile(".github/workflows/publish.yml").match(/no-cache:/g)).toHaveLength(3)
+	})
+
 	test("dry-runs publish.yml's exact npm publish steps on the version commit without a publish token", () => {
 		type Job = WorkflowJob & {
 			if?: string
