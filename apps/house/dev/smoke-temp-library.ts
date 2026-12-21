@@ -230,7 +230,7 @@ export const checkTempLibraries = async (
 		const { end, drewWhileLocked } = await waiter
 		await end("quit")
 		if (drewWhileLocked || copied.length > 0)
-			console.log(
+			throw new Error(
 				`temp library smoke: ${mode} did not wait for another launch to load the libraries: ` +
 					(drewWhileLocked ? "it drew the document" : `it copied ${copied.join(", ")}`),
 			)
