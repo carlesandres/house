@@ -29,7 +29,10 @@ const appearance: SidebarAppearance = {
 	borderColor: "#123456",
 	backgroundColor: "#234567",
 	panelColor: "#345678",
+	textColor: "#abcdef",
+	mutedTextColor: "#89abcd",
 	selectedColor: "#456789",
+	selectedTextColor: "#fedcba",
 	inactiveOpacity: 0.5,
 	horizontalPadding: 1,
 }
@@ -53,6 +56,7 @@ describe("Sidebar", () => {
 					height={5}
 					active
 					visible
+					appearance={appearance}
 					renderItem={({ item, index, selected, width }) => (
 						<text content={`${index}:${item.label}:${selected}:${width}`} />
 					)}
@@ -86,6 +90,7 @@ describe("Sidebar", () => {
 						height={6}
 						active
 						visible
+						appearance={appearance}
 						header={<text content="HEADER" />}
 						{...(emptyState === undefined ? {} : { emptyState })}
 					/>,

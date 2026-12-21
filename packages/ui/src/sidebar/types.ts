@@ -1,15 +1,22 @@
-import type { BorderCharacters, BorderSides } from "@opentui/core"
+import type { BorderCharacters, BorderSides, ColorInput } from "@opentui/core"
 import type { ReactNode } from "react"
 
-/** Visual styling of the sidebar frame and rows; unset fields use built-in defaults. */
+/**
+ * Visual styling of the sidebar frame and rows. The caller gives every colour, from its own theme;
+ * the other fields have built-in defaults.
+ */
 export interface SidebarAppearance {
 	readonly border?: boolean | readonly BorderSides[]
 	readonly borderChars?: BorderCharacters
-	readonly borderColor?: string
-	readonly backgroundColor?: string
-	readonly panelColor?: string
-	readonly selectedColor?: string
-	readonly selectedTextColor?: string
+	readonly borderColor: ColorInput
+	/** Behind the rows while the pane is active. */
+	readonly backgroundColor: ColorInput
+	/** Behind the frame, and behind the rows while the pane is inactive. */
+	readonly panelColor: ColorInput
+	readonly textColor: ColorInput
+	readonly mutedTextColor: ColorInput
+	readonly selectedColor: ColorInput
+	readonly selectedTextColor: ColorInput
 	readonly inactiveOpacity?: number
 	readonly horizontalPadding?: number
 }
@@ -35,5 +42,5 @@ export interface SidebarProps<TItem, TId extends string | number> {
 	readonly visible: boolean
 	readonly header?: ReactNode
 	readonly emptyState?: ReactNode
-	readonly appearance?: SidebarAppearance
+	readonly appearance: SidebarAppearance
 }

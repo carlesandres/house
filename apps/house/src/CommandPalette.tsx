@@ -11,16 +11,9 @@
  * row visible when the list is taller than the modal body.
  */
 
-import { RGBA } from "@opentui/core"
-import { colors } from "./theme/colors.ts"
+import { dialogColors, scrimColor } from "./theme/colors.ts"
 import { PromptRow } from "./PromptRow.tsx"
 import type { AppCommand } from "./commands/types.ts"
-
-// Semi-transparent black scrim painted across the viewport behind the modal.
-// Opentui composites it over the chrome underneath, so the rest of the UI
-// reads as darkened while the modal stays fully opaque. Mirrors opencode's
-// dialog backdrop (cli/cmd/tui/ui/dialog.tsx).
-const SCRIM = RGBA.fromInts(0, 0, 0, 150)
 
 export interface CommandPaletteProps {
 	readonly commands: readonly AppCommand[]
@@ -89,6 +82,7 @@ export const CommandPalette = ({
 	onQueryChange,
 	onInputReady,
 }: CommandPaletteProps) => {
+	const theme = dialogColors()
 	const overlayWidth = Math.min(viewportWidth - 4, 64)
 	const rows = buildRows(commands)
 	// Reserve: 2 for border (top+bottom), 1 query row, 1 spacer below query,
@@ -144,7 +138,9 @@ export const CommandPalette = ({
 			width={viewportWidth}
 			height={viewportHeight}
 			zIndex={20}
-			style={{ backgroundColor: SCRIM }}
+			// Opentui composites this over the chrome underneath, so the rest of the UI
+			// recedes while the modal stays fully opaque.
+			style={{ backgroundColor: scrimColor() }}
 		>
 			<box
 				position="absolute"
@@ -155,16 +151,18 @@ export const CommandPalette = ({
 				// Names `ctrl+p` because the footer only shows `?`.
 				title=" Commands (ctrl+p) "
 				titleAlignment="left"
+				titleColor={theme.text.base}
 				paddingLeft={1}
 				paddingRight={1}
 				style={{
 					border: true,
-					borderColor: colors.textMuted,
+					borderColor: theme.border.base,
 					flexDirection: "column",
-					backgroundColor: colors.backgroundPanel,
+					backgroundColor: theme.background.base,
 				}}
 			>
 				<PromptRow
+					theme={theme}
 					query={query}
 					editing={true}
 					width={rowWidth}
@@ -173,7 +171,7 @@ export const CommandPalette = ({
 				/>
 				<text content=" " />
 				{commands.length === 0 ? (
-					<text wrapMode="none" content="  (no matches)" style={{ fg: colors.textMuted }} />
+					<text wrapMode="none" content="  (no matches)" style={{ fg: theme.text.muted }} />
 				) : (
 					visible.map((row) => {
 						if (row.kind === "spacer") {
@@ -185,7 +183,7 @@ export const CommandPalette = ({
 									key={row.key}
 									wrapMode="none"
 									content={fit(row.text, rowWidth)}
-									style={{ fg: colors.textMuted, attributes: 1 }}
+									style={{ fg: theme.text.muted, attributes: 1 }}
 								/>
 							)
 						}
@@ -196,19 +194,18 @@ export const CommandPalette = ({
 						const shortcutText = cmd.shortcut
 							? fitRight(cmd.shortcut, SHORTCUT_WIDTH)
 							: " ".repeat(SHORTCUT_WIDTH)
-						// Title and shortcut render as separate spans so the shortcut
-						// can use `textMuted` while the title uses `text`/`primary`.
-						// Same trick opencode pulls with `--text-weak` — the theme
-						// guarantees the contrast, we just pick the right role.
-						const titleFg = isSelected ? colors.primary : colors.text
+						// The highlighted row is filled, and only the focused text token is
+						// made to be read on that fill, so the shortcut uses it there too.
+						const titleFg = theme.text.action.primary[isSelected ? "focused" : "base"]
+						const shortcutFg = isSelected ? titleFg : theme.text.muted
 						return (
 							<text
 								key={cmd.id}
 								wrapMode="none"
-								style={isSelected ? { bg: colors.backgroundElement } : {}}
+								style={isSelected ? { bg: theme.background.action.primary.focused } : {}}
 							>
 								<span style={{ fg: titleFg }}>{`${selector}${titleText} `}</span>
-								<span style={{ fg: colors.textMuted }}>{shortcutText}</span>
+								<span style={{ fg: shortcutFg }}>{shortcutText}</span>
 							</text>
 						)
 					})
@@ -217,7 +214,7 @@ export const CommandPalette = ({
 				<text
 					wrapMode="none"
 					content={fit(FOOTER_HINT, rowWidth)}
-					style={{ fg: colors.textMuted }}
+					style={{ fg: theme.text.muted }}
 				/>
 			</box>
 		</box>

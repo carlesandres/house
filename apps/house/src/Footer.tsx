@@ -133,7 +133,7 @@ export const Footer = <C,>({
 		flexDirection: "row",
 		paddingLeft: 1,
 		paddingRight: 1,
-		backgroundColor: colors.backgroundPanel,
+		backgroundColor: colors.background.raised.base,
 	} as const
 
 	const status =
@@ -143,22 +143,21 @@ export const Footer = <C,>({
 		<text
 			content={WARNING_MARK}
 			wrapMode="none"
-			style={{ fg: colors.warning, attributes: 1 /* bold */ }}
+			style={{ fg: colors.text.feedback.warning.base, attributes: 1 /* bold */ }}
 		/>
 	)
 
 	// Priority: Notice > (status + hints). A warning mark stays beside a Notice.
-	const noticeText = notice?.text ?? ""
-	if (noticeText.length > 0) {
+	if (notice && notice.text.length > 0) {
 		const noticeWidth = Math.max(0, usableWidth - (isWarning ? WARNING_MARK.length + 1 : 0))
 		return (
 			<box style={rowStyle}>
 				{isWarning ? warningMark : null}
 				{isWarning ? <text content=" " wrapMode="none" /> : null}
 				<text
-					content={noticeText.slice(0, noticeWidth)}
+					content={notice.text.slice(0, noticeWidth)}
 					wrapMode="none"
-					style={{ fg: notice?.kind === "error" ? colors.error : colors.primary }}
+					style={{ fg: colors.text.feedback[notice.kind].base }}
 				/>
 			</box>
 		)
@@ -190,7 +189,7 @@ export const Footer = <C,>({
 		visibleHints.length > 0 && (showWarning || showSpinner || statusText.length > 0)
 
 	const spinnerProps = {
-		fg: colors.secondary,
+		fg: colors.text.feedback.info.base,
 		...(discoverySpinnerIntervalMs === undefined ? {} : { intervalMs: discoverySpinnerIntervalMs }),
 		...(discoverySpinnerInitialFrameIndex === undefined
 			? {}
@@ -208,25 +207,25 @@ export const Footer = <C,>({
 				<text
 					content={showSpinner ? ` ${statusText}` : statusText}
 					wrapMode="none"
-					style={{ fg: discoveryFailed ? colors.error : colors.secondary }}
+					style={{ fg: colors.text.feedback[discoveryFailed ? "error" : "info"].base }}
 				/>
 			) : null}
 			{showSeparator ? (
-				<text content={STATUS_SEPARATOR} wrapMode="none" style={{ fg: colors.textMuted }} />
+				<text content={STATUS_SEPARATOR} wrapMode="none" style={{ fg: colors.text.muted }} />
 			) : null}
-			{/* Keys render in `text`, labels in `textMuted`, so the key leads each hint. */}
+			{/* Keys render in `text.base`, labels in `text.muted`, so the key leads each hint. */}
 			{visibleHints.flatMap((h, i) => [
 				<text
 					key={`k${i}`}
 					content={i > 0 ? `${HINT_SEPARATOR}${h.key}` : h.key}
 					wrapMode="none"
-					style={{ fg: colors.text }}
+					style={{ fg: colors.text.base }}
 				/>,
 				<text
 					key={`l${i}`}
 					content={h.label.length > 0 ? ` ${h.label}` : ""}
 					wrapMode="none"
-					style={{ fg: colors.textMuted }}
+					style={{ fg: colors.text.muted }}
 				/>,
 			])}
 		</box>

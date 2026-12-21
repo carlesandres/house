@@ -115,7 +115,7 @@ components live in the private `packages/ui` source package:
 - `apps/house/src/discovery/` — root resolution, show policy, and root labels
 - `apps/house/src/io/` — file reads (Effect)
 - `apps/house/src/keymap/` — declarative bindings + dispatch
-- `apps/house/src/theme/` — typed palette + mutable singleton
+- `apps/house/src/theme/` — opencode V2 themes + mutable singleton of the active one
 - `apps/house/src/markdown-html/` — extractable text-in/safe-fragment-out renderer, content CSS,
   and optional root-scoped Mermaid enhancer
 - `apps/house/src/serve/` — House preview shell, loopback server, live reload, and embedded assets
@@ -198,15 +198,13 @@ Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ct
 
 ## Themes
 
-A theme resolves from opencode-style JSON into the typed token surface in `apps/house/src/theme/types.ts`, then into the `ColorPalette` singleton. The exposed UI tokens keep OpenCode's naming (`background`, `backgroundPanel`, `backgroundElement`, `borderSubtle`, `primary`, `secondary`, etc.). The themes in `apps/house/src/theme/themes/` come from opencode. To add one, save its file there, in the same format, and list it in `apps/house/src/theme/loader.ts`.
+Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it.
 
-`apps/house/src/theme/themes-v2/` holds the same themes in V2 of opencode's theme format, which house does not read yet. They are opencode's themes as opencode ships them, with no changes of house's: `apps/house/dev/opencode-themes/` keeps opencode's original files byte for byte (its `README.md` names the release), and `apps/house/dev/convert-themes.ts` makes `themes-v2/` from them. It converts a file in the old format (V1) with `migrateV1NewDesigns` from `@opencode/theme`, the converter opencode itself uses for its built-in themes, and copies a file already in V2, such as `opencode.json`, with the same content (the formatter only changes its spacing). Don't edit either folder by hand: `convert-themes.test.ts` fails when an original no longer matches its hash in `SHA256SUMS`, or when a file in `themes-v2/` differs from what the script makes.
+House reads the themes in `apps/house/src/theme/themes-v2/`, which are in V2 of opencode's theme format. They are opencode's themes as opencode ships them, with no changes of house's: `apps/house/dev/opencode-themes/` keeps opencode's original files byte for byte (its `README.md` names the release), and `apps/house/dev/convert-themes.ts` makes `themes-v2/` from them. It converts a file in the old format (V1) with `migrateV1NewDesigns` from `@opencode/theme`, the converter opencode itself uses for its built-in themes, and copies a file already in V2, such as `opencode.json`, with the same content (the formatter only changes its spacing). Don't edit either folder by hand: `convert-themes.test.ts` fails when an original no longer matches its hash in `SHA256SUMS`, or when a file in `themes-v2/` differs from what the script makes.
 
-To update a theme, or when opencode moves one to V2, replace its file in `dev/opencode-themes/` with opencode's, update `SHA256SUMS` there, and run `bun run --cwd apps/house dev/convert-themes.ts`. The script sees which format each file is in, so a theme opencode now writes in V2 is copied instead of converted. If opencode changes the V2 format itself, the conversion has to be redone.
+To update a theme, or when opencode moves one to V2, replace its file in `dev/opencode-themes/` with opencode's, update `SHA256SUMS` there, and run `bun run --cwd apps/house dev/convert-themes.ts`. The script sees which format each file is in, so a theme opencode now writes in V2 is copied instead of converted. To add a theme, do the same with its new file, import it in `apps/house/src/theme/theme-files.js` and list it in `apps/house/src/theme/loader.ts`. If opencode changes the V2 format itself, the conversion has to be redone.
 
 `@opencode/theme` is pinned to an exact version and shares house's OpenTUI and effect through the overrides in `pnpm-workspace.yaml`: update those with either dependency. After changing its version, rerun `apps/house/dev/update-third-party-licenses.ts`, which copies opencode's licence for that release, and `convert-themes.ts`, because its converter may have changed.
-
-Before using a token in UI code, check DESIGN.md §7.5's semantic token table. Tokens are role-based: choose by intended meaning, not by the color a single bundled theme happens to render. In particular: section/category headers should usually be `textMuted` (optionally bold), while selected interactive rows should use `backgroundElement` plus `primary`/`selectedListItemText`.
 
 ## Demo recordings
 

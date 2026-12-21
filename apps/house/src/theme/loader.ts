@@ -1,95 +1,68 @@
-// The bundled themes. To add one, save its file in `themes/`, in the same format, and list it here.
-import auraJson from "./themes/aura.json" with { type: "json" }
-import ayuJson from "./themes/ayu.json" with { type: "json" }
-import carbonfoxJson from "./themes/carbonfox.json" with { type: "json" }
-import catppuccinJson from "./themes/catppuccin.json" with { type: "json" }
-import catppuccinFrappeJson from "./themes/catppuccin-frappe.json" with { type: "json" }
-import catppuccinMacchiatoJson from "./themes/catppuccin-macchiato.json" with { type: "json" }
-import cobalt2Json from "./themes/cobalt2.json" with { type: "json" }
-import cursorJson from "./themes/cursor.json" with { type: "json" }
-import draculaJson from "./themes/dracula.json" with { type: "json" }
-import everforestJson from "./themes/everforest.json" with { type: "json" }
-import flexokiJson from "./themes/flexoki.json" with { type: "json" }
-import githubJson from "./themes/github.json" with { type: "json" }
-import gruvboxJson from "./themes/gruvbox.json" with { type: "json" }
-import kanagawaJson from "./themes/kanagawa.json" with { type: "json" }
-import lucentOrngJson from "./themes/lucent-orng.json" with { type: "json" }
-import materialJson from "./themes/material.json" with { type: "json" }
-import matrixJson from "./themes/matrix.json" with { type: "json" }
-import mercuryJson from "./themes/mercury.json" with { type: "json" }
-import monokaiJson from "./themes/monokai.json" with { type: "json" }
-import nightowlJson from "./themes/nightowl.json" with { type: "json" }
-import nordJson from "./themes/nord.json" with { type: "json" }
-import oneDarkJson from "./themes/one-dark.json" with { type: "json" }
-import opencodeJson from "./themes/opencode.json" with { type: "json" }
-import orngJson from "./themes/orng.json" with { type: "json" }
-import osakaJadeJson from "./themes/osaka-jade.json" with { type: "json" }
-import palenightJson from "./themes/palenight.json" with { type: "json" }
-import rosepineJson from "./themes/rosepine.json" with { type: "json" }
-import solarizedJson from "./themes/solarized.json" with { type: "json" }
-import synthwave84Json from "./themes/synthwave84.json" with { type: "json" }
-import tokyonightJson from "./themes/tokyonight.json" with { type: "json" }
-import vercelJson from "./themes/vercel.json" with { type: "json" }
-import vesperJson from "./themes/vesper.json" with { type: "json" }
-import zenburnJson from "./themes/zenburn.json" with { type: "json" }
-import { isThemeJson } from "./resolve.ts"
-import type { ThemeDefinition, ThemeJson } from "./types.ts"
+/**
+ * The bundled themes, in opencode's V2 format: opencode's own themes (MIT, see
+ * dev/third-party-licenses/LICENSE-OPENCODE), made by dev/convert-themes.ts. To add one, see
+ * "Themes" in CONTRIBUTING.md.
+ */
+import { themeFiles } from "./theme-files.js"
+import type { ThemeDocument } from "@opencode/theme/tui"
+import type { ThemeDefinition } from "./types.ts"
 
-interface BundledEntry {
-	readonly id: string
-	readonly json: unknown
-}
-
-const bundled: readonly BundledEntry[] = [
-	{ id: "aura", json: auraJson },
-	{ id: "ayu", json: ayuJson },
-	{ id: "carbonfox", json: carbonfoxJson },
-	{ id: "catppuccin", json: catppuccinJson },
-	{ id: "catppuccin-frappe", json: catppuccinFrappeJson },
-	{ id: "catppuccin-macchiato", json: catppuccinMacchiatoJson },
-	{ id: "cobalt2", json: cobalt2Json },
-	{ id: "cursor", json: cursorJson },
-	{ id: "dracula", json: draculaJson },
-	{ id: "everforest", json: everforestJson },
-	{ id: "flexoki", json: flexokiJson },
-	{ id: "github", json: githubJson },
-	{ id: "gruvbox", json: gruvboxJson },
-	{ id: "kanagawa", json: kanagawaJson },
-	{ id: "lucent-orng", json: lucentOrngJson },
-	{ id: "material", json: materialJson },
-	{ id: "matrix", json: matrixJson },
-	{ id: "mercury", json: mercuryJson },
-	{ id: "monokai", json: monokaiJson },
-	{ id: "nightowl", json: nightowlJson },
-	{ id: "nord", json: nordJson },
-	{ id: "one-dark", json: oneDarkJson },
-	{ id: "opencode", json: opencodeJson },
-	{ id: "orng", json: orngJson },
-	{ id: "osaka-jade", json: osakaJadeJson },
-	{ id: "palenight", json: palenightJson },
-	{ id: "rosepine", json: rosepineJson },
-	{ id: "solarized", json: solarizedJson },
-	{ id: "synthwave84", json: synthwave84Json },
-	{ id: "tokyonight", json: tokyonightJson },
-	{ id: "vercel", json: vercelJson },
-	{ id: "vesper", json: vesperJson },
-	{ id: "zenburn", json: zenburnJson },
+const bundled: readonly { readonly id: string; readonly name: string }[] = [
+	{ id: "aura", name: "Aura" },
+	{ id: "ayu", name: "Ayu" },
+	{ id: "carbonfox", name: "Carbonfox" },
+	{ id: "catppuccin", name: "Catppuccin" },
+	{ id: "catppuccin-frappe", name: "Catppuccin Frappe" },
+	{ id: "catppuccin-macchiato", name: "Catppuccin Macchiato" },
+	{ id: "cobalt2", name: "Cobalt2" },
+	{ id: "cursor", name: "Cursor" },
+	{ id: "dracula", name: "Dracula" },
+	{ id: "everforest", name: "Everforest" },
+	{ id: "flexoki", name: "Flexoki" },
+	{ id: "github", name: "Github" },
+	{ id: "gruvbox", name: "Gruvbox" },
+	{ id: "kanagawa", name: "Kanagawa" },
+	{ id: "lucent-orng", name: "Lucent Orng" },
+	{ id: "material", name: "Material" },
+	{ id: "matrix", name: "Matrix" },
+	{ id: "mercury", name: "Mercury" },
+	{ id: "monokai", name: "Monokai" },
+	{ id: "nightowl", name: "Nightowl" },
+	{ id: "nord", name: "Nord" },
+	{ id: "one-dark", name: "One Dark" },
+	{ id: "opencode", name: "Opencode" },
+	{ id: "orng", name: "Orng" },
+	{ id: "osaka-jade", name: "Osaka Jade" },
+	{ id: "palenight", name: "Palenight" },
+	{ id: "rosepine", name: "Rosepine" },
+	{ id: "solarized", name: "Solarized" },
+	{ id: "synthwave84", name: "Synthwave84" },
+	{ id: "tokyonight", name: "Tokyonight" },
+	{ id: "vercel", name: "Vercel" },
+	{ id: "vesper", name: "Vesper" },
+	{ id: "zenburn", name: "Zenburn" },
 ]
 
-const toDefinition = (id: string, raw: unknown): ThemeDefinition | null => {
-	if (!isThemeJson(raw)) return null
-	const json = raw as ThemeJson
-	return { id, name: json.name ?? id, source: json }
-}
+/** Load all bundled themes, indexed by id. */
+export const loadBundledThemes = (): Map<string, ThemeDefinition> =>
+	new Map(bundled.map(({ id, name }) => [id, lazyDefinition(id, name)]))
 
-/** Load all bundled themes, indexed by id. Invalid entries are dropped. */
-export const loadBundledThemes = (): Map<string, ThemeDefinition> => {
-	const map = new Map<string, ThemeDefinition>()
-	for (const { id, json } of bundled) {
-		const def = toDefinition(id, json)
-		if (def) map.set(id, def)
+/** Parses the theme's file when its document is first read; theme.test.ts checks every file. */
+const lazyDefinition = (id: string, name: string): ThemeDefinition => {
+	let document: ThemeDocument | undefined
+	return {
+		id,
+		name,
+		get document() {
+			const text = themeFiles[id]
+			if (text === undefined) throw new Error(`no file for the bundled theme ${id}`)
+			try {
+				return (document ??= JSON.parse(text) as ThemeDocument)
+			} catch (error) {
+				throw new Error(`the bundled theme ${id} is not valid JSON`, { cause: error })
+			}
+		},
 	}
-	return map
 }
 
 /**

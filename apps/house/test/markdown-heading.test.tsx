@@ -18,7 +18,7 @@ import {
 } from "@opentui/core"
 import { useRenderer } from "@opentui/react"
 import { testRender } from "@opentui/react/test-utils"
-import { colors } from "../src/theme/colors.ts"
+import { colors, syntaxStyles } from "../src/theme/colors.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 
 beforeAll(() => {
@@ -36,15 +36,15 @@ afterEach(() => {
 const ReaderMarkdown = ({ content }: { readonly content: string }) => {
 	const renderer = useRenderer()
 	const syntaxStyle = useMemo(
-		() => SyntaxStyle.fromStyles(colors.syntax, renderer.nativeScene),
+		() => SyntaxStyle.fromStyles(syntaxStyles(), renderer.nativeScene),
 		[renderer],
 	)
 	return (
 		<markdown
 			content={content}
 			syntaxStyle={syntaxStyle}
-			fg={colors.text}
-			bg={colors.background}
+			fg={colors.markdown.text}
+			bg={colors.background.base}
 			conceal
 			style={{ width: "100%" }}
 		/>
@@ -73,7 +73,7 @@ describe("reader headings", () => {
 
 		const frame = setup!.captureCharFrame()
 		expect(frame).not.toContain("#")
-		const heading = rgb(parseColor(colors.syntax["markup.heading"]!.fg as ColorInput))
+		const heading = rgb(parseColor(syntaxStyles()["markup.heading"]!.fg as ColorInput))
 		const one = spanOf("Title One")
 		const two = spanOf("Title Two")
 		expect(rgb(one.fg)).toBe(heading)
