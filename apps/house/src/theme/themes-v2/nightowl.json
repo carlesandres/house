@@ -2,49 +2,51 @@
 	"base": {
 		"categorical": ["green", "purple", "yellow", "orange", "blue", "red"],
 		"text": {
-			"base": "$hue.neutral.200",
-			"muted": "$hue.neutral.400",
+			"base": "$hue.neutral.100",
+			"muted": "$hue.neutral.200",
+			"faint": "$hue.neutral.300",
 			"action": {
 				"primary": {
 					"base": "$text.base",
-					"$disabled": "$hue.neutral.400",
-					"$focused": "$hue.neutral.800",
-					"$selected": "$hue.interactive.200"
+					"$disabled": "$text.faint",
+					"$focused": "$text.base",
+					"$selected": "$hue.interactive.400"
 				},
 				"secondary": {
 					"base": "$text.muted",
-					"$hovered": "$text.base"
+					"$hovered": "$text.base",
+					"$focused": "$hue.interactive.200"
 				},
 				"destructive": {
-					"base": "$hue.neutral.800",
-					"$disabled": "$hue.neutral.400"
+					"base": "$hue.neutral.900",
+					"$disabled": "$text.faint"
 				}
 			},
 			"formfield": {
-				"base": "$hue.neutral.200",
-				"$hovered": "$hue.interactive.200",
-				"$focused": "$hue.interactive.200",
-				"$pressed": "$hue.interactive.200",
-				"$disabled": "$hue.neutral.400",
-				"$selected": "$hue.interactive.200"
+				"base": "$text.base",
+				"$hovered": "$hue.interactive.400",
+				"$focused": "$hue.interactive.400",
+				"$pressed": "$hue.interactive.400",
+				"$disabled": "$text.faint",
+				"$selected": "$hue.interactive.400"
 			},
 			"feedback": {
 				"error": {
-					"base": "$hue.red.200"
+					"base": "$hue.red.400"
 				},
 				"warning": {
-					"base": "$hue.orange.200"
+					"base": "$hue.orange.400"
 				},
 				"success": {
-					"base": "$hue.yellow.200"
+					"base": "$hue.yellow.400"
 				},
 				"info": {
-					"base": "$hue.interactive.200"
+					"base": "$hue.interactive.400"
 				}
 			}
 		},
 		"background": {
-			"base": "$hue.neutral.800",
+			"base": "$hue.neutral.900",
 			"raised": {
 				"base": "$hue.neutral.700",
 				"high": "$hue.neutral.600",
@@ -54,14 +56,14 @@
 				"primary": {
 					"base": "transparent",
 					"$hovered": "$hue.neutral.700",
-					"$focused": "$hue.interactive.200",
+					"$focused": "$hue.interactive.600",
 					"$selected": "transparent"
 				},
 				"secondary": {
 					"base": "transparent"
 				},
 				"destructive": {
-					"base": "$hue.red.200"
+					"base": "$hue.red.400"
 				}
 			},
 			"formfield": {
@@ -83,68 +85,71 @@
 			}
 		},
 		"border": {
-			"base": "$hue.neutral.400"
+			"base": "$hue.neutral.300"
 		},
 		"scrollbar": {
-			"base": "$hue.interactive.200"
+			"base": "$hue.interactive.400"
 		},
 		"diff": {
 			"text": {
-				"added": "$hue.yellow.200",
-				"removed": "$hue.red.200",
-				"context": "$hue.neutral.400",
-				"hunkHeader": "$hue.neutral.400"
+				"added": "$hue.yellow.400",
+				"removed": "$hue.red.400",
+				"context": "$hue.neutral.300",
+				"hunkHeader": "$hue.neutral.300"
 			},
 			"background": {
-				"added": "#283f37",
-				"removed": "#31222f",
-				"context": "$hue.neutral.700"
+				"added": "#0a2e1a",
+				"removed": "#2d1b1b",
+				"context": "#0b253a"
 			},
 			"highlight": {
-				"added": "$hue.yellow.200",
-				"removed": "$hue.red.200"
+				"added": "$hue.yellow.400",
+				"removed": "$hue.red.400"
 			},
 			"lineNumber": {
-				"text": "$hue.neutral.400",
+				"text": "#7791a6",
 				"background": {
-					"added": "#283f37",
-					"removed": "#31222f"
+					"added": "#0a2e1a",
+					"removed": "#2d1b1b"
 				}
 			}
 		},
 		"syntax": {
-			"comment": "$hue.neutral.600",
-			"keyword": "$hue.accent.200",
-			"function": "$hue.interactive.200",
-			"variable": "$hue.neutral.200",
-			"string": "$hue.orange.200",
+			"comment": "#637777",
+			"keyword": "$hue.accent.400",
+			"function": "$hue.interactive.400",
+			"variable": "$hue.neutral.100",
+			"string": "$hue.orange.400",
 			"number": "#f78c6c",
-			"type": "$hue.yellow.200",
-			"operator": "$hue.green.200",
-			"punctuation": "$hue.neutral.200"
+			"type": "$hue.yellow.400",
+			"operator": "$hue.green.400",
+			"punctuation": "$hue.neutral.100"
 		},
 		"markdown": {
-			"text": "$hue.neutral.200",
-			"heading": "$hue.interactive.200",
-			"link": "$hue.green.200",
-			"linkText": "$hue.interactive.200",
-			"code": "$hue.yellow.200",
-			"blockQuote": "$hue.neutral.400",
-			"emphasis": "$hue.accent.200",
-			"strong": "$hue.orange.200",
-			"horizontalRule": "$hue.neutral.400",
-			"listItem": "$hue.interactive.200",
-			"listEnumeration": "$hue.green.200",
-			"image": "$hue.green.200",
-			"imageText": "$hue.interactive.200",
-			"codeBlock": "$hue.neutral.200"
+			"text": "$hue.neutral.100",
+			"heading": "$hue.interactive.400",
+			"link": "$hue.green.400",
+			"linkText": "$hue.interactive.400",
+			"code": "$hue.yellow.400",
+			"blockQuote": "$hue.neutral.300",
+			"emphasis": "$hue.accent.400",
+			"strong": "$hue.orange.400",
+			"horizontalRule": "$hue.neutral.300",
+			"listItem": "$hue.interactive.400",
+			"listEnumeration": "$hue.green.400",
+			"image": "$hue.green.400",
+			"imageText": "$hue.interactive.400",
+			"codeBlock": "$hue.neutral.100"
 		},
 		"@dialog": {
 			"background": {
 				"base": "$background.raised.base",
 				"action": {
 					"primary": {
-						"$hovered": "$background.raised.high"
+						"$hovered": "$background.raised.max"
+					},
+					"secondary": {
+						"$hovered": "$background.raised.max"
 					}
 				}
 			}
@@ -153,81 +158,81 @@
 	"dark": {
 		"hue": {
 			"gray": {
-				"100": "#ffffff",
-				"200": "#d6deeb",
-				"300": "#9aacc1",
-				"400": "#5f7e97",
-				"500": "#5d7c86",
-				"600": "#637777",
-				"700": "#0b253a",
-				"800": "#011627",
-				"900": "#000811"
+				"100": "#d6deeb",
+				"200": "#94a0af",
+				"300": "#5f7e97",
+				"400": "#3c576f",
+				"500": "#1f384e",
+				"600": "#10293e",
+				"700": "#051e32",
+				"800": "#031b2f",
+				"900": "#011627"
 			},
 			"red": {
-				"100": "#fc756e",
-				"200": "#ef5350",
-				"300": "#d14342",
-				"400": "#b43434",
-				"500": "#982526",
-				"600": "#7c1519",
-				"700": "#62040c",
-				"800": "#450105",
-				"900": "#290102"
+				"100": "#dfcecc",
+				"200": "#b28d89",
+				"300": "#91706c",
+				"400": "#ef5350",
+				"500": "#a24641",
+				"600": "#402b3c",
+				"700": "#32212e",
+				"800": "#261922",
+				"900": "#1e1218"
 			},
 			"orange": {
-				"100": "#fee6c7",
-				"200": "#ecc48d",
-				"300": "#cba775",
-				"400": "#aa8a5d",
-				"500": "#8b6f47",
-				"600": "#6d5431",
-				"700": "#503b1d",
-				"800": "#352408",
-				"900": "#1a0f01"
+				"100": "#d5d1cc",
+				"200": "#9f968a",
+				"300": "#80786d",
+				"400": "#ecc48d",
+				"500": "#937b5b",
+				"600": "#293528",
+				"700": "#1f291e",
+				"800": "#122017",
+				"900": "#051a15"
 			},
 			"yellow": {
-				"100": "#edfec9",
-				"200": "#c5e478",
-				"300": "#a7c360",
-				"400": "#8aa249",
-				"500": "#6e8333",
-				"600": "#53651d",
-				"700": "#3a4904",
-				"800": "#232d03",
-				"900": "#0e1401"
+				"100": "#d0d4ca",
+				"200": "#939b85",
+				"300": "#767c68",
+				"400": "#c5e478",
+				"500": "#7a8c4e",
+				"600": "#1c362f",
+				"700": "#152a24",
+				"800": "#0d201c",
+				"900": "#021a1a"
 			},
 			"green": {
-				"100": "#97fbe8",
-				"200": "#7fdbca",
-				"300": "#68bcac",
-				"400": "#519d90",
-				"500": "#3b8074",
-				"600": "#256459",
-				"700": "#0f4940",
-				"800": "#032e28",
-				"900": "#011612"
+				"100": "#ccd4d2",
+				"200": "#899c98",
+				"300": "#6d7d7a",
+				"400": "#7fdbca",
+				"500": "#558a80",
+				"600": "#1e3539",
+				"700": "#16292c",
+				"800": "#0d1f23",
+				"900": "#04191e"
 			},
 			"blue": {
-				"100": "#abc6fc",
-				"200": "#82aaff",
-				"300": "#6d91de",
-				"400": "#5979be",
-				"500": "#46629f",
-				"600": "#334b80",
-				"700": "#223664",
-				"800": "#112248",
-				"900": "#040f2e"
+				"100": "#ced2db",
+				"200": "#8e98ab",
+				"300": "#71798b",
+				"400": "#82aaff",
+				"500": "#5a72a4",
+				"600": "#263243",
+				"700": "#1d2735",
+				"800": "#151d29",
+				"900": "#0e1621"
 			},
 			"purple": {
-				"100": "#deaffd",
-				"200": "#c792ea",
-				"300": "#ac7ccb",
-				"400": "#9166ad",
-				"500": "#775190",
-				"600": "#5e3c74",
-				"700": "#462959",
-				"800": "#30173f",
-				"900": "#1b0627"
+				"100": "#d5d0d9",
+				"200": "#9e92a6",
+				"300": "#7f7486",
+				"400": "#c792ea",
+				"500": "#836498",
+				"600": "#313043",
+				"700": "#252535",
+				"800": "#1c1b29",
+				"900": "#121522"
 			},
 			"accent": "$hue.purple",
 			"interactive": "$hue.blue",

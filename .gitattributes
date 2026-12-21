@@ -1,1 +1,4 @@
+# Made by apps/house/dev/convert-themes.ts: collapsed in GitHub's diffs.
 apps/house/src/theme/themes-v2/*.json linguist-generated=true
+# opencode's theme files, kept byte for byte (no line-ending conversion): collapsed too.
+apps/house/dev/opencode-themes/*.json linguist-generated=true -text

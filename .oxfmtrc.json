@@ -4,5 +4,5 @@
   "semi": false,
   "printWidth": 100,
   "trailingComma": "all",
-  "ignorePatterns": ["dist/", "reference/"]
+  "ignorePatterns": ["dist/", "reference/", "apps/house/dev/opencode-themes/"]
 }

@@ -62,8 +62,8 @@ describe("registry", () => {
 				const text = surface.text.action.primary.focused
 				expect(fill.a, `${label} selected row fill`).toBe(1)
 				expect(fill.equals(surface.background.base), `${label} selected row fill`).toBe(false)
-				// The theme picks both colours; vesper's light mode is the lowest, at 1.51.
-				expect(contrastRatio(text, fill), `${label} selected row contrast`).toBeGreaterThan(1.5)
+				// The theme picks both colours; solarized's dark mode is the lowest, at 3.57.
+				expect(contrastRatio(text, fill), `${label} selected row contrast`).toBeGreaterThan(3)
 			}
 		})
 	})
