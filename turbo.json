@@ -21,9 +21,6 @@
 			"passThroughEnv": ["HOUSE_OPENTUI_LIB_DIR"],
 			"outputs": ["dist/standalone/**", "dist/release/**"]
 		},
-		"build:themes": {
-			"cache": false
-		},
 		"dev": {
 			"cache": false,
 			"persistent": true
