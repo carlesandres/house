@@ -609,6 +609,17 @@ jobs:
         smoke linux-arm64
         smoke linux-x64
     steps:
+      # pr-pictures.yml never starts here. It passes any pull request that changes no app code, and
+      # version-pr-scope has just shown that this one changes only release files.
+      - name: "Pass the picture check: the version pull request changes no app code"
+        if: needs.version-pr-scope.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=success \
+            -f context=pr-pictures \
+            -f description="The version pull request changes no app code"
       - name: Copy each required check's result to a commit status
         env:
           GH_TOKEN: ${{ github.token }}

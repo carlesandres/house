@@ -5,7 +5,7 @@ name: startup-timing
 # and from a user's computer.
 #
 # ci.yml calls it on the version commit, where it compares with the last release and must pass before
-# release.yml tags the version. It keeps three runners busy, so otherwise it runs only by hand:
+# release.yml tags the version. It keeps four runners busy, so otherwise it runs only by hand:
 #   gh workflow run startup-timing.yml --ref <branch>
 #   gh workflow run startup-timing.yml --ref <branch> -f compare-with=last-release
 #
@@ -43,12 +43,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # ci.yml's runners for these targets.
+        # Every release target, on ci.yml's runner for it.
         include:
           - target: darwin-arm64
             runner: macos-15
           - target: darwin-x64
             runner: macos-15-intel
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
           - target: linux-x64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}

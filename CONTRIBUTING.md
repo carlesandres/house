@@ -49,14 +49,14 @@ mutation metrics remain unsupported because pre-migration production had no watc
 
 `bench:startup` times the standalone binary you built last, from launch to its first screen, on a generated repo of 200 files (DESIGN.md §10.1). Pass `label=path` pairs to compare builds or to time an installed `house` command: each round launches every one, and a second table shows the differences within a round. `--pause <seconds>` waits before every launch, to time first launches after a pause. Run it on an idle machine, with no build or test running.
 
-`.github/workflows/startup-timing.yml` uses it to compare two versions on Linux, Apple silicon and Intel Mac runners, and puts the tables in the job summary. It times launches one after another, without a pause. Trust the differences, not the absolute numbers: a runner is not a user's computer. It runs in two cases:
+`.github/workflows/startup-timing.yml` uses it to compare two versions on Linux x64, Linux arm64, Apple silicon and Intel Mac runners, and puts the tables in the job summary. It times launches one after another, without a pause. Trust the differences, not the absolute numbers: a runner is not a user's computer. It runs in two cases:
 
 - **For every release.** `ci.yml` runs it on the merged version commit, against the last release on npm. If it fails, is cancelled or is skipped, nothing is tagged. It doesn't run on other commits or pull requests.
 - **By hand.** `gh workflow run startup-timing.yml --ref <branch>` compares a branch with its merge base (or `main` with the commit before) and never fails on a slow result. Add `-f compare-with=last-release` to compare with the last release and apply the same limit as a release.
 
 ### Startup limit
 
-A release fails if house's first screen is clearly slower than in the last release, as the standalone binary or as the installed npm package, on any of the three runners. "Clearly" means that the low end of the interval printed for the median difference is above 10% of the last release's median, so noise alone doesn't fail it. The limit is `SLOWDOWN_LIMIT` in `apps/house/dev/startup-limit.ts`. A version that can't be installed or timed fails too.
+A release fails if house's first screen is clearly slower than in the last release, as the standalone binary or as the installed npm package, on any of the four runners, one for each release target. "Clearly" means that the low end of the interval printed for the median difference is above 10% of the last release's median, so noise alone doesn't fail it. The limit is `SLOWDOWN_LIMIT` in `apps/house/dev/startup-limit.ts`. A version that can't be installed or timed fails too.
 
 Run the comparison by hand before you merge the version PR: a version commit that is too slow is never tagged, and its version number is lost.
 
@@ -67,7 +67,8 @@ To accept a slowdown on purpose:
 3. Set `SLOWDOWN_LIMIT` and its tests back. The next release is compared with the slower one, so it needs no exception.
 
 Any PR has to pass `typecheck`, `lint`, `format:check`, `test`, `npm:pack`, and the
-GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces.
+GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces. A PR that changes app code also needs
+pictures in its description (see "Pictures of what changed").
 
 `test:preview` requires Playwright Chromium. Install it from `apps/house` so the browser matches the
 Playwright pinned in its `package.json`: `pnpm exec playwright install chromium` (add
@@ -256,6 +257,26 @@ DESIGN.md §12 records design choices we deferred and the trigger that should br
 - Branch off `main`. Force-pushes to `main` are not allowed.
 - Commit messages: imperative, lowercase prefix (`feat:`, `fix:`, `refactor:`, `docs:`, `ci:`, `chore:`, `build:`, `test:`). The one-line subject is the contract; bodies are encouraged when the _why_ isn't obvious.
 - PR titles match the same shape. Keep PRs small enough to review in one sitting.
+
+### Pictures of what changed
+
+A PR that changes app code shows what a user sees, in its description. App code is the source that ships: `src/` of `apps/house` and of the packages in `packages/`, which are bundled into house, without test files. The `pr-pictures` check (`.github/workflows/pr-pictures.yml`, logic in `apps/house/dev/check-pr-pictures.ts`) passes at once on a PR that changes no app code. Otherwise it needs one of these, outside HTML comments (`<!-- -->`), so the template's examples never pass:
+
+- a picture or video uploaded to GitHub, in any layout: an image, an `<img>` or `<video>` tag, or a bare link to the upload. Save the description in `body.md` and run `gh pr edit <number> --body-file body.md --attach ./before.png --attach ./after.png` (your gh must list `--attach` in `gh pr edit --help`), which uploads each file and replaces its path, or drag the file into the description on github.com. A path to a file on your machine is not a picture: nobody else can open it. Never commit captures.
+- a line such as `No visual change: only renames an internal function`, with the real reason. The reviewer blocks on a reason that isn't true.
+
+Take the pictures with the same steps, sample files and window size on a commit of the base branch and on your PR, and name both commits, each on its own line:
+
+```markdown
+- **Before:** `<commit on the base branch, or none for a new screen>`
+- **After:** `<commit of this PR>`
+
+![<what the picture shows>](./after.png)
+```
+
+The check does not read these lines or look at the pictures: the reviewer checks that Before is on the base branch and that the pictures show the PR's current app code.
+
+The check runs again when you push, edit the description or change the base branch. The version PR (`changeset-release/main`) never starts it, so `ci.yml`'s `release-status` job reports it as passed once `version-pr-scope` has checked the PR's files. The check runs the PR's own copy of the workflow, as every `pull_request` workflow does, so review changes to it like any workflow change.
 
 ## Preview server security
 
