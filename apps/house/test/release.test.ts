@@ -662,10 +662,15 @@ describe("release", () => {
 		)
 	})
 
-	test("restores no cache in publish.yml, Bun's included", () => {
+	test("restores no cache in publish.yml or release.yml, Bun's included", () => {
 		// Any job on main can save a cache that a tag run restores, and the contents aren't checked.
+		const release = (
+			Bun.YAML.parse(repoFile(".github/workflows/release.yml")) as {
+				jobs: Record<string, WorkflowJob>
+			}
+		).jobs
 		const setups: string[] = []
-		for (const [id, job] of Object.entries(publishJobs())) {
+		for (const [id, job] of [...Object.entries(publishJobs()), ...Object.entries(release)]) {
 			for (const step of job.steps) {
 				const uses = step.uses ?? ""
 				expect([id, uses.startsWith("actions/cache")]).toEqual([id, false])
@@ -679,6 +684,8 @@ describe("release", () => {
 		expect(setups).toEqual(["verify", "build-binary", "verify-published"])
 		// The parser keeps the last of two equal keys; GitHub refuses the file.
 		expect(repoFile(".github/workflows/publish.yml").match(/no-cache:/g)).toHaveLength(3)
+		// setup-node caches by itself when package.json names npm as the package manager.
+		expect(JSON.parse(repoFile("package.json")).packageManager).toStartWith("pnpm@")
 	})
 
 	test("dry-runs publish.yml's exact npm publish steps on the version commit without a publish token", () => {
