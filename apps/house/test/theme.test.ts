@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs"
 import { RGBA } from "@opentui/core"
 import { afterEach, describe, expect, test } from "bun:test"
+import pkg from "../package.json" with { type: "json" }
 import { colors, setActiveTheme } from "../src/theme/colors.ts"
 import { getThemeDefinition, isThemeId, themeDefinitions } from "../src/theme/registry.ts"
 import { isThemeJson, resolveColorValue, resolveTheme } from "../src/theme/resolve.ts"
@@ -156,6 +158,14 @@ describe("registry", () => {
 				).toBeGreaterThanOrEqual(3)
 			}
 		}
+	})
+})
+
+describe("@opencode/theme", () => {
+	test("shares house's OpenTUI and effect", () => {
+		const workspace = readFileSync(new URL("../../../pnpm-workspace.yaml", import.meta.url), "utf8")
+		for (const name of ["@opentui/core", "effect"] as const)
+			expect(workspace).toContain(`'@opencode/theme>${name}': ${pkg.dependencies[name]}\n`)
 	})
 })
 

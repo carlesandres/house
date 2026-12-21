@@ -5,6 +5,8 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@opencode/theme>@opentui/core': 0.9.17
+  '@opencode/theme>effect': 4.2.1
   web-tree-sitter: 0.25.10
   tuistory>zod: ^4.6.6
   tuistory>@hono/node-server: ^2.1.6
@@ -31,6 +33,9 @@ importers:
       '@house/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@opencode/theme':
+        specifier: 2.5.1
+        version: 2.5.1(typescript@7.0.2)(web-tree-sitter@0.25.10)
       '@opentui/core':
         specifier: 0.9.17
         version: 0.9.17(typescript@7.0.2)(web-tree-sitter@0.25.10)
@@ -340,6 +345,9 @@ packages:
   '@mermaid-js/parser@2.0.1':
     resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
     engines: {node: '>=22.12.0'}
+
+  '@opencode/theme@2.5.1':
+    resolution: {integrity: sha512-VPOJRnoE0T/veos2rm5NIvy9wNSweBu8kQkt/L3TolmsANTMeIGcmZoxNf1O8PfFzX5L5T8JF3fTNQCpdK9HWQ==}
 
   '@opentui/core-darwin-arm64@0.4.5':
     resolution: {integrity: sha512-8KUG0oRidnR+oW1RSZJ72/PhZLl+qRRMk5U/mieF4c0SJ5V3tYACpBZAKzQfHNd1f7QzD8FHZct1lPpQgtmkWg==}
@@ -2133,6 +2141,14 @@ snapshots:
   '@mermaid-js/parser@2.0.1':
     dependencies:
       '@chevrotain/types': 13.2.0
+
+  '@opencode/theme@2.5.1(typescript@7.0.2)(web-tree-sitter@0.25.10)':
+    dependencies:
+      '@opentui/core': 0.9.17(typescript@7.0.2)(web-tree-sitter@0.25.10)
+      effect: 4.2.1
+    transitivePeerDependencies:
+      - typescript
+      - web-tree-sitter
 
   '@opentui/core-darwin-arm64@0.4.5':
     optional: true

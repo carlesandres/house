@@ -86,6 +86,9 @@ describe("third-party notices", () => {
 		expect(notices).toContain("uucode (LICENSE-UUCODE)")
 		expect(notices).toContain("UNICODE LICENSE V3")
 		expect(notices).toContain("Bjoern Hoehrmann")
+		// The themes are opencode's, under its own MIT licence.
+		expect(notices).toContain("Part 3: opencode's themes")
+		expect(notices).toContain("Copyright (c) 2025 opencode")
 	})
 
 	test("fails when a vendored licence is missing, unknown or edited by hand", async () => {

@@ -29,6 +29,10 @@
 		"UUCODE-LICENSE_Bjoern_Hoehrmann": {
 			"url": "https://raw.githubusercontent.com/jacobsandlund/uucode/d500967026220f5e283088dc69e95aa79cdaa5a0/licenses/LICENSE_Bjoern_Hoehrmann",
 			"sha256": "de219cece932aad5a817bf763393d8d149d378a15d2ad5320e3331eac07626dd"
+		},
+		"LICENSE-OPENCODE": {
+			"url": "https://raw.githubusercontent.com/anomalyco/opencode/v2.5.1/LICENSE",
+			"sha256": "625f0f619133f89bbbb2abe37369613dfa1885eba1e50d02170deb62bb42cb6b"
 		}
 	}
 }
