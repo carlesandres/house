@@ -145,7 +145,7 @@ components live in the private `packages/ui` source package:
 
 ## Testing
 
-The headless test pattern is documented in `apps/house/test/browser.test.tsx`. Use `testRender` + `captureCharFrame` + `mockInput`. When asserting on `<markdown>` body content, prefer asserting on stable surfaces (border titles, sidebar rows) — the markdown body has first-frame quirks in headless render.
+The headless test pattern is shown in the `apps/house/test/browser-*.test.tsx` files, which share their setup and helpers through `apps/house/test/helpers/browser.ts`. Use `testRender` + `captureCharFrame` + `mockInput`. When asserting on `<markdown>` body content, prefer asserting on stable surfaces (border titles, sidebar rows) — the markdown body has first-frame quirks in headless render.
 
 Direct `bun test` remains intentionally scoped to `apps/house/test` by the root `bunfig.toml`. Use
 `bun run test` for the CI-equivalent all-workspace test gate, or
