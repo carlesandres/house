@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 
 /**
- * Converts house's copies of opencode's themes from the old format (V1, in dev/themes-v1) to the V2
- * files house ships, with opencode's own converter. It reads only files in this repo and downloads
- * nothing. CONTRIBUTING.md, "Themes", says how those copies differ from opencode's originals.
+ * Converts house's copies of opencode's themes from the old format (V1, in src/theme/themes) to V2
+ * files in src/theme/themes-v2, with opencode's own converter. It reads only files in this repo and
+ * downloads nothing. CONTRIBUTING.md, "Themes", says how those copies differ from opencode's
+ * originals.
  *
  *   bun run --cwd apps/house dev/convert-themes.ts
  *
- * test/convert-themes.test.ts runs the same conversion and fails when a shipped file differs.
+ * test/convert-themes.test.ts runs the same conversion and fails when a file in themes-v2 differs.
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
@@ -15,8 +16,8 @@ import { RGBA, rgbToHex } from "@opentui/core"
 import { migrateV1, resolveThemeDocument, type ThemeDocument } from "@opencode/theme/tui"
 import type { ThemeV1Json } from "@opencode/theme/tui/v1"
 
-export const V1_DIR = resolve(import.meta.dir, "themes-v1")
-export const V2_DIR = resolve(import.meta.dir, "../src/theme/themes")
+export const V1_DIR = resolve(import.meta.dir, "../src/theme/themes")
+export const V2_DIR = resolve(import.meta.dir, "../src/theme/themes-v2")
 
 type V1Colors = Record<string, unknown>
 
@@ -79,7 +80,7 @@ export interface ConvertedTheme {
 	readonly document: ThemeDocument
 }
 
-/** Every theme in dev/themes-v1, converted. Writes nothing. */
+/** Every theme in src/theme/themes, converted. Writes nothing. */
 export const convertThemes = (): readonly ConvertedTheme[] =>
 	readdirSync(V1_DIR)
 		.sort()
