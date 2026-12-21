@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import type { RGBA } from "@opentui/core"
 import { parseThemeDocument, resolveThemeDocument, type ResolvedTheme } from "@opencode/theme/tui"
 import { afterEach, describe, expect, test } from "bun:test"
@@ -11,6 +11,7 @@ import {
 	syntaxStyles,
 } from "../src/theme/colors.ts"
 import { getThemeDefinition, isThemeId, themeDefinitions } from "../src/theme/registry.ts"
+import { themeFiles } from "../src/theme/theme-files.js"
 
 const tones = ["dark", "light"] as const
 
@@ -43,6 +44,12 @@ describe("registry", () => {
 		expect(themeDefinitions).toHaveLength(33)
 		for (const { id, document } of themeDefinitions)
 			expect(() => parseThemeDocument(document, id), id).not.toThrow()
+	})
+	test("lists every file in themes-v2 once, in theme-files.js and in loader.ts", () => {
+		const files = readdirSync(new URL("../src/theme/themes-v2/", import.meta.url))
+		const ids = files.map((file) => file.replace(/\.json$/, "")).sort()
+		expect(Object.keys(themeFiles).sort()).toEqual(ids)
+		expect(themeDefinitions.map(({ id }) => id).sort()).toEqual(ids)
 	})
 	test("isThemeId narrows known ids", () => {
 		expect(isThemeId("nord")).toBe(true)
