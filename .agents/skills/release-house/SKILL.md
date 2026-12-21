@@ -65,14 +65,15 @@ gh run list --workflow ci.yml --branch main --event push --limit 1   # must be a
 bun run --cwd apps/house audit:shipped                               # on an up-to-date main
 ```
 
-Before a release, or for a change that may affect startup, run the startup timing by hand: `gh workflow run startup-timing.yml --ref <branch>`. On `main` it compares only the last commit with the one before. It only reports.
+The release also fails if house starts clearly slower than the last release. Find that out before the merge, with the same comparison and limit: `gh workflow run startup-timing.yml --ref main -f compare-with=last-release`. If it fails, see "Startup limit" in `CONTRIBUTING.md`.
 
 ### 3. Merge
 
 Merge only when the user asks. Then:
 
-1. The push runs the full `ci.yml` on the merged commit, including the blocking dependency audit
-   and the publish rehearsal (`publish-dry-run`).
+1. The push runs the full `ci.yml` on the merged commit, including the blocking dependency audit,
+   the startup timing against the last release (`startup-timing`) and the publish rehearsal
+   (`publish-dry-run`), which needs the timing to pass.
 2. When it finishes, `release.yml`'s `release` job starts. If CI passed on that commit, it creates
    the GitHub Release `vX.Y.Z` with that version's changelog section and dispatches `publish.yml`
    from the new tag.
@@ -129,6 +130,7 @@ Return:
 | Version PR's checks are all red | `version-pr-scope` failed: the version PR has more than one commit or touches more than release files | Stop and report; do not merge |
 | CI on the version commit fails at "Audit shipped dependencies" | A dependency that ships in house has a high or critical advisory; `audit-exceptions.json` is invalid; pnpm's `auditConfig` is set; or the audit could not get or read pnpm's report | Read the annotations. For an advisory, update the dependency on `main` or add a reasoned, dated entry to `apps/house/dev/audit-exceptions.json` on `main`. Otherwise fix the exceptions file, the config, or the script on `main`. Every fix on `main` needs a changeset and releases as the next version. If the registry was down, rerun the run |
 | CI on the version commit fails in a `smoke <target>` job | The standalone binary or the installed npm package breaks on that platform | Read that job's log and fix on `main` with a changeset; it releases as the next version |
+| CI on the version commit fails in a `startup-timing / startup <target>` job | House's first screen is clearly slower than in the last release, or one of the two versions could not be installed or timed | Read the job summary and log. Temporary failure: rerun the failed jobs. Real slowdown: fix it, or accept it as "Startup limit" in `CONTRIBUTING.md` says, on `main` with a changeset; it releases as the next version |
 | `publish` fails at "Publish npm binary packages" with `Cannot implicitly apply the "latest" tag` | The run's version is older than npm's `latest`; npm refused it at the first package, so nothing was published (seen when the 0.12.0 publish was rerun after 0.14.0) | Expected; do not rerun. That version stays off npm |
 | "Publish refused: Not publishing X.Y.Z from main" | `publish.yml` was dispatched from `main`, and the version's tag is missing, is not on the commit that set the version, or has no GitHub Release; or a lookup failed | If a lookup failed, rerun the run. Otherwise stop and report; do not create the tag or release by hand. If the `release` job refused the version, follow its "Release refused" row |
 | Publish job rejected by the `npm` environment | Run ref is not a `v*` tag or `main` | Dispatch from the release tag, or from `main` for npm-only recovery |

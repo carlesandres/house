@@ -142,11 +142,14 @@ describe("OpenTUI native library", () => {
 				...repoFile(`.github/workflows/${workflow}`).matchAll(/^\s*(?:- )?uses: (.*)$/gm),
 			]
 			expect(uses.length).toBeGreaterThan(0)
-			for (const [, ref] of uses)
+			for (const [, ref] of uses) {
+				// A workflow of this repo, taken from the same commit.
+				if (ref === "./.github/workflows/startup-timing.yml") continue
 				expect([workflow, ref]).toEqual([
 					workflow,
 					expect.stringMatching(/^[\w./-]+@[0-9a-f]{40} # v\d/),
 				])
+			}
 		}
 	})
 
