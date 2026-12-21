@@ -3,6 +3,11 @@ packages:
   - packages/*
 
 overrides:
+  # @opencode/theme 2.5.1 pins older exact versions of both. It must share house's copies, so that its
+  # colours are instances of the RGBA class house draws with and the binary holds one copy of each.
+  # Keep these equal to the versions in apps/house/package.json (a test checks it).
+  '@opencode/theme>@opentui/core': 0.9.17
+  '@opencode/theme>effect': 4.2.1
   web-tree-sitter: 0.25.10
   # tuistory 0.12.0 (a test-only devDependency, latest release) pins zod to exactly 4.3.6, which has
   # GHSA-mrhx-c7xc-m3w5. tuistory only uses zod for its own CLI's option schemas, which the zod 4.4-4.6
@@ -18,10 +23,12 @@ overrides:
 # fails its install: list that package under minimumReleaseAgeExclude in the same PR.
 minimumReleaseAge: 10080
 
-# Both ship prebuilt binaries; their install scripts only fall back to building from source.
+# The first two ship prebuilt binaries; their install scripts only fall back to building from source.
+# @opencode/theme has no install script; refuse one that a later version might add.
 allowBuilds:
   '@parcel/watcher': false
   msgpackr-extract: false
+  '@opencode/theme': false
 
 # Keeps pnpm-lock.yaml a single YAML document. Otherwise pnpm 12 writes its own version first in a
 # separate document, which GitHub's dependency graph reads instead of the packages, so Dependabot

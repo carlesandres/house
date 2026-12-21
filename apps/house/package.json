@@ -75,6 +75,7 @@
 		"@effect/atom-react": "4.2.1",
 		"@house/options": "workspace:*",
 		"@house/ui": "workspace:*",
+		"@opencode/theme": "2.5.1",
 		"@opentui/core": "0.9.17",
 		"@opentui/react": "0.9.17",
 		"@parcel/watcher": "2.6.0",
