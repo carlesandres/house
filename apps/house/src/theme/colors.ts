@@ -7,8 +7,9 @@ import type { ThemeDefinition, Tone } from "./types.ts"
  * The active theme, as opencode's V2 tokens. Components import `colors` and read tokens directly;
  * `setActiveTheme` mutates it in place so the reference stays stable (no Provider/context).
  *
- * Every colour on screen comes from here: house defines none of its own. DESIGN.md §7.5 says which
- * token to use for what. Until `index.tsx` sets the user's theme at boot, this is the default theme.
+ * Every colour on screen comes from here: house defines none of its own, and lint fails on a
+ * hard-coded one. DESIGN.md §7.5 says which token to use for what. Until `index.tsx` sets the
+ * user's theme at boot, this is the default theme.
  */
 export const colors: ResolvedTheme = {
 	...resolveThemeDocument(getThemeDefinition("opencode")!.document, "dark"),
