@@ -6,12 +6,23 @@ import { testRender } from "@opentui/react/test-utils"
 import { act, createRef, startTransition, Suspense, useLayoutEffect, useState } from "react"
 import { FileNavigator } from "../src/file-navigator/index.ts"
 import type {
+	FileNavigatorAppearance,
 	FileNavigatorHandle,
 	FileNavigatorSnapshot,
 	ParcelEvent,
 } from "../src/file-navigator/index.ts"
 import { frameLanded } from "./helpers/frame-landed.ts"
 import { holdReaddir } from "./helpers/readdir-gate.ts"
+
+const appearance: FileNavigatorAppearance = {
+	borderColor: "#654321",
+	backgroundColor: "#000000",
+	panelColor: "#111111",
+	textColor: "#cccccc",
+	mutedTextColor: "#888888",
+	selectedColor: "#123456",
+	selectedTextColor: "#ffffff",
+}
 
 beforeAll(() => {
 	// @ts-expect-error React's act environment flag is intentionally global.
@@ -103,6 +114,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -137,6 +149,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -195,6 +208,7 @@ describe("public FileNavigator", () => {
 							active
 							visible
 							onDiagnostic={(diagnostic) => diagnostics.push(diagnostic.error.message)}
+							appearance={appearance}
 						/>,
 						{ width: 32, height: 8 },
 					)
@@ -237,6 +251,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -285,6 +300,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -331,6 +347,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -373,6 +390,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -445,6 +463,7 @@ describe("public FileNavigator", () => {
 						height={8}
 						active
 						visible
+						appearance={appearance}
 					/>
 					<BlockCandidate active={candidate} />
 				</Suspense>
@@ -503,6 +522,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -549,6 +569,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -576,7 +597,7 @@ describe("public FileNavigator", () => {
 					query=""
 					watch={false}
 					header={<text content="CUSTOM HEADER" />}
-					appearance={{ selectedColor: "#123456", selectedTextColor: "#ffffff" }}
+					appearance={appearance}
 					renderFile={({ file, selected, width, appearance }) => {
 						rows.push({ path: file.relativePath, selected, width })
 						return (
@@ -609,7 +630,16 @@ describe("public FileNavigator", () => {
 		await writeFile(join(parent, "readme.md"), "readme")
 		await act(async () => {
 			setup = await testRender(
-				<FileNavigator root={root!} query="" watch={false} width={18} height={6} active visible />,
+				<FileNavigator
+					root={root!}
+					query=""
+					watch={false}
+					width={18}
+					height={6}
+					active
+					visible
+					appearance={appearance}
+				/>,
 				{ width: 18, height: 6 },
 			)
 		})
@@ -636,6 +666,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -663,6 +694,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -693,6 +725,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -721,6 +754,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)

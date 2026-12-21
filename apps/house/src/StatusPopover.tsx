@@ -1,6 +1,6 @@
 import { useTerminalDimensions } from "@opentui/react"
 import { useMemo } from "react"
-import { colors } from "./theme/colors.ts"
+import { dialogColors } from "./theme/colors.ts"
 
 export interface StatusPopoverPanelProps {
 	readonly content: string
@@ -33,6 +33,7 @@ export const StatusPopoverPanel = ({
 	maxHeight = 12,
 	zIndex = 30,
 }: StatusPopoverPanelProps) => {
+	const theme = dialogColors()
 	const { width: viewportWidth, height: viewportHeight } = useTerminalDimensions()
 	const lines = useMemo(() => content.split(/\r?\n/), [content])
 	const textWidth = useMemo(() => {
@@ -58,15 +59,17 @@ export const StatusPopoverPanel = ({
 			height={popoverHeight}
 			zIndex={zIndex}
 			bottomTitle=" esc close "
+			titleColor={theme.text.muted}
 			style={{
 				border: true,
-				borderColor: colors.warning,
-				backgroundColor: colors.backgroundPanel,
+				// V2 has one border colour and none for a warning, so this is its warning text colour.
+				borderColor: theme.text.feedback.warning.base,
+				backgroundColor: theme.background.base,
 				flexDirection: "column",
 			}}
 		>
 			{linesToRender.map((line, i) => (
-				<text key={i} content={line} wrapMode="none" style={{ fg: colors.text }} />
+				<text key={i} content={line} wrapMode="none" style={{ fg: theme.text.base }} />
 			))}
 		</box>
 	)

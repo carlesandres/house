@@ -1,129 +1,55 @@
-import { readFileSync } from "node:fs"
-import { RGBA } from "@opentui/core"
+import { readdirSync, readFileSync } from "node:fs"
+import type { RGBA } from "@opentui/core"
+import { parseThemeDocument, resolveThemeDocument, type ResolvedTheme } from "@opencode/theme/tui"
 import { afterEach, describe, expect, test } from "bun:test"
 import pkg from "../package.json" with { type: "json" }
-import { colors, setActiveTheme } from "../src/theme/colors.ts"
+import {
+	colors,
+	dialogColors,
+	scrimColor,
+	setActiveTheme,
+	syntaxStyles,
+} from "../src/theme/colors.ts"
 import { getThemeDefinition, isThemeId, themeDefinitions } from "../src/theme/registry.ts"
-import { isThemeJson, resolveColorValue, resolveTheme } from "../src/theme/resolve.ts"
-import type { ThemeJson } from "../src/theme/types.ts"
+import { themeFiles } from "../src/theme/theme-files.js"
 
-const minimalTheme: ThemeJson = {
-	name: "Minimal",
-	defs: { primary: "#abcdef", panel: "#222222" },
-	theme: {
-		primary: "primary",
-		text: { dark: "#ffffff", light: "#000000" },
-		background: { dark: "#111111", light: "#fafafa" },
-		backgroundPanel: "panel",
-	},
-}
+const tones = ["dark", "light"] as const
 
-const luminance = (hex: string): number => {
-	const normalized = hex.replace("#", "")
-	const [r, g, b] = [0, 2, 4].map((offset) => {
-		const channel = Number.parseInt(normalized.slice(offset, offset + 2), 16) / 255
+const luminance = (color: RGBA): number => {
+	const [r, g, b] = color.toInts().map((value) => {
+		const channel = value / 255
 		return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
 	})
 	return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
 }
 
-const contrastRatio = (a: string, b: string): number => {
-	const l1 = luminance(a)
-	const l2 = luminance(b)
+const contrastRatio = (a: RGBA, b: RGBA): number => {
+	const [l1, l2] = [luminance(a), luminance(b)]
 	return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
-describe("isThemeJson", () => {
-	test("accepts an object with a theme object", () => {
-		expect(isThemeJson({ theme: {} })).toBe(true)
-		expect(isThemeJson({ theme: { primary: "#fff" }, defs: {} })).toBe(true)
-	})
-	test("rejects non-objects and missing theme", () => {
-		expect(isThemeJson(null)).toBe(false)
-		expect(isThemeJson("nope")).toBe(false)
-		expect(isThemeJson({})).toBe(false)
-		expect(isThemeJson({ theme: "string" })).toBe(false)
-	})
-})
+const forEachTheme = (check: (theme: ResolvedTheme, label: string) => void): void => {
+	for (const { id, document } of themeDefinitions)
+		for (const tone of tones) check(resolveThemeDocument(document, tone), `${id}:${tone}`)
+}
 
-describe("resolveColorValue", () => {
-	test("resolves a hex literal directly", () => {
-		expect(resolveColorValue("#abc", "dark")).toBe("#aabbcc")
-		expect(resolveColorValue("#abcd", "dark")).toBe("#aabbccdd")
-		expect(resolveColorValue("#abcdef", "dark")).toBe("#abcdef")
-		expect(resolveColorValue("#e4e4e45e", "dark")).toBe("#e4e4e45e")
-		expect(resolveColorValue("#E4E4E45E", "dark")).toBe("#e4e4e45e")
-	})
-	test("resolves a defs ref via the defs map", () => {
-		expect(resolveColorValue("blue", "dark", { blue: "#0000ff" })).toBe("#0000ff")
-	})
-	test("resolves a {dark, light} variant for the requested tone", () => {
-		const v = { dark: "#111111", light: "#eeeeee" }
-		expect(resolveColorValue(v, "dark")).toBe("#111111")
-		expect(resolveColorValue(v, "light")).toBe("#eeeeee")
-	})
-	test("returns null for unknown defs refs", () => {
-		expect(resolveColorValue("nope", "dark", {})).toBe(null)
-	})
-})
-
-describe("resolveTheme", () => {
-	test("populates every token (fallbacks fill missing ones)", () => {
-		const r = resolveTheme({ theme: {} }, "dark")
-		expect(r.background).toMatch(/^#[0-9a-f]{6}$/)
-		expect(r.text).toMatch(/^#[0-9a-f]{6}$/)
-		expect(r.markdownHeading).toMatch(/^#[0-9a-f]{6}$/)
-		expect(r.syntaxKeyword).toMatch(/^#[0-9a-f]{6}$/)
-	})
-	test("uses theme values where provided", () => {
-		const r = resolveTheme(minimalTheme, "dark")
-		expect(r.primary).toBe("#abcdef")
-		expect(r.text).toBe("#ffffff")
-		expect(r.background).toBe("#111111")
-		expect(r.backgroundPanel).toBe("#222222")
-	})
-	test("token-fallback chain: markdownText falls back to text", () => {
-		const r = resolveTheme({ theme: { text: "#aaaaaa" } }, "dark")
-		expect(r.markdownText).toBe("#aaaaaa")
-	})
-	test("tone selection picks the right side of variants", () => {
-		const dark = resolveTheme(minimalTheme, "dark")
-		const light = resolveTheme(minimalTheme, "light")
-		expect(dark.background).toBe("#111111")
-		expect(light.background).toBe("#fafafa")
-	})
-
-	test("Cursor muted and border tokens keep alpha so they stay distinct from text", () => {
-		const cursor = getThemeDefinition("cursor")!
-		const dark = resolveTheme(cursor.source, "dark")
-		const light = resolveTheme(cursor.source, "light")
-
-		expect(dark.text).toBe("#e4e4e4")
-		expect(dark.textMuted).toBe("#e4e4e45e")
-		expect(dark.border).toBe("#e4e4e413")
-		expect(dark.textMuted).not.toBe(dark.text)
-		expect(dark.border).not.toBe(dark.text)
-		expect(dark.border).not.toBe(dark.textMuted)
-
-		expect(light.text).toBe("#141414")
-		expect(light.textMuted).toBe("#141414ad")
-		expect(light.border).toBe("#14141413")
-		expect(light.textMuted).not.toBe(light.text)
-		expect(light.border).not.toBe(light.text)
-		expect(light.border).not.toBe(light.textMuted)
-
-		const muted = RGBA.fromHex(dark.textMuted)
-		const text = RGBA.fromHex(dark.text)
-		expect(muted.equals(text)).toBe(false)
-		expect(muted.a).toBeLessThan(text.a)
-	})
+// `colors` is a process-wide singleton and bun runs every test file in one process.
+const initialColors = { ...colors }
+afterEach(() => {
+	Object.assign(colors, initialColors)
 })
 
 describe("registry", () => {
-	test("ships the bundled themes", () => {
-		const ids = themeDefinitions.map((t) => t.id)
-		expect(ids).toContain("nord")
-		expect(ids).toContain("opencode")
+	test("ships 33 themes, each a valid V2 file", () => {
+		expect(themeDefinitions).toHaveLength(33)
+		for (const { id, document } of themeDefinitions)
+			expect(() => parseThemeDocument(document, id), id).not.toThrow()
+	})
+	test("lists every file in themes-v2 once, in theme-files.js and in loader.ts", () => {
+		const files = readdirSync(new URL("../src/theme/themes-v2/", import.meta.url))
+		const ids = files.map((file) => file.replace(/\.json$/, "")).sort()
+		expect(Object.keys(themeFiles).sort()).toEqual(ids)
+		expect(themeDefinitions.map(({ id }) => id).sort()).toEqual(ids)
 	})
 	test("isThemeId narrows known ids", () => {
 		expect(isThemeId("nord")).toBe(true)
@@ -136,28 +62,26 @@ describe("registry", () => {
 		expect(getThemeDefinition("nope")).toBeUndefined()
 	})
 
-	test("bundled themes have distinct pane and selection chrome", () => {
-		for (const definition of themeDefinitions) {
-			for (const tone of ["dark", "light"] as const) {
-				const resolved = resolveTheme(definition.source, tone)
-				expect(resolved.background, `${definition.id}:${tone} active pane bg`).not.toBe(
-					resolved.backgroundPanel,
-				)
-				expect(resolved.backgroundElement, `${definition.id}:${tone} selected row bg`).not.toBe(
-					resolved.background,
-				)
-				expect(resolved.backgroundElement, `${definition.id}:${tone} selected row bg`).not.toBe(
-					resolved.backgroundPanel,
-				)
-				expect(resolved.selectedListItemText, `${definition.id}:${tone} selected row fg`).not.toBe(
-					resolved.backgroundElement,
-				)
-				expect(
-					contrastRatio(resolved.selectedListItemText, resolved.backgroundElement),
-					`${definition.id}:${tone} selected row contrast`,
-				).toBeGreaterThanOrEqual(3)
+	test("bundled themes have distinct, readable selection chrome", () => {
+		forEachTheme((theme, label) => {
+			for (const surface of [theme, theme.surface("dialog")]) {
+				const fill = surface.background.action.primary.focused
+				const text = surface.text.action.primary.focused
+				expect(fill.a, `${label} selected row fill`).toBe(1)
+				expect(fill.equals(surface.background.base), `${label} selected row fill`).toBe(false)
+				// The theme picks both colours; solarized's dark mode is the lowest, at 3.57.
+				expect(contrastRatio(text, fill), `${label} selected row contrast`).toBeGreaterThan(3)
 			}
-		}
+		})
+	})
+
+	test("dialogs are never see-through, even where the page is", () => {
+		forEachTheme((theme, label) => {
+			expect(theme.surface("dialog").background.base.a, label).toBe(1)
+		})
+		expect(
+			resolveThemeDocument(getThemeDefinition("lucent-orng")!.document, "dark").background.base.a,
+		).toBe(0)
 	})
 })
 
@@ -170,51 +94,55 @@ describe("@opencode/theme", () => {
 })
 
 describe("setActiveTheme", () => {
-	// `colors` is a process-wide singleton and bun runs every test file in one process.
-	const initialColors = structuredClone(colors)
-	afterEach(() => {
-		Object.assign(colors, structuredClone(initialColors))
-	})
-
 	test("mutates the singleton in place; reference stays stable", () => {
 		const ref = colors
-		const opencode = getThemeDefinition("opencode")!
-		const nord = getThemeDefinition("nord")!
+		setActiveTheme(getThemeDefinition("opencode")!, "dark")
+		const opencodeBg = colors.background.base
 
-		setActiveTheme(opencode, "dark")
-		const opencodeBg = colors.background
+		setActiveTheme(getThemeDefinition("nord")!, "dark")
 		expect(colors).toBe(ref)
-
-		setActiveTheme(nord, "dark")
-		expect(colors).toBe(ref)
-		expect(colors.background).not.toBe(opencodeBg)
+		expect(colors.background.base.equals(opencodeBg)).toBe(false)
 	})
 
-	test("tone changes the resolved palette", () => {
+	test("tone changes the page, dialogs and syntax styles", () => {
 		const nord = getThemeDefinition("nord")!
+		const read = () => [
+			colors.background.base,
+			dialogColors().background.base,
+			syntaxStyles()["default"]!.fg as RGBA,
+		]
 		setActiveTheme(nord, "dark")
-		const darkBg = colors.background
+		const dark = read()
 		setActiveTheme(nord, "light")
-		const lightBg = colors.background
-		expect(darkBg).not.toBe(lightBg)
+		for (const [i, color] of read().entries()) expect(color.equals(dark[i])).toBe(false)
 	})
 
-	test("syntax map is fully populated for any theme", () => {
-		const nord = getThemeDefinition("nord")!
-		setActiveTheme(nord, "dark")
-		expect(colors.syntax["keyword"]).toBeDefined()
-		expect(colors.syntax["markup.heading.1"]).toBeDefined()
-		expect(colors.syntax["markup.raw"]).toBeDefined()
-		expect(colors.syntax["default"]).toBeDefined()
+	test("a theme with one mode uses it for both tones", () => {
+		const aura = getThemeDefinition("aura")!
+		setActiveTheme(aura, "light")
+		expect(
+			colors.background.base.equals(resolveThemeDocument(aura.document, "dark").background.base),
+		).toBe(true)
 	})
 
-	test("syntax map keeps alpha-bearing colours from the resolved palette", () => {
-		const cursor = getThemeDefinition("cursor")!
-		setActiveTheme(cursor, "dark")
-		expect(colors.textMuted).toBe("#e4e4e45e")
-		expect(colors.border).toBe("#e4e4e413")
-		expect(colors.syntax["markup.strikethrough"]?.fg).toBe("#e4e4e45e")
-		expect(colors.syntax.default?.fg).toBe("#e4e4e4")
-		expect(RGBA.fromHex(String(colors.syntax["markup.strikethrough"]?.fg)).a).toBeLessThan(1)
+	test("keeps see-through colours see-through", () => {
+		setActiveTheme(getThemeDefinition("cursor")!, "dark")
+		expect(colors.text.muted.a).toBeLessThan(1)
+		expect(colors.border.base.a).toBeLessThan(1)
+		expect(syntaxStyles()["markup.strikethrough"]!.fg).toBe(colors.text.muted)
+	})
+})
+
+describe("scrimColor", () => {
+	test("is the page background, partly see-through", () => {
+		setActiveTheme(getThemeDefinition("nord")!, "light")
+		expect(scrimColor().toInts().slice(0, 3)).toEqual(colors.background.base.toInts().slice(0, 3))
+		expect(scrimColor().toInts()[3]).toBe(150)
+	})
+	test("is the dialog background where the theme leaves the page to the terminal", () => {
+		setActiveTheme(getThemeDefinition("lucent-orng")!, "light")
+		expect(scrimColor().toInts().slice(0, 3)).toEqual(
+			dialogColors().background.base.toInts().slice(0, 3),
+		)
 	})
 })

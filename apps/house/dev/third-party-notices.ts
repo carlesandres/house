@@ -207,7 +207,8 @@ ${bunNotices(options.houseVersion, options.runtime, texts)}
 ${part("Part 2: OpenTUI's native library")}
 ${opentui}
 ${part("Part 3: opencode's themes")}
-house's themes come from opencode (https://github.com/anomalyco/opencode).
+house's themes come from opencode (https://github.com/anomalyco/opencode), converted to its
+newer theme format, and house reads them with opencode's @opencode/theme package.
 
 ${noticeSection(OPENCODE_LICENSE.component, OPENCODE_LICENSE.file, texts.get(OPENCODE_LICENSE.file)!)}`
 }
