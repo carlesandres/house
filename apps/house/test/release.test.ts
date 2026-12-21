@@ -1227,6 +1227,41 @@ describe("release", () => {
 		}
 	})
 
+	test("passes the picture check on the version pull request, where it never runs", () => {
+		const job = ciJobs()["release-status"]!
+		const step = stepNamed(
+			job,
+			"Pass the picture check: the version pull request changes no app code",
+		)
+		expect(step.if).toBe("needs.version-pr-scope.result == 'success'")
+		// First, because the next step exits with an error when a required job has no result.
+		expect(job.steps[0]).toBe(step)
+		const workflow = Bun.YAML.parse(repoFile(".github/workflows/pr-pictures.yml")) as {
+			jobs: Record<string, WorkflowJob>
+		}
+		const check = workflow.jobs["pr-pictures"]!.name ?? "pr-pictures"
+		const dir = mkdtempSync(join(tmpdir(), "house-version-pr-pictures-"))
+		try {
+			const gh = writeFakeGh(dir)
+			const result = Bun.spawnSync(["bash", "-c", step.run!], {
+				cwd: dir,
+				env: {
+					...process.env,
+					...gh.env,
+					GITHUB_REPOSITORY: "carlesandres/house",
+					GITHUB_SHA: "a".repeat(40),
+				},
+			})
+			expect(result.exitCode).toBe(0)
+			expect(gh.calls()).toEqual([
+				`api --method POST repos/carlesandres/house/statuses/${"a".repeat(40)} -f state=success ` +
+					`-f context=${check} -f description=The version pull request changes no app code`,
+			])
+		} finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
 	test("writes changelog entries as plain bullets", async () => {
 		const path = new URL("../../../.changeset/changelog.mjs", import.meta.url).href
 		const changelog = ((await import(path)) as { default: ChangelogFunctions }).default
