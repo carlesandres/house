@@ -11,6 +11,28 @@ Thanks for the contribution. A few quick checks before you submit:
 
 <!-- What does this PR change, and why? Keep it short. The diff says what; you say why. -->
 
+## Pictures
+
+<!--
+Required when the PR changes app code (`src/` of apps/house or packages/*); the pr-pictures check
+enforces it. Run the same steps on a commit of the base branch and on this PR, then write, each on
+its own line and outside this comment:
+
+- **Before:** `<commit on the base branch, or none for a new screen>`
+- **After:** `<commit of this PR>`
+
+![<what the picture shows>](./after.png)
+
+Save the description in body.md and upload the pictures with
+`gh pr edit <number> --body-file body.md --attach ./before.png --attach ./after.png`,
+or drag them into the description on github.com. A path to a file on your machine is not a picture.
+
+If nothing a user sees changed, write a line like this instead, with the real reason:
+No visual change: only renames an internal function
+
+Delete this section when the PR changes no app code. CONTRIBUTING.md, "Pictures of what changed", has the rules.
+-->
+
 ## Test plan
 
 <!-- Bulleted list of what you ran / what you eyeballed. -->
