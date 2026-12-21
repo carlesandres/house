@@ -10,6 +10,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { releaseTargets } from "../dev/release-targets.ts"
 import { compareStartup, SLOWDOWN_LIMIT } from "../dev/startup-limit.ts"
 
 // Most tests here start several processes, which can take long on a busy machine.
@@ -211,6 +212,15 @@ describe("startup-timing.yml", () => {
 			if (step.uses?.startsWith("oven-sh/setup-bun@")) expect(step.with!["no-cache"]).toBe(true)
 		expect(jobs.time!["continue-on-error"]).toBeUndefined()
 		for (const step of jobs.time!.steps) expect(step["continue-on-error"]).toBeUndefined()
+	})
+
+	test("times every release target, on the runner that smokes it", () => {
+		type Matrix = { strategy: { matrix: { include: { target: string; runner: string }[] } } }
+		const timed = (timing().jobs.time as unknown as Matrix).strategy.matrix.include
+		const smoked = (workflow("ci.yml").jobs["target-smoke"] as unknown as Matrix).strategy.matrix
+			.include
+		expect(timed.map((entry) => entry.target)).toEqual(releaseTargets.map((target) => target.id))
+		expect(timed).toEqual(smoked)
 	})
 
 	test("keeps hand runs and ci.yml from cancelling a release's timing", () => {
