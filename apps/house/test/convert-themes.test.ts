@@ -14,7 +14,8 @@ describe("opencode's original themes", () => {
 	const sums = readFileSync(join(SOURCE_DIR, "SHA256SUMS"), "utf8")
 		.trimEnd()
 		.split("\n")
-		.map((line) => line.split("  ") as [string, string])
+		// `<hash>  <file>`, or `<hash> *<file>` from `sha256sum -b`.
+		.map((line) => line.split(/ [ *]/) as [string, string])
 
 	test("are exactly the files listed in SHA256SUMS", () => {
 		const files = readdirSync(SOURCE_DIR).filter((file) => file.endsWith(".json"))
