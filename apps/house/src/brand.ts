@@ -1,3 +1,4 @@
+// Temporary: shows the pr-pictures check on GitHub. Reverted in the next commit.
 /**
  * Brand mark. U+2302 HOUSE is a single-cell glyph in every monospace font
  * we care about; falls back to a tofu box on rare fonts that lack it.
