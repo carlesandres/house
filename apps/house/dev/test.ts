@@ -36,12 +36,12 @@ for (const file of Object.keys(SPLIT)) {
 	const source = await Bun.file(join(packageDir, file)).text()
 	// Bun's global test and it need no import and slip past this; they would run in every shard,
 	// which the totals would show as duplicates.
-	const fromBunTest = [...source.matchAll(/import ([^;]*?) from ["']bun:test["']/g)]
+	const fromBunTest = [...source.matchAll(/^import\s+([^"';]*?)\s+from\s*["']bun:test["']/gm)]
 		.map((match) => match[1])
 		.join(" ")
 	if (!source.includes('from "./helpers/test-shard.ts"') || /\b(test|it)\b|\*/.test(fromBunTest)) {
 		throw new Error(
-			`${file} must take test from ./helpers/test-shard.ts, not bun:test, or every shard runs all of it`,
+			`${file} must take test from ./helpers/test-shard.ts, not bun:test (by name or as a namespace), or every shard runs all of it`,
 		)
 	}
 }
@@ -74,8 +74,10 @@ const started = performance.now()
 // A job's output prints when it ends. If the run is stopped first, e.g. by a CI timeout, print
 // what each unfinished job has written so far, so a stuck one is named.
 const unfinished = new Map<string, { child: Bun.Subprocess; chunks: string[] }>()
+let stopping = false
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, () => {
+		stopping = true
 		let report = ""
 		for (const [label, { child, chunks }] of unfinished) {
 			child.kill()
@@ -107,11 +109,14 @@ await Promise.all(
 				also?.push(text)
 			}
 			const rest = decoder.decode()
-			chunks.push(rest)
-			also?.push(rest)
+			if (rest) {
+				chunks.push(rest)
+				also?.push(rest)
+			}
 		}
 		await Promise.all([collect(child.stdout), collect(child.stderr, stderr)])
 		const exitCode = await child.exited
+		if (stopping) return
 		unfinished.delete(job.label)
 		// Bun's summary is the last of these lines on stderr; a test's console output can't fake it.
 		const summary = Bun.stripANSI(stderr.join(""))
@@ -124,12 +129,15 @@ await Promise.all(
 	}),
 )
 
-const seconds = ((performance.now() - started) / 1000).toFixed(1)
-console.log(
-	`\n━━ ${counts.pass} pass, ${counts.skip} skip, ${counts.fail} fail across ${jobs.length} processes [${seconds}s]`,
-)
-if (failed.length > 0) {
-	console.log(`Failed:\n${failed.map((line) => `  ${line}`).join("\n")}`)
-	// Not process.exit: it can cut off output still on its way through a pipe.
-	process.exitCode = 1
+// When stopped, the signal handler has printed the report and exits once it is written.
+if (!stopping) {
+	const seconds = ((performance.now() - started) / 1000).toFixed(1)
+	console.log(
+		`\n━━ ${counts.pass} pass, ${counts.skip} skip, ${counts.fail} fail across ${jobs.length} processes [${seconds}s]`,
+	)
+	if (failed.length > 0) {
+		console.log(`Failed:\n${failed.map((line) => `  ${line}`).join("\n")}`)
+		// Not process.exit: it can cut off output still on its way through a pipe.
+		process.exitCode = 1
+	}
 }
