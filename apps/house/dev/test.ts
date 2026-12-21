@@ -34,8 +34,12 @@ if (args.length > 0) {
 
 for (const file of Object.keys(SPLIT)) {
 	const source = await Bun.file(join(packageDir, file)).text()
-	const fromBunTest = /import \{([^}]*)\} from "bun:test"/.exec(source)?.[1] ?? ""
-	if (!source.includes('from "./helpers/test-shard.ts"') || /\b(test|it)\b/.test(fromBunTest)) {
+	// Bun's global test and it need no import and slip past this; they would run in every shard,
+	// which the totals would show as duplicates.
+	const fromBunTest = [...source.matchAll(/import ([^;]*?) from ["']bun:test["']/g)]
+		.map((match) => match[1])
+		.join(" ")
+	if (!source.includes('from "./helpers/test-shard.ts"') || /\b(test|it)\b|\*/.test(fromBunTest)) {
 		throw new Error(
 			`${file} must take test from ./helpers/test-shard.ts, not bun:test, or every shard runs all of it`,
 		)
@@ -71,12 +75,14 @@ const started = performance.now()
 // what each unfinished job has written so far, so a stuck one is named.
 const unfinished = new Map<string, { child: Bun.Subprocess; chunks: string[] }>()
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-	process.on(signal, () => {
+	process.once(signal, () => {
+		let report = ""
 		for (const [label, { child, chunks }] of unfinished) {
 			child.kill()
-			process.stdout.write(`\n━━ ${label} (stopped before it finished)\n${chunks.join("")}`)
+			report += `\n━━ ${label} (stopped before it finished)\n${chunks.join("")}`
 		}
-		process.exit(signal === "SIGINT" ? 130 : 143)
+		// Exit once the write is through: exiting at once can cut off output in a pipe.
+		process.stdout.write(report, () => process.exit(signal === "SIGINT" ? 130 : 143))
 	})
 }
 
@@ -100,6 +106,9 @@ await Promise.all(
 				chunks.push(text)
 				also?.push(text)
 			}
+			const rest = decoder.decode()
+			chunks.push(rest)
+			also?.push(rest)
 		}
 		await Promise.all([collect(child.stdout), collect(child.stderr, stderr)])
 		const exitCode = await child.exited
