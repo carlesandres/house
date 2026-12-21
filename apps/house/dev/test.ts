@@ -70,10 +70,11 @@ const jobs: Job[] = [
 		})),
 	),
 ]
-const serialJob: Job = {
-	label: `${SERIAL.join(", ")} (alone)`,
-	cmd: [process.execPath, "test", ...SERIAL],
-}
+// With no files, `bun test` would run every test a second time, so an empty SERIAL means no job.
+const serialJobs: Job[] =
+	SERIAL.length > 0
+		? [{ label: `${SERIAL.join(", ")} (alone)`, cmd: [process.execPath, "test", ...SERIAL] }]
+		: []
 
 const color = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {}
 const counts = { pass: 0, skip: 0, fail: 0 }
@@ -137,13 +138,13 @@ const run = async (job: Job): Promise<void> => {
 }
 
 await Promise.all(jobs.map(run))
-if (!stopping) await run(serialJob)
+for (const job of serialJobs) if (!stopping) await run(job)
 
 // When stopped, the signal handler has printed the report and exits once it is written.
 if (!stopping) {
 	const seconds = ((performance.now() - started) / 1000).toFixed(1)
 	console.log(
-		`\n━━ ${counts.pass} pass, ${counts.skip} skip, ${counts.fail} fail across ${jobs.length + 1} processes [${seconds}s]`,
+		`\n━━ ${counts.pass} pass, ${counts.skip} skip, ${counts.fail} fail across ${jobs.length + serialJobs.length} processes [${seconds}s]`,
 	)
 	if (failed.length > 0) {
 		console.log(`Failed:\n${failed.map((line) => `  ${line}`).join("\n")}`)
