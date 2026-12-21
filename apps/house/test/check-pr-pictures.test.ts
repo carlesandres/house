@@ -149,7 +149,39 @@ describe("check-pr-pictures: reading the description", () => {
 			images: [],
 			notUploaded: [],
 			noVisualChange: [],
+			unreadable: [],
 		})
+	})
+
+	test("reads lines indented inside a list item, which GitHub shows as part of the item", () => {
+		const body = [
+			"1. Open the app",
+			"",
+			`    ![a](${image("1")})`,
+			"",
+			"- Commits:",
+			"",
+			"    - **Before:** `1181610`",
+		].join("\n")
+		expect(readDescription(body)).toMatchObject({ before: ["1181610"], images: [image("1")] })
+	})
+
+	test("a comment opener inside inline code starts no comment", () => {
+		const body = "Use `<!--` to hide text.\n- **Before:** `1181610`"
+		expect(readDescription(body).before).toEqual(["1181610"])
+	})
+
+	test("allows text after a hash in backticks", () => {
+		expect(
+			readDescription("- **Before:** `1181610` (main)\n- **After:** `c08497b`, rebased").before,
+		).toEqual(["1181610"])
+		expect(readDescription("Before: none of this matters").before).toEqual([])
+	})
+
+	test("notes Before and After lines it cannot read", () => {
+		expect(
+			readDescription("- **Before:** main\n- **After:** [c08497b](https://x)").unreadable,
+		).toEqual(["Before", "After"])
 	})
 
 	test("an unclosed code fence hides the rest of the description", () => {
@@ -165,6 +197,7 @@ describe("check-pr-pictures: reading the description", () => {
 			images: [],
 			notUploaded: [],
 			noVisualChange: [],
+			unreadable: [],
 		})
 	})
 
@@ -450,6 +483,32 @@ describe("check-pr-pictures: the check", () => {
 			}
 		}))
 
+	test("an empty No visual change line does not spoil good pictures", () =>
+		withRepo((repo) => {
+			const before = repo.git("rev-parse", "HEAD")
+			repo.git("switch", "--quiet", "-c", "feature")
+			const after = repo.commit("feature", { "apps/house/src/Browser.tsx": "2" })
+			expect(repo.check(`${evidence(before, after)}\n\nNo visual change: none`).pass).toBe(true)
+		}))
+
+	test("PR 497: a reason that says no app code changed fails when app code did", () =>
+		withRepo((repo) => {
+			repo.git("switch", "--quiet", "-c", "feature")
+			repo.commit("feature", { "apps/house/src/theme/colors.ts": "2" })
+			const verdict = repo.check("No visual change: no app code changes.")
+			expect(verdict.pass).toBe(false)
+			expect(verdict.message).toContain("this pull request does change app code")
+		}))
+
+	test("says when a Before or After line has no hash it can read", () =>
+		withRepo((repo) => {
+			repo.git("switch", "--quiet", "-c", "feature")
+			repo.commit("feature", { "apps/house/src/Browser.tsx": "2" })
+			expect(repo.check("- **Before:** main").message).toContain(
+				"A Before line is there, but it has no commit hash",
+			)
+		}))
+
 	test("lists every problem at once", () =>
 		withRepo((repo) => {
 			repo.git("switch", "--quiet", "-c", "feature")
@@ -522,6 +581,25 @@ describe("check-pr-pictures: the script", () => {
 				repo.commit(branch, { "apps/house/src/Browser.tsx": branch })
 				expect([branch, runScript(repo, "", branch).exitCode]).toEqual([branch, 1])
 			}
+		}))
+
+	test("an error is printed with workflow commands turned off", () =>
+		withRepo((repo) => {
+			repo.git("switch", "--quiet", "-c", "feature")
+			repo.publish()
+			const event = join(repo.dir, ".git", "event.json")
+			const pr = {
+				number: 7,
+				body: "",
+				base: { ref: "::error::injected" },
+				head: { sha: repo.git("rev-parse", "HEAD") },
+			}
+			writeFileSync(event, JSON.stringify({ pull_request: pr }))
+			const result = Bun.spawnSync(["bun", script, event], { cwd: repo.dir })
+			const out = result.stdout.toString() + result.stderr.toString()
+			expect(result.exitCode).toBe(2)
+			expect(out.indexOf("injected")).toBeGreaterThan(out.indexOf("::stop-commands::"))
+			expect(out).toContain("::error title=Check failed::")
 		}))
 
 	test("text from the description cannot run workflow commands", () =>

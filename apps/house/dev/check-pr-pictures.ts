@@ -30,12 +30,17 @@ export interface Description {
 	readonly notUploaded: readonly string[]
 	/** The text after each `No visual change:`, possibly empty. */
 	readonly noVisualChange: readonly string[]
+	/** `Before` or `After` for each such line with no hash this can read. */
+	readonly unreadable: readonly string[]
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 const INDENTED_CODE = /^( {4}|\t)/
-const COMMIT_LINE =
-	/^\s*(?:[-*+]\s+)?(?:\*\*|__)?(before|after)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*`?([0-9a-f]{7,40}|none)`?\s*$/i
+const LIST_ITEM = /^ {0,3}([-*+]|\d{1,9}[.)])\s/
+const COMMIT_LABEL =
+	/^\s*(?:[-*+]\s+)?(?:\*\*|__)?(before|after)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*/i
+/** A hash in backticks may have text after it; a bare one ends the line. */
+const COMMIT_VALUE = /^(?:`([0-9a-f]{7,40}|none)`.*|([0-9a-f]{7,40}|none)\s*)$/i
 const NO_VISUAL_CHANGE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?no visual change\s*:\s*(?:\*\*|__)?(.*)$/i
 const INLINE_CODE = /(`+).+?\1(?!`)/g
 const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)/g
@@ -45,13 +50,15 @@ const BARE_URL = /^\s*(https:\/\/\S+)\s*$/
 const UPLOADED =
 	/^https:\/\/(github\.com\/user-attachments\/assets\/|github\.com\/[^/]+\/[^/]+\/assets\/|(private-)?user-images\.githubusercontent\.com\/)/
 
-/** The lines a reader sees as text: no HTML comments, no fenced or indented code blocks. */
+/** The lines a reader sees as text: no HTML comments, no fenced or indented code blocks. A line
+ * indented inside a list item is part of the item, not code. */
 const visibleLines = (body: string): string[] => {
 	const lines: string[] = []
 	let fence: string | undefined
 	let inComment = false
 	let previousBlank = true
 	let inIndentedCode = false
+	let inList = false
 	for (const raw of body.replace(/\r\n?/g, "\n").split("\n")) {
 		if (fence) {
 			const close = FENCE.exec(raw)?.[1]
@@ -72,7 +79,10 @@ const visibleLines = (body: string): string[] => {
 			inComment = false
 		}
 		let start: number
-		while ((start = line.indexOf("<!--")) >= 0) {
+		// `<!--` inside inline code is shown as text.
+		const opener = () =>
+			line.replace(INLINE_CODE, (code) => " ".repeat(code.length)).indexOf("<!--")
+		while ((start = opener()) >= 0) {
 			const end = line.indexOf("-->", start + 4)
 			if (end < 0) {
 				line = line.slice(0, start)
@@ -86,7 +96,9 @@ const visibleLines = (body: string): string[] => {
 			fence = open
 			continue
 		}
-		if (INDENTED_CODE.test(line) && line.trim() && (previousBlank || inIndentedCode)) {
+		if (LIST_ITEM.test(line)) inList = true
+		else if (line.trim() && !INDENTED_CODE.test(line)) inList = false
+		if (INDENTED_CODE.test(line) && line.trim() && !inList && (previousBlank || inIndentedCode)) {
 			inIndentedCode = true
 			continue
 		}
@@ -103,13 +115,16 @@ export const readDescription = (body: string): Description => {
 	const images: string[] = []
 	const notUploaded: string[] = []
 	const noVisualChange: string[] = []
+	const unreadable: string[] = []
 	const embed = (url: string) => (UPLOADED.test(url) ? images : notUploaded).push(url)
 	for (const line of visibleLines(body)) {
-		const commit = COMMIT_LINE.exec(line)
-		if (commit) {
-			const [, label, value] = commit as unknown as [string, string, string]
-			const list = label.toLowerCase() === "before" ? before : after
-			if (list === before || value.toLowerCase() !== "none") list.push(value.toLowerCase())
+		const label = COMMIT_LABEL.exec(line)
+		if (label) {
+			const isBefore = label[1]!.toLowerCase() === "before"
+			const match = COMMIT_VALUE.exec(line.slice(label[0].length))
+			const value = (match?.[1] ?? match?.[2])?.toLowerCase()
+			if (value && (isBefore || value !== "none")) (isBefore ? before : after).push(value)
+			else unreadable.push(isBefore ? "Before" : "After")
 			continue
 		}
 		const reason = NO_VISUAL_CHANGE.exec(line)?.[1]
@@ -120,7 +135,7 @@ export const readDescription = (body: string): Description => {
 		const bare = BARE_URL.exec(text)?.[1]
 		if (bare && UPLOADED.test(bare)) images.push(bare)
 	}
-	return { before, after, images, notUploaded, noVisualChange }
+	return { before, after, images, notUploaded, noVisualChange, unreadable }
 }
 
 export interface PullRequest {
@@ -176,6 +191,9 @@ const isRealReason = (reason: string): boolean =>
 		.split(/[\s`*_]+/)
 		.filter((word) => /\p{L}/u.test(word)).length >= 3
 
+/** A reason that is false whenever this check asks for one. */
+const CLAIMS_NO_APP_CODE = /\bno (app|application) code\b/i
+
 const short = (hash: string) => hash.slice(0, 7)
 
 const listFiles = (files: readonly string[]) =>
@@ -198,16 +216,19 @@ export const checkPullRequest = (pr: PullRequest, cwd: string): Verdict => {
 		return { pass: true, message: "No app code changed, so no pictures are needed." }
 
 	const description = readDescription(pr.body)
-	const reason = description.noVisualChange.find(isRealReason)
+	const reason = description.noVisualChange.find(
+		(text) => isRealReason(text) && !CLAIMS_NO_APP_CODE.test(text),
+	)
 	if (reason !== undefined) return { pass: true, message: `No visual change: ${reason}` }
 
 	const problems: string[] = []
-	if (description.noVisualChange.length > 0)
-		problems.push(
-			'"No visual change:" needs a reason a reviewer can check, in a few words, such as "only renames an internal function".',
-		)
-	if (description.before.length === 0) problems.push("There is no Before line with a commit hash.")
-	if (description.after.length === 0) problems.push("There is no After line with a commit hash.")
+	for (const label of ["Before", "After"] as const)
+		if (description[label === "Before" ? "before" : "after"].length === 0)
+			problems.push(
+				description.unreadable.includes(label)
+					? `A ${label} line is there, but it has no commit hash this check can read. Write the hash in backticks right after "${label}:", as in the example below.`
+					: `There is no ${label} line with a commit hash.`,
+			)
 	for (const value of description.before) {
 		if (value === "none") continue
 		const commit = resolveCommit(cwd, value)
@@ -249,6 +270,14 @@ export const checkPullRequest = (pr: PullRequest, cwd: string): Verdict => {
 			pass: true,
 			message: `Pictures: Before ${description.before.map(short).join(", ")}, After ${description.after.map(short).join(", ")}, ${description.images.length} uploaded.`,
 		}
+	if (description.noVisualChange.some((text) => CLAIMS_NO_APP_CODE.test(text)))
+		problems.unshift(
+			'"No visual change:" says that no app code changed, but this pull request does change app code (listed above). Say why those changes show nothing new, or add pictures.',
+		)
+	else if (description.noVisualChange.length > 0)
+		problems.unshift(
+			'"No visual change:" needs a reason a reviewer can check, in a few words, such as "only renames an internal function".',
+		)
 
 	return {
 		pass: false,
@@ -295,21 +324,32 @@ interface PullRequestEvent {
 	}
 }
 
+/** Prints `text`, which can quote the description, so that it is not read as workflow commands. */
+const printQuoted = (text: string) => {
+	const token = crypto.randomUUID()
+	console.log(`::stop-commands::${token}`)
+	console.log(text)
+	console.log(`::${token}::`)
+}
+
 const main = (eventPath: string): number => {
-	const { pull_request: pr } = JSON.parse(readFileSync(eventPath, "utf8")) as PullRequestEvent
-	const verdict = checkPullRequest(
-		{ number: pr.number, body: pr.body ?? "", base: pr.base.ref, head: pr.head.sha },
-		process.cwd(),
-	)
+	let verdict: Verdict
+	try {
+		const { pull_request: pr } = JSON.parse(readFileSync(eventPath, "utf8")) as PullRequestEvent
+		verdict = checkPullRequest(
+			{ number: pr.number, body: pr.body ?? "", base: pr.base.ref, head: pr.head.sha },
+			process.cwd(),
+		)
+	} catch (error) {
+		console.log("::error title=Check failed::The picture check could not run. The log says why.")
+		printQuoted(error instanceof Error ? (error.stack ?? error.message) : String(error))
+		return 2
+	}
 	if (!verdict.pass)
 		console.log(
 			"::error title=Pictures missing::The description needs before/after pictures or a No visual change line. The job summary says how to fix it.",
 		)
-	// The message can quote the description, so it must not be read as workflow commands.
-	const token = crypto.randomUUID()
-	console.log(`::stop-commands::${token}`)
-	console.log(verdict.message)
-	console.log(`::${token}::`)
+	printQuoted(verdict.message)
 	const summary = process.env.GITHUB_STEP_SUMMARY
 	if (summary) {
 		const fence = "`".repeat(
