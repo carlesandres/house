@@ -1,6 +1,6 @@
 /**
- * The shipped themes are too long to review by eye, so this converts the old theme files again
- * and compares. Nothing is downloaded.
+ * The V2 themes in src/theme/themes-v2 are too long to review by eye, so this converts the old
+ * theme files again and compares. Nothing is downloaded.
  */
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test"
 import { convertThemes, V2_DIR } from "../dev/convert-themes.ts"
 import { getThemeDefinition } from "../src/theme/registry.ts"
 
-describe("shipped themes", () => {
+describe("V2 themes", () => {
 	const converted = convertThemes()
 
 	test("are exactly the 33 converted ones", () => {
@@ -17,9 +17,9 @@ describe("shipped themes", () => {
 	})
 
 	test.each(converted.map((theme) => [theme.id, theme] as const))("%s", (id, theme) => {
-		const shipped: unknown = JSON.parse(readFileSync(join(V2_DIR, `${id}.json`), "utf8"))
+		const saved: unknown = JSON.parse(readFileSync(join(V2_DIR, `${id}.json`), "utf8"))
 		// As text, so that the order of the keys counts too. The format check covers the spacing.
-		expect(JSON.stringify(shipped, null, "\t")).toBe(JSON.stringify(theme.document, null, "\t"))
+		expect(JSON.stringify(saved, null, "\t")).toBe(JSON.stringify(theme.document, null, "\t"))
 		expect(getThemeDefinition(id)?.name).toBe(theme.name)
 	})
 })
