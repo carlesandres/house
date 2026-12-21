@@ -226,6 +226,9 @@ const releaseJobs = () =>
 
 type CiJob = WorkflowJob & {
 	needs?: string | string[]
+	uses?: string
+	with?: Record<string, string>
+	secrets?: unknown
 	strategy?: { matrix: { "node-version"?: (string | number)[]; include?: { target: string }[] } }
 }
 
@@ -583,10 +586,13 @@ describe("release", () => {
 	test("sets a timeout on every job of every workflow", () => {
 		for (const workflow of ["ci.yml", "publish.yml", "release.yml", "startup-timing.yml"]) {
 			const { jobs } = Bun.YAML.parse(repoFile(`.github/workflows/${workflow}`)) as {
-				jobs: Record<string, { "timeout-minutes"?: unknown }>
+				jobs: Record<string, { "timeout-minutes"?: unknown; uses?: string }>
 			}
 			expect(Object.keys(jobs).length).toBeGreaterThan(0)
 			for (const [id, job] of Object.entries(jobs)) {
+				// GitHub allows no timeout on a job that calls a workflow. That workflow's jobs, checked
+				// here too, set their own.
+				if (job.uses === "./.github/workflows/startup-timing.yml") continue
 				const minutes = job["timeout-minutes"]
 				expect([`${workflow} ${id}`, typeof minutes]).toEqual([`${workflow} ${id}`, "number"])
 				expect(minutes as number).toBeGreaterThan(0)
@@ -673,7 +679,7 @@ describe("release", () => {
 		expect(dryRun.permissions).toEqual({ contents: "read" })
 		expect(dryRun.environment).toBeUndefined()
 		expect(dryRun.env).toEqual({ npm_config_dry_run: "true" })
-		expect(dryRun.needs).toEqual(["check", "target-smoke"])
+		expect(dryRun.needs).toEqual(["check", "target-smoke", "startup-timing"])
 
 		const publishSteps = [
 			"Restore binary permissions",
@@ -703,7 +709,8 @@ describe("release", () => {
 
 		expect(oneLine(dryRun.if)).toBe(
 			`\${{ !cancelled() && ${versionCommit} && ` +
-				"needs.check.result == 'success' && needs.target-smoke.result == 'success' }}",
+				"needs.check.result == 'success' && needs.target-smoke.result == 'success' && " +
+				"needs.startup-timing.result == 'success' }}",
 		)
 		const upload = (job: Job, name: string) =>
 			stepNamed(job, name) as WorkflowStep & { if?: string }
@@ -714,6 +721,20 @@ describe("release", () => {
 			expect(upload(job, name).with).toEqual(upload(publishJob, name).with)
 			expect(upload(job, name).if).toBe("env.VERSION_COMMIT == 'true'")
 		}
+	})
+
+	test("times startup against the last release, only on the version commit", () => {
+		const jobs = ciJobs()
+		const { if: condition, ...job } = jobs["startup-timing"]!
+		expect(oneLine(condition)).toBe(versionCommit)
+		// Nothing else: no secrets, no continue-on-error, and no needs that could skip it.
+		expect(job as unknown).toEqual({
+			uses: "./.github/workflows/startup-timing.yml",
+			permissions: { contents: "read" },
+			with: { "compare-with": "last-release" },
+		})
+		for (const [id, other] of Object.entries(jobs))
+			if (id !== "startup-timing") expect([id, other.uses]).toEqual([id, undefined])
 	})
 
 	test("names only the published package in changesets", () => {
@@ -819,8 +840,7 @@ describe("release", () => {
 				name: "release lookup failure",
 				change: ({ releaseFile }) =>
 					writeFileSync(`${releaseFile}.error`, "gh: Bad Gateway (HTTP 502)\n"),
-				reason: () =>
-					"could not look up the GitHub Release of v1.2.3 (gh: Bad Gateway (HTTP 502))",
+				reason: () => "could not look up the GitHub Release of v1.2.3 (gh: Bad Gateway (HTTP 502))",
 			},
 			{
 				name: "history lookup failure",

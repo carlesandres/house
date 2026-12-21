@@ -49,7 +49,22 @@ mutation metrics remain unsupported because pre-migration production had no watc
 
 `bench:startup` times the standalone binary you built last, from launch to its first screen, on a generated repo of 200 files (DESIGN.md §10.1). Pass `label=path` pairs to compare builds or to time an installed `house` command: each round launches every one, and a second table shows the differences within a round. `--pause <seconds>` waits before every launch, to time first launches after a pause. Run it on an idle machine, with no build or test running.
 
-`.github/workflows/startup-timing.yml` uses it to compare a branch with its merge base (or `main` with the commit before) on Linux, Apple silicon and Intel Mac runners, and puts the tables in the job summary. It times launches one after another, without a pause. It runs only when you start it: `gh workflow run startup-timing.yml --ref <branch>`. Trust the differences, not the absolute numbers: a runner is not a user's computer. It never fails on a slow result.
+`.github/workflows/startup-timing.yml` uses it to compare two versions on Linux, Apple silicon and Intel Mac runners, and puts the tables in the job summary. It times launches one after another, without a pause. Trust the differences, not the absolute numbers: a runner is not a user's computer. It runs in two cases:
+
+- **For every release.** `ci.yml` runs it on the merged version commit, against the last release on npm. If it fails, is cancelled or is skipped, nothing is tagged. It doesn't run on other commits or pull requests.
+- **By hand.** `gh workflow run startup-timing.yml --ref <branch>` compares a branch with its merge base (or `main` with the commit before) and never fails on a slow result. Add `-f compare-with=last-release` to compare with the last release and apply the same limit as a release.
+
+### Startup limit
+
+A release fails if house's first screen is clearly slower than in the last release, as the standalone binary or as the installed npm package, on any of the three runners. "Clearly" means that the low end of the interval printed for the median difference is above 10% of the last release's median, so noise alone doesn't fail it. The limit is `SLOWDOWN_LIMIT` in `apps/house/dev/startup-limit.ts`. A version that can't be installed or timed fails too.
+
+Run the comparison by hand before you merge the version PR: a version commit that is too slow is never tagged, and its version number is lost.
+
+To accept a slowdown on purpose:
+
+1. Raise `SLOWDOWN_LIMIT` in a PR that says how much slower house gets and why. Update the "startup limit" tests in `apps/house/test/startup-timing.test.ts` too: they fix the value on purpose. If the version commit has already failed, add a changeset to that PR, because only a changeset opens the next version PR.
+2. Release.
+3. Set `SLOWDOWN_LIMIT` and its tests back. The next release is compared with the slower one, so it needs no exception.
 
 Any PR has to pass `typecheck`, `lint`, `format:check`, `test`, `npm:pack`, and the
 GitHub emulator verification — that's what `.github/workflows/ci.yml` enforces. A PR that changes app code also needs
@@ -316,9 +331,10 @@ and `.github/workflows/publish.yml` for publishing and verification.
    `apps/house/package.json`.
    CI on that PR only checks that it changes nothing but the version, the changelog and changesets.
    The other required checks still report, but skip their work.
-3. Before a release, or for a change that may affect startup, run `startup-timing.yml` by hand
-   (see "Local loop"); on `main` it compares only the last commit with the one before.
-   Then review and merge the version PR. The full CI then runs on the merged commit. If it passes,
+3. To find a slowdown before it costs a version number, run
+   `gh workflow run startup-timing.yml --ref main -f compare-with=last-release` (see "Startup limit").
+   Then review and merge the version PR. The full CI then runs on the merged commit, startup timing
+   against the last release included. If it passes,
    `release.yml` creates the GitHub Release with that version's changelog section and starts
    publishing. If it fails, nothing is tagged or published; if a rerun passes, the release goes
    ahead with the same version. Nothing after the merge needs approval.

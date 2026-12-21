@@ -20,8 +20,9 @@ permissions:
 
 env:
   # The push of a merged version pull request to main: the commit release.yml tags. Only there does
-  # the audit fail the run and publish-dry-run run. release.yml refuses to tag a run without a
-  # passed publish-dry-run. Job-level `if` and `concurrency` can't read env, so they repeat this.
+  # the audit fail the run, and startup-timing and publish-dry-run run. release.yml refuses to tag a
+  # run without a passed publish-dry-run. Job-level `if` and `concurrency` can't read env, so they
+  # repeat this.
   VERSION_COMMIT: >-
     ${{ github.event_name == 'push' &&
       startsWith(github.event.head_commit.message, 'chore: version packages') }}
@@ -427,6 +428,19 @@ jobs:
           path: apps/house/dist/npm/binaries/${{ matrix.target }}/
           if-no-files-found: error
 
+  # On the version commit, times startup against the last release on npm, and fails if it got much
+  # slower. publish-dry-run needs it, so release.yml can't tag a version that wasn't timed. It runs
+  # beside the other jobs and builds house itself.
+  startup-timing:
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, 'chore: version packages')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/startup-timing.yml
+    with:
+      compare-with: last-release
+
   # On the version commit, runs publish.yml's publish steps, copied verbatim, against the packages
   # built above, so a broken publish command blocks the release instead of failing after the
   # release tag exists: release.yml tags only once this job has passed. npm_config_dry_run turns
@@ -434,12 +448,13 @@ jobs:
   # publish. release.test.ts keeps the copied steps identical to publish.yml's. A dry run never
   # generates provenance, so publishConfig.provenance is only exercised by a real publish.
   publish-dry-run:
-    needs: [check, target-smoke]
+    needs: [check, target-smoke, startup-timing]
     if: >-
       ${{ !cancelled() &&
         github.event_name == 'push' &&
         startsWith(github.event.head_commit.message, 'chore: version packages') &&
-        needs.check.result == 'success' && needs.target-smoke.result == 'success' }}
+        needs.check.result == 'success' && needs.target-smoke.result == 'success' &&
+        needs.startup-timing.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
