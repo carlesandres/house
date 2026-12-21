@@ -54,7 +54,7 @@ test("does not follow a link planted at the lock's name", async () => {
 
 	lockNativeLibraries(dir)()
 
-	expect(access(target)).rejects.toThrow()
+	await expect(access(target)).rejects.toThrow()
 	expect((await lstat(nativeLibraryLockPath(dir))).isSymbolicLink()).toBe(true)
 })
 

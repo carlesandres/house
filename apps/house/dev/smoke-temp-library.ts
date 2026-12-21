@@ -28,7 +28,7 @@ const within = async <T>(promise: Promise<T>, failure: () => string): Promise<T>
  * library there to load it, and Bun 1.3.14 left a new 5 MB copy of OpenTUI's on every launch. One
  * copy of each that all launches share is fine, so this compares the folder after two
  * launches at once, which start with it empty, with the folder after more, one of them killed.
- * House's lock file (HOU-362) is the one other file allowed there.
+ * House's lock file (HOU-362) is the one other file allowed there, and is not counted.
  *
  * Also fails if a launch copies a library or draws while another launch holds house's lock on
  * loading them: two launches that copy the same library at once can crash (HOU-362).
@@ -84,7 +84,8 @@ export const checkTempLibraries = async (
 			}
 			return end
 		}
-		const files = async () => (await readdir(temporary)).sort()
+		const lockFile = basename(nativeLibraryLockPath(temporary))
+		const files = async () => (await readdir(temporary)).filter((name) => name !== lockFile).sort()
 
 		const together = await Promise.all([launch(), launch()])
 		for (const end of together) await end("quit")
@@ -101,7 +102,7 @@ export const checkTempLibraries = async (
 		const last = await files()
 
 		const summary = `${first.length} after 2 launches at once, ${last.length} after 5`
-		if (first.length > EMBEDDED_LIBRARIES + 1 || last.join("\n") !== first.join("\n"))
+		if (first.length > EMBEDDED_LIBRARIES || last.join("\n") !== first.join("\n"))
 			throw new Error(
 				`temp library smoke: ${mode} launches leave files in the temp folder: ${summary}\n` +
 					last.join("\n"),
@@ -116,7 +117,6 @@ export const checkTempLibraries = async (
 		waiter.catch(() => {})
 		// A fixed wait, because it only shows that nothing happens while the lock is held.
 		await Bun.sleep(LOCKED_MS)
-		const lockFile = basename(nativeLibraryLockPath(waiting))
 		const copied = (await readdir(waiting)).filter((name) => name !== lockFile)
 		locked = false
 		unlock()

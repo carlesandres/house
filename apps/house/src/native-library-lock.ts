@@ -3,11 +3,10 @@ import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { flock, LOCK_EX } from "./flock.ts"
 
-/** The folder Bun copies embedded native libraries to. */
-export const nativeLibraryFolder = (): string => process.env.BUN_TMPDIR || tmpdir()
+const uid = process.getuid?.() ?? 0
 
 export const nativeLibraryLockPath = (folder: string): string =>
-	resolve(folder, `.house-${process.getuid?.() ?? 0}.lock`)
+	resolve(folder, `.house-${uid}.lock`)
 
 /**
  * Makes this user's launches of house load the embedded native libraries one at a time (HOU-362).
@@ -22,21 +21,22 @@ export const nativeLibraryLockPath = (folder: string): string =>
  * house wait nor point it at another file. When it can't lock, house loads without the lock.
  * The system releases the lock if the process ends while holding it.
  */
-export const lockNativeLibraries = (folder = nativeLibraryFolder()): (() => void) => {
-	let descriptor: number
+export const lockNativeLibraries = (folder = process.env.BUN_TMPDIR || tmpdir()): (() => void) => {
+	let descriptor: number | undefined
 	try {
 		descriptor = openSync(
 			nativeLibraryLockPath(folder),
 			constants.O_RDONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
 			0o600,
 		)
+		const stat = fstatSync(descriptor)
+		if (stat.isFile() && stat.uid === uid && flock(descriptor, LOCK_EX) === 0) {
+			const locked = descriptor
+			return () => closeSync(locked)
+		}
 	} catch {
-		return () => {}
+		// Load without the lock, as before.
 	}
-	const stat = fstatSync(descriptor)
-	if (!stat.isFile() || stat.uid !== process.getuid?.() || flock(descriptor, LOCK_EX) !== 0) {
-		closeSync(descriptor)
-		return () => {}
-	}
-	return () => closeSync(descriptor)
+	if (descriptor !== undefined) closeSync(descriptor)
+	return () => {}
 }
