@@ -7,6 +7,6 @@ export type Tone = "dark" | "light"
 export interface ThemeDefinition {
 	readonly id: string
 	readonly name: string
-	/** The theme in opencode's V2 format, as saved in `themes/`. */
+	/** The theme in opencode's V2 format, as saved in `themes-v2/`. */
 	readonly document: ThemeDocument
 }
