@@ -32,6 +32,9 @@ describe("check-pr-pictures: the description", () => {
 			"- **no Visual CHANGE:** faster scan, same rows",
 		],
 		["No visual change with the colon after the bold", "**No visual change**: same rows"],
+		["No visual change with the reason on the next line", "**No visual change:**\n\nsame rows"],
+		["No visual changes, with odd spaces", "No  visual\u00a0changes: same rows"],
+		["a reason in angle brackets", "No visual change: <Sidebar> keeps its layout"],
 	])("accepts %s", (_, body) => expect(hasPictures(body)).toBe(true))
 
 	test.each([
@@ -39,8 +42,7 @@ describe("check-pr-pictures: the description", () => {
 		["no pictures", "## Summary\n\nThe sidebar scrolls to the selected file."],
 		["a local file path only", '![after](./after.png)\n<img src="/Users/me/after.png">'],
 		["an empty reason", "No visual change:"],
-		["an empty reason in bold", "- **No visual change:** "],
-		["the placeholder reason", "No visual change: <why, for example: only renames a function>"],
+		["an empty reason in bold before a heading", "- **No visual change:**\n\n## Test plan"],
 		["an upload inside an HTML comment", `<!--\n![after](${upload})\nNo visual change: none\n-->`],
 		["an empty description", ""],
 	])("refuses %s", (_, body) => expect(hasPictures(body)).toBe(false))

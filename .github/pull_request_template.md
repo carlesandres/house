@@ -14,7 +14,7 @@ Thanks for the contribution. A few quick checks before you submit:
 ## Pictures
 
 <!--
-Required when the PR changes app code (`src/` of apps/house or packages/*): the pr-pictures check
+Required when the PR changes app code (`src/` of apps/house or packages/*, not tests): the pr-pictures check
 needs a picture or video uploaded to GitHub in this description, or a No visual change line.
 
 Take the same picture on a commit of the base branch and on this PR, and name both commits, each on

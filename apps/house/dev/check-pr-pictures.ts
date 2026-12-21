@@ -17,14 +17,13 @@ const TEST_FILE = /(\.test\.[cm]?[jt]sx?$|(^|\/)__tests__\/)/
 /** Where `gh pr edit --attach` and dragging a file into the description put an upload. */
 const UPLOAD =
 	/https?:\/\/(github\.com\/user-attachments\/|github\.com\/[\w.-]+\/[\w.-]+\/assets\/|(private-)?user-images\.githubusercontent\.com\/)/i
-const NO_VISUAL_CHANGE = /no visual change[\s*_]*:(.*)/gi
+/** The reason may start on the next line, but a heading there means there is none. */
+const NO_VISUAL_CHANGE = /no\s+visual\s+changes?[\s*_]*:[ \t*_]*(?:\r?\n[\s*_]*(?=[^\s#]))?(.*)/gi
 
 export const hasPictures = (body: string): boolean => {
 	const text = body.replace(/<!--[\s\S]*?-->/g, "")
 	if (UPLOAD.test(text)) return true
-	return [...text.matchAll(NO_VISUAL_CHANGE)].some((match) =>
-		/[\p{L}\p{N}]/u.test(match[1]!.replace(/<[^>]*>/g, "")),
-	)
+	return [...text.matchAll(NO_VISUAL_CHANGE)].some((match) => /[\p{L}\p{N}]/u.test(match[1]!))
 }
 
 if (import.meta.main) {
