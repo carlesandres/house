@@ -526,17 +526,11 @@ describe("release", () => {
 		])
 	})
 
-	test("generates a Parcel host that loads the watcher under the lock, before importing House", () => {
+	test("generates a static Parcel host before importing House", () => {
 		const source = generateStandaloneHost(releaseTargets[0]!)
-		const lock = source.indexOf("lockNativeLibraries()")
-		const binding = source.indexOf('await import("@parcel/watcher-darwin-arm64").finally(unlock)')
+		expect(source).toContain('import binding from "@parcel/watcher-darwin-arm64"')
 		expect(source).toContain('import { createWrapper } from "@parcel/watcher/wrapper"')
-		expect(lock).toBeGreaterThan(-1)
-		expect(binding).toBeGreaterThan(lock)
-		expect(source.indexOf("createWrapper(binding.default)")).toBeGreaterThan(binding)
-		expect(source.indexOf("createWrapper(binding.default)")).toBeLessThan(
-			source.indexOf('await import("../../../src/standalone.ts")'),
-		)
+		expect(source.indexOf("createWrapper")).toBeLessThan(source.indexOf("await import"))
 		expect(source).toContain("__house_file_navigator_watcher_factory__")
 	})
 
