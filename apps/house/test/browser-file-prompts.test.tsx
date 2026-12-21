@@ -503,6 +503,11 @@ describe("Browser — new file prompt", () => {
 			})
 			await waitUntil(() => existsSync(join(root, "notes.md")), "notes.md")
 			await waitUntil(() => launched.length === 1, "editor launched")
+			// The file exists before house updates the filter and the title.
+			await waitUntil(() => {
+				const frame = setup!.captureCharFrame()
+				return frame.includes("> notes.md") && readerTitleContains(frame, "notes.md")
+			}, "the filter and title to follow the new file")
 			const frame = setup!.captureCharFrame()
 			expect(frame).toContain("> notes.md")
 			expect(readerTitleContains(frame, "notes.md")).toBe(true)
@@ -1014,6 +1019,11 @@ describe("Browser — rename prompt", () => {
 			setup!.mockInput.pressEnter()
 		})
 		await waitUntil(() => existsSync(join(root, "notes.md")), "notes.md")
+		// The file moves before house updates the filter and the title.
+		await waitUntil(() => {
+			const frame = setup!.captureCharFrame()
+			return frame.includes("> notes.md") && readerTitleContains(frame, "notes.md")
+		}, "the filter and title to follow the rename")
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("> notes.md")
 		expect(readerTitleContains(frame, "notes.md")).toBe(true)
@@ -1140,6 +1150,8 @@ describe("Browser — rename prompt", () => {
 			setup!.mockInput.pressEnter()
 		})
 		await waitUntil(() => existsSync(dest), "renamed.md")
+		// The file moves before house retargets the preview.
+		await waitUntil(() => setTargets.length > 0, "the preview to retarget")
 		expect(setTargets).toEqual([dest])
 	})
 

@@ -605,6 +605,9 @@ describe("File Navigator scanner runs git safely", () => {
 		const controller = new AbortController()
 		await withEnv({ PATH: tools }, async () => {
 			const scan = scanFiles(root, markdown, { signal: controller.signal })
+			// Writing `aborted` lets the scan reject, maybe before the expect below is reached: handle
+			// the rejection now, so it isn't reported as unhandled. The expect still sees it.
+			scan.catch(() => {})
 			while (!existsSync(queried)) await Bun.sleep(10)
 			controller.abort()
 			await writeFile(aborted, "")
