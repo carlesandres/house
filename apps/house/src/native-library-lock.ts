@@ -17,9 +17,12 @@ export const nativeLibraryLockPath = (folder: string): string =>
  * which fails. Behind this lock, a later launch finds the shared copy and writes nothing.
  *
  * The lock file is empty, is never written or loaded, and stays for the next launch. House only
- * locks a regular file it owns that has no other name, opened without following a link, so another
- * user can neither make house wait, through a link to a file of this user's that they lock, nor
- * point it at another file. When it can't lock, house loads without the lock.
+ * locks a regular file it owns that has no other name, opened without following a link. So another
+ * user can't point house at another file, or make it wait by linking the name to one of this
+ * user's files and locking that file. One case remains where hard links aren't protected (Linux
+ * with fs.protected_hardlinks=0, or a temp folder shared with other users on macOS): if such a
+ * link's other name is later deleted, the file passes these checks. When it can't lock, house
+ * loads without the lock.
  * The system releases the lock if the process ends while holding it.
  */
 export const lockNativeLibraries = (folder = process.env.BUN_TMPDIR || tmpdir()): (() => void) => {

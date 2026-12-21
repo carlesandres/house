@@ -68,41 +68,47 @@ test("does not follow a link planted at the lock's name", async () => {
 	expect((await lstat(nativeLibraryLockPath(dir))).isSymbolicLink()).toBe(true)
 })
 
-test("does not wait on a hard link planted at the lock's name", async () => {
-	// Another user can link the name to a file this user owns, such as a library copy, and lock it.
-	const owned = join(dir, "owned")
-	await writeFile(owned, "")
-	await link(owned, nativeLibraryLockPath(dir))
-	const script = `
-		import { openSync } from "node:fs"
-		import { flock, LOCK_EX } from ${JSON.stringify(new URL("../src/flock.ts", import.meta.url).pathname)}
-		flock(openSync(${JSON.stringify(owned)}, "r"), LOCK_EX)
-		console.log("holding")
-		await Bun.stdin.text()
-	`
-	const holder = Bun.spawn([process.execPath, "-e", script], { stdin: "pipe", stdout: "pipe" })
-	try {
-		const { value } = await holder.stdout.getReader().read()
-		expect(new TextDecoder().decode(value)).toBe("holding\n")
-		const child = Bun.spawn(
-			[
-				process.execPath,
-				"-e",
-				`import { lockNativeLibraries } from ${JSON.stringify(new URL("../src/native-library-lock.ts", import.meta.url).pathname)}
+/** Gives up on a launch that hangs; a launch that doesn't hang finishes long before. */
+const HANG_LIMIT_MS = 20_000
+
+test(
+	"does not wait on a hard link planted at the lock's name",
+	async () => {
+		// Another user can link the name to a file this user owns, and lock that file.
+		const owned = join(dir, "owned")
+		await writeFile(owned, "")
+		await link(owned, nativeLibraryLockPath(dir))
+		const hold = `
+			import { openSync } from "node:fs"
+			import { flock, LOCK_EX } from ${JSON.stringify(new URL("../src/flock.ts", import.meta.url).pathname)}
+			flock(openSync(${JSON.stringify(owned)}, "r"), LOCK_EX)
+			console.log("holding")
+			await Bun.stdin.text()
+		`
+		const load = `
+			import { lockNativeLibraries } from ${JSON.stringify(new URL("../src/native-library-lock.ts", import.meta.url).pathname)}
 			lockNativeLibraries(${JSON.stringify(dir)})()
-			console.log("loaded")`,
-			],
-			{ stdout: "pipe" },
-		)
-		const output = new Response(child.stdout).text()
-		// A fixed wait, because it only gives a hanging lock time to show itself.
-		expect(await Promise.race([output, Bun.sleep(2000).then(() => "waiting")])).toBe("loaded\n")
-		child.kill("SIGKILL")
-	} finally {
-		holder.kill("SIGKILL")
-		await holder.exited
-	}
-})
+			console.log("loaded")
+		`
+		const holder = Bun.spawn([process.execPath, "-e", hold], { stdin: "pipe", stdout: "pipe" })
+		let child: Bun.Subprocess | undefined
+		try {
+			const { value } = await holder.stdout.getReader().read()
+			expect(new TextDecoder().decode(value)).toBe("holding\n")
+			const launch = Bun.spawn([process.execPath, "-e", load], { stdout: "pipe" })
+			child = launch
+			const output = new Response(launch.stdout).text()
+			const gaveUp = Bun.sleep(HANG_LIMIT_MS).then(() => "still waiting")
+			expect(await Promise.race([output, gaveUp])).toBe("loaded\n")
+		} finally {
+			for (const proc of [child, holder]) {
+				proc?.kill("SIGKILL")
+				await proc?.exited
+			}
+		}
+	},
+	HANG_LIMIT_MS + 10_000,
+)
 
 test("loads without the lock when the name is not a regular file", async () => {
 	await mkdir(nativeLibraryLockPath(dir))
