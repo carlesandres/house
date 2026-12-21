@@ -6527,6 +6527,11 @@ describe("Browser — new file prompt", () => {
 			})
 			await waitUntil(() => existsSync(join(root, "notes.md")), "notes.md")
 			await waitUntil(() => launched.length === 1, "editor launched")
+			// The file exists before house updates the filter and the title.
+			await waitUntil(() => {
+				const frame = setup!.captureCharFrame()
+				return frame.includes("> notes.md") && readerTitleContains(frame, "notes.md")
+			}, "the filter and title to follow the new file")
 			const frame = setup!.captureCharFrame()
 			expect(frame).toContain("> notes.md")
 			expect(readerTitleContains(frame, "notes.md")).toBe(true)
