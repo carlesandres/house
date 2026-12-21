@@ -226,7 +226,7 @@ export const checkPullRequest = (pr: PullRequest, cwd: string): Verdict => {
 		if (description[label === "Before" ? "before" : "after"].length === 0)
 			problems.push(
 				description.unreadable.includes(label)
-					? `A ${label} line is there, but it has no commit hash this check can read. Write the hash in backticks right after "${label}:", as in the example below.`
+					? `${label === "After" ? "An" : "A"} ${label} line is there, but it has no commit hash this check can read. Write the hash in backticks right after "${label}:", as in the example below.`
 					: `There is no ${label} line with a commit hash.`,
 			)
 	for (const value of description.before) {

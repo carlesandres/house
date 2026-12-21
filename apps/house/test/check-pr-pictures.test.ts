@@ -507,6 +507,9 @@ describe("check-pr-pictures: the check", () => {
 			expect(repo.check("- **Before:** main").message).toContain(
 				"A Before line is there, but it has no commit hash",
 			)
+			expect(repo.check("- **After:** main").message).toContain(
+				"An After line is there, but it has no commit hash",
+			)
 		}))
 
 	test("lists every problem at once", () =>
