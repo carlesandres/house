@@ -235,7 +235,7 @@ To update a theme, or when opencode moves one to V2, replace its file in `dev/op
 | File | Use |
 | --- | --- |
 | `house-demo.mp4` | the full-quality video, for a website |
-| `house-demo.webp` | the small looping image at the top of `README.md`; smaller, with fewer frames per second and lossy, so its colours are close but not exact |
+| `house-demo.webp` | the looping image at the top of `README.md`, with fewer frames per second; lossless, so it keeps the video's colours |
 | `house-demo.png` | a still from the end of the demo |
 
 - `apps/house/recordings/house-demo.tape` is the script: keys, pauses, terminal size and the terminal's own colours. It waits for text on screen where it can; each `Sleep` is there for the viewer.

@@ -29,10 +29,9 @@ const stillTokens = (theme: ResolvedTheme) => ({
 	"markdown.heading": theme.markdown.heading,
 })
 
-/** The README shows the image about 830 px wide. Lower quality leaves ghosts on dark backgrounds. */
+/** The README shows the image about 830 px wide. */
 const WEBP_WIDTH = 1000
 const WEBP_FRAMERATE = 10
-const WEBP_QUALITY = 88
 
 const app = resolve(import.meta.dir, "..")
 const recordings = join(app, "recordings")
@@ -167,10 +166,15 @@ const labelColours = (cwd: string, video: string): void =>
 		"house-demo.mp4",
 	])
 
-/** VHS cannot write WebP, so this makes the small README image from the finished video. */
+/**
+ * VHS cannot write WebP, so this makes the README image from the finished video. Lossless, because
+ * lossy WebP leaves patches and ghosts of faded captions on dark backgrounds; in lossless mode,
+ * quality is effort. Area scaling makes fewer in-between colours than lanczos, so the file is
+ * smaller, with text as sharp.
+ */
 const encodeWebp = (cwd: string): void => {
-	const filter = `fps=${WEBP_FRAMERATE},scale=${WEBP_WIDTH}:-2:flags=lanczos`
-	const quality = ["-quality", `${WEBP_QUALITY}`, "-compression_level", "6"]
+	const filter = `fps=${WEBP_FRAMERATE},scale=${WEBP_WIDTH}:-2:flags=area,format=bgra`
+	const quality = ["-lossless", "1", "-quality", "100", "-compression_level", "6"]
 	const output = ["-c:v", "libwebp_anim", ...quality, "-loop", "0", "house-demo.webp"]
 	ffmpeg(cwd, ["-i", "house-demo.mp4", "-vf", filter, ...output])
 }
