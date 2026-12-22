@@ -109,6 +109,13 @@ const pathKind = (path: string): "file" | "folder" | "nothing" | Error => {
 	}
 }
 
+/** True when the command named `name` takes `flag`, with a file or with a folder. */
+export const commandTakes = (name: string | undefined, flag: string): boolean => {
+	const spec: CommandSpec | undefined = commandSpecs.find((command) => command.name === name)
+	if (spec === undefined || !spec.file) return false
+	return [...spec.options, ...(spec.folder?.options ?? [])].some((option) => option.flag === flag)
+}
+
 /** What `path` names, for hints that suggest `house open`: a file, a folder, or neither. */
 export const existingKind = (path: string): "file" | "folder" | null => {
 	const kind = pathKind(path)

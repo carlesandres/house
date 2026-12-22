@@ -1,7 +1,8 @@
 import pkg from "../../package.json" with { type: "json" }
 import { defaultConfigPath } from "../config/load.ts"
 import { parseArgv, type ParsedArgs, usage } from "./argv.ts"
-import { type CommandInvocation, existingKind, findCommand } from "./commands.ts"
+import { type CommandInvocation, commandTakes, existingKind, findCommand } from "./commands.ts"
+import { isProgramCommand } from "./run-command.ts"
 
 /** Parse argv and handle CLI exits that do not need to import the TUI app graph. Returns the
  *  command the command line names, or null to open the TUI. */
@@ -16,8 +17,9 @@ export const parseAndHandleFastExit = (
 		console.error(`house: --serve is now a command: house serve ${file}`)
 		process.exit(2)
 	}
-	// Only house serve takes --root. The reader's was removed: house open <folder> replaces it.
-	if (args.flags.includes("--root") && args.words[0] !== "serve") {
+	// The reader's --root was removed: house open <folder> replaces it. A command whose table
+	// entry lists --root, such as house serve, keeps its own.
+	if (args.flags.includes("--root") && !commandTakes(args.words[0], "--root")) {
 		const folder = args.root === null || args.root === "" ? "<folder>" : `"${args.root}"`
 		console.error(`house: --root was removed; to browse a folder, use house open ${folder}`)
 		process.exit(2)
@@ -40,7 +42,7 @@ export const parseAndHandleFastExit = (
 		process.exit(2)
 	}
 	// Other commands are programs of their own; open starts the terminal interface, as house does.
-	if (command !== null && command.name !== "open") return { args, command }
+	if (command !== null && isProgramCommand(command)) return { args, command }
 	const [word] = args.words
 	if (command === null && word !== undefined) {
 		const hints = {

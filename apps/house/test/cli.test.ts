@@ -6,7 +6,7 @@ import {
 	type ParsedArgs,
 	VALUE_FLAGS,
 } from "../src/cli/argv.ts"
-import { findCommand } from "../src/cli/commands.ts"
+import { commandTakes, findCommand } from "../src/cli/commands.ts"
 
 /** `flags` is checked on its own, below. */
 const parseArgv = (argv: readonly string[]): Omit<ParsedArgs, "flags"> => {
@@ -287,6 +287,17 @@ describe("parseArgv — combined", () => {
 				"hidden,gitignored",
 			]),
 		).toEqual(args({ filter: "docs", theme: "light", width: "80", show: "hidden,gitignored" }))
+	})
+})
+
+describe("commandTakes", () => {
+	test("reads which commands take a flag from the command table", () => {
+		expect(commandTakes("serve", "--root")).toBe(true)
+		expect(commandTakes("open", "--root")).toBe(false)
+		expect(commandTakes("open", "--filter")).toBe(true)
+		expect(commandTakes("upgrade", "--root")).toBe(false)
+		expect(commandTakes(undefined, "--root")).toBe(false)
+		expect(commandTakes("docs", "--root")).toBe(false)
 	})
 })
 

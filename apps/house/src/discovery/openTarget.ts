@@ -1,13 +1,21 @@
-import { lstat, readdir, realpath } from "node:fs/promises"
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { lstat, readdir, realpath, stat } from "node:fs/promises"
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { isIgnoredByGit } from "@house/ui/file-navigator"
 import { allowedExtensions, fileExclusion, HARD_SKIPS } from "./policy.ts"
 import type { ShowCategory } from "./show.ts"
 
-/** True when `path` is below `folder`. A name such as `..notes.md` is below it too. */
-const isBelow = (folder: string, path: string): boolean => {
-	const rel = relative(folder, path)
-	return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+/**
+ * `realFile`'s path below `folder`, or null when it is not below it. Folders are compared as the
+ * same folder on disk, not by name, so on a disk that ignores case a path typed in another case is
+ * still inside. A name such as `..notes.md` is below it too.
+ */
+const pathBelow = async (folder: string, realFile: string): Promise<string | null> => {
+	const target = await stat(folder)
+	for (let current = dirname(realFile); ; current = dirname(current)) {
+		const entry = await stat(current).catch(() => null)
+		if (entry?.dev === target.dev && entry.ino === target.ino) return relative(current, realFile)
+		if (dirname(current) === current) return null
+	}
 }
 
 /** How a disk that ignores case and Unicode normalization (macOS by default) compares names. */
@@ -46,7 +54,7 @@ const listOf = (items: readonly string[], last: "and" | "or"): string =>
  * Where `house open <file>` starts: the folder to browse and the file to select (DESIGN.md §7.4).
  * A file inside the discovery root keeps that root; one outside it browses its own folder. A file
  * the scanner would not list is an error. Links are followed to the real file, as the scanner lists
- * real files and never a link, and "inside" is decided on real paths. Names below the root are
+ * real files and never a link, and "inside" is decided on real folders. Names below the root are
  * the ones the folders hold, so `notes/TODO.md` selects `Notes/todo.md` on a disk that ignores case.
  * `file` exists and is not a folder: fast-exit checked it. Errors have no `house:` prefix.
  */
@@ -67,14 +75,13 @@ export const resolveOpenTarget = async ({
 	const cannot = `cannot open "${file}"`
 	const typedPath = resolve(cwd, file)
 	const realFile = await realpath(typedPath)
-	const realDiscoveryRoot = await realpath(discoveryRoot)
 	// `root` is what the navigator gets, and `path` the file as the scanner lists it: the root as
 	// given, then real folders below it, since the scanner follows no links.
 	let root = discoveryRoot
 	let path: string
-	if (isBelow(realDiscoveryRoot, realFile)) {
-		const rel = await listedRelative(realDiscoveryRoot, relative(realDiscoveryRoot, realFile))
-		path = join(discoveryRoot, rel)
+	const below = await pathBelow(discoveryRoot, realFile)
+	if (below !== null) {
+		path = join(discoveryRoot, await listedRelative(await realpath(discoveryRoot), below))
 	} else {
 		// Browse the file's folder as typed, as `house open <folder>` would. Only a linked file
 		// itself, which the scanner never lists, is followed to the file it points to.

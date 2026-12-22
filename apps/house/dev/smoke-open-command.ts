@@ -121,9 +121,9 @@ export const checkOpenCommand = async (
 					hides: ["A smoke"],
 				},
 				{
-					name: "shows a file whose whole path is in another case",
+					name: "shows a file whose whole path is in another case, in the usual folder",
 					args: ["open", resolve(directory, "WORK", "notes", "TODO.md")],
-					shows: ["Todo smoke"],
+					shows: ["Todo smoke", "intro.md"],
 					hides: ["A smoke"],
 				},
 				{

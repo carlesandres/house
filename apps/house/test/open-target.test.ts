@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import type { ShowCategory } from "../src/discovery/show.ts"
 import { resolveOpenTarget } from "../src/discovery/openTarget.ts"
 import { resolveDiscoveryRoot } from "../src/index.tsx"
@@ -241,6 +241,12 @@ describe.skipIf(!(await tempDiskIgnoresCase()))("resolveOpenTarget — a disk th
 	test("selects the file by the names its folders hold, inside the discovery root", async () => {
 		await touch("Notes/todo.md", "Notes/a.md")
 		expect(await open("notes/TODO.md")).toEqual({ root: dir, path: join(dir, "Notes/todo.md") })
+	})
+
+	test("a whole path in another case is still inside the discovery root", async () => {
+		await touch("Notes/todo.md", "Notes/a.md")
+		const typed = join(dirname(dir), basename(dir).toUpperCase(), "notes/TODO.md")
+		expect(await open(typed)).toEqual({ root: dir, path: join(dir, "Notes/todo.md") })
 	})
 
 	test("selects the file by the name its folder holds, outside the discovery root", async () => {
