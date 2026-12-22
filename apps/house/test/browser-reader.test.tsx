@@ -8,6 +8,7 @@ import {
 	type BrowserTestSetup,
 	VIEWPORT,
 	deferred,
+	footerText,
 	installFakeWatcher,
 	makeFiles,
 	makeReader,
@@ -30,7 +31,7 @@ registerBrowserTestHooks(
 )
 
 describe("Browser — reader invalidation", () => {
-	test("coalesces an equal-metadata selected-file burst into one fresh read", async () => {
+	test("an equal-metadata burst keeps the text and says once, in a Notice, that the file changed", async () => {
 		const root = makeFiles(["selected.md"])
 		const path = join(root, "selected.md")
 		const watcher = installFakeWatcher()
@@ -70,9 +71,14 @@ describe("Browser — reader invalidation", () => {
 			{ type: "update", path },
 			{ type: "update", path },
 		])
-		await waitForCondition(() => reads.length === 2, "coalesced reader reload")
-		const frame = await waitForFrameContaining("VALUE NEW")
-		expect(frame).not.toContain("VALUE OLD")
+		// One read checks the file on disk; the reader keeps what it showed.
+		await waitForCondition(() => reads.length === 2, "coalesced check of the file on disk")
+		const frame = await waitForFrameContaining("changed on disk")
+		expect(frame).toContain("VALUE OLD")
+		expect(frame).not.toContain("VALUE NEW")
+		// Said once, in a Notice in the footer.
+		expect(frame.split("selected.md changed on disk")).toHaveLength(2)
+		expect(footerText()).toStartWith("selected.md changed on disk")
 		expect(reads).toEqual([path, path])
 	})
 

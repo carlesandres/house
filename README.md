@@ -158,6 +158,14 @@ two-pane view after Open file.
 
 The file is optional — a missing file is fine. Invalid keys, unknown themes, invalid `defaultRoot`, or malformed TOML fail loudly with a one-line error. Per-project config (`.house/config.toml`) and additional keys are deferred.
 
+## When the file you are reading changes on disk
+
+house watches the folder it shows. When another program changes the file you are reading, the reader keeps the text it shows, so you don't lose your place, and the footer says `note.md changed on disk · open it again for the new text`. The message stays for 10 seconds and waits until you close the command palette, a prompt or the filter, so it never interrupts your typing. If you were away, it shows again when you come back to the window and the text is still old. To see the new text, open the file again: in the sidebar (`esc` from the reader), press `↵`, `→` or `l` on it, or select another file and come back. After you edit a file with `E`, the reader shows your changes as soon as the editor closes.
+
+If the file is deleted or renamed, the reader keeps the last text it read and the footer says `note.md was deleted or moved · showing the text it had`. Open any file in the sidebar to move on.
+
+The watcher can miss a change, for example on some network drives. In a terminal that reports when its window gets focus, house looks at the file again each time you come back to the window.
+
 ## Keys
 
 The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. File order has no key: change it there with **Toggle file order**. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
