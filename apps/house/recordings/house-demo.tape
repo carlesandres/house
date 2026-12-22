@@ -14,7 +14,7 @@ Set Framerate 25
 Set TypingSpeed 110ms
 Set CursorBlink false
 Set WaitTimeout 20s
-Set Theme { "name": "house-demo", "black": "#0a0a0a", "red": "#e06c75", "green": "#7fd88f", "yellow": "#e5c07b", "blue": "#5c9cf5", "magenta": "#9d7cd8", "cyan": "#56b6c2", "white": "#eeeeee", "brightBlack": "#808080", "brightRed": "#e06c75", "brightGreen": "#7fd88f", "brightYellow": "#e5c07b", "brightBlue": "#5c9cf5", "brightMagenta": "#9d7cd8", "brightCyan": "#56b6c2", "brightWhite": "#eeeeee", "background": "#0a0a0a", "foreground": "#eeeeee", "selection": "#323232", "cursor": "#eeeeee" }
+Set Theme { "name": "house-demo", "black": "#080808", "red": "#e06c75", "green": "#7fd88f", "yellow": "#e5c07b", "blue": "#5c9cf5", "magenta": "#9d7cd8", "cyan": "#56b6c2", "white": "#ffffff", "brightBlack": "#808080", "brightRed": "#e06c75", "brightGreen": "#7fd88f", "brightYellow": "#e5c07b", "brightBlue": "#5c9cf5", "brightMagenta": "#9d7cd8", "brightCyan": "#56b6c2", "brightWhite": "#ffffff", "background": "#080808", "foreground": "#ffffff", "selection": "#323232", "cursor": "#ffffff" }
 
 # Without this, house rounds its theme colours to the 256-colour palette.
 Env COLORTERM "truecolor"
