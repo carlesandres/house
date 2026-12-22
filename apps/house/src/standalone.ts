@@ -7,7 +7,8 @@ import { runCommand } from "./cli/run-command.ts"
 const argv = Bun.argv.slice(2)
 
 // Before the imports below, so a command does not load the TUI.
-await runCommand(parseAndHandleFastExit(argv))
+const { args, command } = parseAndHandleFastExit(argv)
+if (command !== null) await runCommand(command, args)
 
 if (process.env.HOUSE_INTERNAL_FILE_NAVIGATOR_SMOKE === "1") {
 	const { runFileNavigatorSmoke } = await import("./file-navigator-smoke.tsx")

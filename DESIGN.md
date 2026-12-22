@@ -47,7 +47,7 @@ v1 began as a personal-use MVP to prove the architecture and UX. The current sup
 
 v1 ships when (the original v1 checklist; items marked _historical_ describe what v1 shipped, not the current app):
 
-1. `house` opens a TUI with a sidebar of `.md` / `.markdown` files discovered recursively from the configured discovery root (default cwd), plus any extra extensions configured by the user. `house --filter <text>` seeds the initial sidebar filter query; all non-serve launches use the Browser model from §7.4.
+1. `house` opens a TUI with a sidebar of `.md` / `.markdown` files discovered recursively from the configured discovery root (default cwd), plus any extra extensions configured by the user. `house --filter <text>` seeds the initial sidebar filter query; every launch except `house serve` uses the Browser model from §7.4.
 2. Discovery leaves out what git ignores (§6), skips `node_modules` / `.git` / `.venv` unconditionally, and does not follow symlinks.
 3. Selecting a file renders it in the reader pane with support for: headings, paragraphs, lists (ordered, unordered, nested), blockquotes, GFM tables, inline emphasis (bold, italic, and strike — strike rendered as dim/muted because opentui's syntax-style API has no strikethrough attribute), inline code, links (rendered, not followed), images-as-alt-text, horizontal rules, fenced code blocks, including language-tagged fences.
 4. The keymap in §7.2 works end-to-end, including the help overlay. _(Historical: the command palette, `ctrl+p` / `?`, has since replaced the help overlay.)_
@@ -212,7 +212,7 @@ There is **no separate file-target mode**. The Browser is the only render target
 
 **Invariant 2 — the discovery root and the query are independent inputs.** Discovery root is resolved from (highest wins): `--root <dir>` → `defaultRoot` config → built-in `"cwd"`. `defaultRoot` is `"cwd"` (default) or `"git"` (repo root via parent walk, silent cwd fallback when no repo is found). Unknown `defaultRoot` values fail at load like other scalar options. `--filter` never controls discovery root; that surface is reserved for `--root` and config.
 
-**Invariant 3 — bare words are commands; everything else needs a flag.** A bare word is a command-line word that is neither a flag nor a flag's value. It is only ever the name of a command that house defines. Filter text, file paths and any other user input go in a flag's value. Any other bare word is an error (exit code 2) that points to `--filter`, even when a file with that name exists. This lets house add commands without changing what existing command lines mean, and a mistyped command fails instead of silently becoming a filter. house defines no commands yet.
+**Invariant 3 — bare words are commands; everything else needs a flag.** A bare word is a command-line word that is neither a flag nor a flag's value. The first bare word must name a command that house defines, such as `upgrade` or `serve`. A command can define its own arguments, such as the file in `house serve <file>`, and the options it accepts; anything else on its command line is an error (exit code 2). Without a command, filter text, file paths and any other user input go in a flag's value, and a bare word is an error (exit code 2) that points to `--filter`, even when a file with that name exists. This lets house add commands without changing what existing command lines mean, and a mistyped command fails instead of silently becoming a filter. `apps/house/src/cli/commands.ts` declares each command, its argument and its options in one table, and words every error from it.
 
 `--filter` sets the initial filter query. `house --filter README.md` → the package
 File Navigator scans the discovery root and receives `"README.md"` as its initial query. Its built-in
@@ -235,7 +235,7 @@ flushes and opens the post-flush selection; `Ctrl+\` flushes an empty query and 
 
 **Empty states.** Post-discovery, with nothing to select, the sidebar shows a single dim row in place of the file list: `no markdown files in <rootDir>` (empty pool) or `no matches for "<query>"` (pool non-empty, zero matches). The reader stays blank. The footer keeps its two shortcuts.
 
-**What this replaces.** The previous design had an `App` component for file targets and a `Browser` for directory targets, each with its own keymap. That split is the bug that motivated this work: `s` and `O` silently no-op in `App` because they're `Browser`-scoped. Under the unified model, `App` is deleted, `--serve <path>` takes its own explicit path, and `house --filter docs/` walks `defaultRoot` and filter-matches `"docs/"` instead of walking `./docs/` directly.
+**What this replaces.** The previous design had an `App` component for file targets and a `Browser` for directory targets, each with its own keymap. That split is the bug that motivated this work: `s` and `O` silently no-op in `App` because they're `Browser`-scoped. Under the unified model, `App` is deleted, `house serve <file>` takes its own explicit path, and `house --filter docs/` walks `defaultRoot` and filter-matches `"docs/"` instead of walking `./docs/` directly.
 
 **`house --filter docs/` versus `house --root docs`.** Both surface the docs files in the common case, but the mechanics differ: with `--filter`, the entire discovery root is scanned, not just `docs/`.
 
@@ -347,6 +347,7 @@ second view forces a `tui/` subdirectory:
 ```
 apps/house/src/
 ├── cli/argv.ts            argv parsing + usage string
+├── cli/commands.ts        the commands, their file argument and options, and their errors
 ├── config/options.ts      scalar catalog for `@house/options`
 ├── io/readFile.ts         Effect.tryPromise wrapper around fs/promises.readFile
 ├── keymap/keymap.ts       KeyBinding<C> + parseChord/dispatch
@@ -361,7 +362,7 @@ apps/house/src/
 ├── Browser.tsx            orchestration, focus, immediate filter input, reader, overlays
 ├── commands/              palette commands: KeyBinding[] plus palette-only commands
 ├── CommandPalette.tsx     searchable command palette (replaces the v1 help overlay)
-└── index.tsx              entry: parseArgv → resolve root/query → <Browser> or `--serve`
+└── index.tsx              entry: parseArgv → a command (`house serve`, `house upgrade`) or resolve root/query → <Browser>
 ```
 
 ```

@@ -1,9 +1,13 @@
 import pkg from "../../package.json" with { type: "json" }
 import { defaultConfigPath } from "../config/load.ts"
 import { parseArgv, type ParsedArgs, usage } from "./argv.ts"
+import { type CommandInvocation, findCommand } from "./commands.ts"
 
-/** Parse argv and handle CLI exits that do not need to import the TUI app graph. */
-export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
+/** Parse argv and handle CLI exits that do not need to import the TUI app graph. Returns the
+ *  command the command line names, or null to open the TUI. */
+export const parseAndHandleFastExit = (
+	argv: readonly string[],
+): { readonly args: ParsedArgs; readonly command: CommandInvocation | null } => {
 	const args = parseArgv(argv)
 
 	// Before --help and --version: in `--filter -hidden`, the parser reads -hidden as -h.
@@ -17,28 +21,24 @@ export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 		console.log(usage)
 		process.exit(0)
 	}
-	if (args.bareWord === "upgrade") {
-		if (argv.length === 1) return args
-		console.error('house: run "house upgrade" on its own, without options or other words')
+	if (args.flags.includes("--serve")) {
+		const file = args.serve === null || args.serve === "" ? "<file>" : `"${args.serve}"`
+		console.error(`house: --serve is now a command: house serve ${file}`)
 		process.exit(2)
 	}
-	const serveLacksFile = args.serve === "" || (argv.includes("--serve") && args.serve === null)
-	if (args.bareWord !== null && serveLacksFile) {
-		console.error(`house: --serve needs the file right after it: house --serve "${args.bareWord}"`)
+	const command = findCommand(args)
+	if (command !== null && "error" in command) {
+		console.error(`house: ${command.error}`)
 		process.exit(2)
 	}
-	if (args.bareWord !== null) {
-		console.error(
-			`house: unknown command "${args.bareWord}"; to filter files, use --filter="${args.bareWord}"`,
-		)
+	if (command !== null) return { args, command }
+	const [word] = args.words
+	if (word !== undefined) {
+		console.error(`house: unknown command "${word}"; to filter files, use --filter="${word}"`)
 		process.exit(2)
 	}
 	if (argv.includes("--filter") && args.filter === null) {
 		console.error("house: --filter requires text to filter by")
-		process.exit(2)
-	}
-	if (serveLacksFile) {
-		console.error("house: --serve requires a file path")
 		process.exit(2)
 	}
 	if (args.wrapConflict) {
@@ -62,5 +62,5 @@ export const parseAndHandleFastExit = (argv: readonly string[]): ParsedArgs => {
 		process.exit(0)
 	}
 
-	return args
+	return { args, command: null }
 }

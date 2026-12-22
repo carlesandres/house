@@ -138,7 +138,7 @@ const createHome = async (home: string) => {
 	await writeFile(resolve(bunInstall, "install/global/package.json"), "{}\n")
 	// house looks for `bun` on PATH; give it the Bun that runs this test.
 	await symlink(process.execPath, resolve(launchers, "bun"))
-	// `house --serve` opens the preview; keep it from starting a real browser.
+	// `house serve` opens the preview; keep it from starting a real browser.
 	for (const name of ["open", "xdg-open"]) {
 		await writeFile(resolve(launchers, name), "#!/bin/sh\nexit 0\n")
 		await chmod(resolve(launchers, name), 0o755)
@@ -243,7 +243,7 @@ const expectUpdateNotice = async (
 ): Promise<void> => {
 	// npm's house command starts the native program as a child and does not pass signals on, so
 	// give them their own process group and stop that.
-	const child = spawn(house, ["--serve", "doc.md"], {
+	const child = spawn(house, ["serve", "doc.md"], {
 		cwd,
 		env: env as NodeJS.ProcessEnv,
 		detached: true,
