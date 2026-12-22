@@ -178,17 +178,36 @@ describe("resolveOpenTarget — files house can't list", () => {
 	})
 
 	test.each([false, true])(
-		"a file through a linked folder opens the real file and its folder (in a repo: %p)",
+		"a file through a linked folder that leads outside the root browses that folder as typed (in a repo: %p)",
 		async (inRepo) => {
 			await touch("elsewhere/notes.md", "project/a.md")
 			await symlink(join(dir, "elsewhere"), join(dir, "project", "linked"))
 			if (inRepo) Bun.spawnSync(["git", "-C", join(dir, "project"), "init", "-q"])
-			expect(await open("linked/notes.md", { cwd: join(dir, "project") })).toEqual({
-				root: join(dir, "elsewhere"),
-				path: join(dir, "elsewhere/notes.md"),
+			const cwd = join(dir, "project")
+			expect(await open("linked/notes.md", { cwd })).toEqual({
+				root: join(cwd, "linked"),
+				path: join(cwd, "linked/notes.md"),
+			})
+			expect(await open("linked/notes.md", { cwd, cliRoot: "." })).toEqual({
+				error: 'cannot open "linked/notes.md": a link on its path leads outside --root "."',
 			})
 		},
 	)
+
+	test("a file outside the root keeps the folder as typed, even through a link to a hidden folder", async () => {
+		await touch(".dot/notes/a.md", "here/b.md")
+		await symlink(join(dir, ".dot", "notes"), join(dir, "notes"))
+		expect(await open("../notes/a.md", { cwd: join(dir, "here") })).toEqual({
+			root: join(dir, "notes"),
+			path: join(dir, "notes/a.md"),
+		})
+	})
+
+	test("a file inside the root through a link to another folder of the root selects the real file", async () => {
+		await touch("docs/a.md")
+		await symlink(join(dir, "docs"), join(dir, "linked"))
+		expect(await open("linked/a.md")).toEqual({ root: dir, path: join(dir, "docs/a.md") })
+	})
 
 	test("a linked file opens the file it points to", async () => {
 		await touch("elsewhere/notes.md", "project/a.md", "project/docs/b.md")

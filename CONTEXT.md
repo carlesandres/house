@@ -52,6 +52,15 @@ The explicit command that commits the selected File Identity for focused reading
 Sidebar according to the `autoHideSidebar` Option; selection changes only update the Reader preview.
 _Avoid_: Select file, preview file
 
+**Open command**:
+`house open <file>`: starts house with that file as the Initial Selection. It is not **Open file**:
+it doesn't hide the Sidebar or move focus.
+_Avoid_: Open file (for the command line)
+
+**Initial Selection**:
+The file the File Navigator selects at launch once its scan lists it, even when other files rank
+ahead of it; set only by the **Open command**.
+
 **New file**:
 The command that prompts for a name, creates an empty markdown file at the Discovery Root, waits for File Navigator membership, selects it, and opens it in the same editor as `E` (`$VISUAL`, `$EDITOR`, or an installed fallback).
 _Avoid_: New note

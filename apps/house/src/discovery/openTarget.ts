@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises"
+import { lstat, realpath } from "node:fs/promises"
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path"
 import { isIgnoredByGit } from "@house/ui/file-navigator"
 import { allowedExtensions, fileExclusion, HARD_SKIPS } from "./policy.ts"
@@ -39,16 +39,24 @@ export const resolveOpenTarget = async ({
 	readonly extensions: readonly string[]
 }): Promise<{ readonly root: string; readonly path: string } | { readonly error: string }> => {
 	const cannot = `cannot open "${file}"`
-	const realFile = await realpath(resolve(cwd, file))
+	const typedPath = resolve(cwd, file)
+	const realFile = await realpath(typedPath)
 	const realDiscoveryRoot = await realpath(discoveryRoot)
-	// `root` is what the navigator gets, and `path` the file as it lists it: below `root`.
+	// `root` is what the navigator gets, and `path` the file as the scanner lists it: the root as
+	// given, then real folders below it, since the scanner follows no links.
 	let root = discoveryRoot
-	let physicalRoot = realDiscoveryRoot
 	let path = join(discoveryRoot, relative(realDiscoveryRoot, realFile))
 	if (!isInside(realDiscoveryRoot, realFile)) {
-		if (cliRoot !== null) return { error: `${cannot}: it is outside --root "${cliRoot}"` }
-		root = physicalRoot = dirname(realFile)
-		path = realFile
+		if (cliRoot !== null) {
+			const why = isInside(discoveryRoot, typedPath)
+				? "a link on its path leads outside"
+				: "it is outside"
+			return { error: `${cannot}: ${why} --root "${cliRoot}"` }
+		}
+		// Browse the file's folder as typed, as `--root` would. Only a linked file itself, which
+		// the scanner never lists, is followed to the file it points to.
+		path = (await lstat(typedPath)).isSymbolicLink() ? realFile : typedPath
+		root = dirname(path)
 	}
 	switch (fileExclusion(path, { show, extensions })) {
 		case "skipped-folder":
@@ -68,7 +76,7 @@ export const resolveOpenTarget = async ({
 		case null:
 			break
 	}
-	if (!show.includes("gitignored") && (await isIgnoredByGit(physicalRoot, realFile))) {
+	if (!show.includes("gitignored") && (await isIgnoredByGit(await realpath(root), realFile))) {
 		return { error: `${cannot}: git ignores it; to show ignored files, use --show gitignored` }
 	}
 	return { root, path }
