@@ -807,7 +807,8 @@ describe("release", () => {
 		expect(released.stdout).toBe(`v1.2.3 is released at ${released.target}.\n`)
 	})
 
-	test("refuses, in one line, to publish from main a version that was not released", () => {
+	// Each case builds a repo and runs the guard, which starts Node twice: one test per case.
+	describe("refuses, in one line, to publish from main a version that was not released", () => {
 		type Change = NonNullable<Parameters<typeof runMainGuard>[0]>
 		const cases: {
 			name: string
@@ -886,7 +887,7 @@ describe("release", () => {
 		]
 		const after =
 			". A version is published from main only after release.yml's release job has tagged it."
-		for (const { name, version = "1.2.3", change, reason } of cases) {
+		test.each(cases)("$name", ({ name, version = "1.2.3", change, reason }) => {
 			const before = `::error title=Publish refused::Not publishing ${version} from main: `
 			const { exitCode, stdout, stderr, target } = runMainGuard(change)
 			expect({ name, exitCode, stdout }).toEqual({ name, exitCode: 1, stdout: "" })
@@ -897,7 +898,7 @@ describe("release", () => {
 			const expected = reason(target)
 			if (typeof expected === "string") expect(said).toBe(expected)
 			else expect(said).toMatch(expected)
-		}
+		})
 	})
 
 	test("checks only main dispatches for a release, before installing dependencies", () => {
@@ -945,7 +946,8 @@ describe("release", () => {
 		expect(rerun.calls).toEqual(rerun.released)
 	})
 
-	test("refuses to tag, in one line, when ci.yml failed or did not run on the version commit", () => {
+	// Each case builds a repo and runs the release step, which starts Node twice: one test per case.
+	describe("refuses to tag, in one line, when ci.yml failed or did not run on the version commit", () => {
 		const url = "https://github.com/carlesandres/house/actions/runs/42"
 		const ended = (conclusion: string) => (target: string) =>
 			`ci.yml ended with "${conclusion}" on ${target}; rerun it if the failure was temporary: ${url}`
@@ -982,7 +984,7 @@ describe("release", () => {
 				reason: () => `publish-dry-run did not pass in ${url}`,
 			},
 		]
-		for (const { name, ci, listed, reason } of cases) {
+		test.each(cases)("$name", ({ name, ci, listed, reason }) => {
 			const { exitCode, calls, stderr, target } = runReleaseStep(ci, { listed })
 			expect({ name, exitCode, calls }).toEqual({ name, exitCode: 1, calls: [] })
 			const lines = stderr.split("\n").filter((line) => line && !line.startsWith("gh: "))
@@ -990,7 +992,7 @@ describe("release", () => {
 				name,
 				lines: [`::error title=Release refused::Not releasing v1.2.3: ${reason(target)}`],
 			})
-		}
+		})
 	})
 
 	test("waits for a ci.yml run that has not finished on the version commit", () => {
