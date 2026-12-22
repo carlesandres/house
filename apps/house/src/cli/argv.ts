@@ -32,7 +32,7 @@ export interface ParsedArgs {
 	readonly autoHideSidebarConflict: boolean
 	/** Value of the removed `--serve <path>` flag, or null, so fast-exit can point to `house serve`. */
 	readonly serve: string | null
-	/** Value of `--port <N>`, or null. Validated by the boot layer. */
+	/** Value of `--port <N>`, or null. `house serve` validates it. */
 	readonly port: string | null
 	/** True when `--help` was passed. */
 	readonly help: boolean
@@ -87,7 +87,7 @@ const createProgram = () =>
 		.option("-h, --help")
 		.option("-v, --version")
 
-const VALUE_FLAGS: ReadonlySet<string> = new Set([
+export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--filter",
 	"--serve",
 	"--theme",
@@ -102,7 +102,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--ext",
 ])
 
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+export const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 	"--config-path",
 	"--no-update-check",
 	"--wrap",

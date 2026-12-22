@@ -63,19 +63,23 @@ gh attestation verify house-darwin-arm64.tar.gz --repo carlesandres/house
 house [options]
 house upgrade
 house serve <file> [--port N] [--root dir] [--no-update-check]
+house open <file> [options]
 ```
 
 By default, `house` opens the browser over the configured discovery root: the current directory, or the git root when `defaultRoot = "git"` is configured. Use `--root <dir>` to browse a specific directory.
 
 Use `--filter <text>` to start with the sidebar filtered. The text can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `--root <dir>` for that.
 
-Filter text and file paths always need a flag. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error. If the text starts with a dash, write `--filter="-draft"`.
+Use `house open <file>` to start with exactly that file in the reader, even when other files match its name. house browses the discovery root as usual when the file is inside it, and the file's own folder when it is outside it, as in `house open ../notes/todo.md`. The file's path is relative to the current folder, also with `--root`, and the file must then be inside that folder. `open` takes the options listed under [Options](#options) except `--filter`, `--port` and `--config-path`, and only a file that house would list: Markdown, or an extension added with `--ext`, not hidden or ignored by git unless `--show` says so. A link opens the file it points to.
+
+Filter text and file paths always need a flag or a command. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error that suggests `house open README.md`. If the text starts with a dash, write `--filter="-draft"`.
 
 Examples:
 
 ```bash
 house                     # browse the configured discovery root
 house --filter README.md  # browse with README.md preloaded as the sidebar filter
+house open README.md      # browse with exactly README.md shown in the reader
 house --root docs         # browse docs/ as the discovery root
 house --order tree        # files-before-directories instead of recency
 house serve README.md     # preview README.md in the browser

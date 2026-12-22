@@ -52,6 +52,13 @@ The explicit command that commits the selected File Identity for focused reading
 Sidebar according to the `autoHideSidebar` Option; selection changes only update the Reader preview.
 _Avoid_: Select file, preview file
 
+**Open command**:
+`house open <file>`: starts house with that file as the **Initial Selection**. It is not **Open file**: it doesn't hide the **Sidebar** or move focus.
+_Avoid_: Open file (for the command line)
+
+**Initial Selection**:
+The file the **File Navigator** selects at launch once its scan lists it, even when other files rank ahead of it; set only by the **Open command**.
+
 **New file**:
 The command that prompts for a name, creates an empty markdown file at the Discovery Root, waits for File Navigator membership, selects it, and opens it in the same editor as `E` (`$VISUAL`, `$EDITOR`, or an installed fallback).
 _Avoid_: New note
@@ -74,7 +81,7 @@ _Avoid_: Toast, status message, flash, footer notice, footer message
 
 **Reader File**:
 The file whose text the Reader shows. It is the selected file, except while a file that left the list outside house is kept in the Reader until the user moves on.
-_Avoid_: Open file (that is the command), current file
+_Avoid_: Open file (that is the **Open file** command; `house open` is the **Open command**), current file
 
 **Success Notice**:
 A Notice saying that an action finished, e.g. `created notes.md` or `opened in vim · set $EDITOR to choose your editor`.

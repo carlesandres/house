@@ -15,6 +15,10 @@ type CommandSpec = {
 			readonly file: true
 			/** The flags it accepts beside its file, each with the name of its value if any. */
 			readonly options: readonly { readonly flag: string; readonly value?: string }[]
+			/** How usage lines show the options, when listing each one would be too long. */
+			readonly optionsUsage?: string
+			/** Added to the error for a folder, to say what to do instead. */
+			readonly folderHint?: (folder: string) => string
 	  }
 )
 
@@ -34,25 +38,50 @@ const commandSpecs = [
 			{ flag: "--no-update-check" },
 		],
 	},
+	{
+		name: "open",
+		summary: "open house with exactly this file shown in the reader",
+		file: true,
+		// Every option of the terminal interface except --filter: open shows one exact file.
+		options: [
+			{ flag: "--root", value: "dir" },
+			{ flag: "--theme", value: "id" },
+			{ flag: "--tone", value: "mode" },
+			{ flag: "--width", value: "N" },
+			{ flag: "--wrap" },
+			{ flag: "--no-wrap" },
+			{ flag: "--align", value: "mode" },
+			{ flag: "--auto-hide-sidebar" },
+			{ flag: "--no-auto-hide-sidebar" },
+			{ flag: "--show", value: "list" },
+			{ flag: "--focus", value: "mode" },
+			{ flag: "--order", value: "mode" },
+			{ flag: "--ext", value: "list" },
+			{ flag: "--no-update-check" },
+		],
+		optionsUsage: "[options]",
+		folderHint: (folder: string) => `to browse it, use --root "${folder}"`,
+	},
 ] as const satisfies readonly CommandSpec[]
 
-export type CommandName = (typeof commandSpecs)[number]["name"]
+type InvocationOf<S> = S extends { readonly name: infer N; readonly file: true }
+	? { readonly name: N; readonly file: string }
+	: S extends { readonly name: infer N }
+		? { readonly name: N }
+		: never
 
-/** A command line that names a command and gives it what it takes. */
-export interface CommandInvocation {
-	readonly name: CommandName
-	/** The command's file, as typed, or null when it takes none. */
-	readonly file: string | null
-}
+/** A command line that names a command and gives it what it takes: its file, as typed, if any. */
+export type CommandInvocation = InvocationOf<(typeof commandSpecs)[number]>
 
 const optionUsage = ({ flag, value }: { readonly flag: string; readonly value?: string }) =>
 	`[${value === undefined ? flag : `${flag} ${value}`}]`
 
 /** A command without a file takes nothing else. */
-const commandUsage = (spec: CommandSpec): string =>
-	[`house ${spec.name}`, ...(spec.file ? ["<file>", ...spec.options.map(optionUsage)] : [])].join(
-		" ",
-	)
+const commandUsage = (spec: CommandSpec): string => {
+	if (!spec.file) return `house ${spec.name}`
+	const options = spec.optionsUsage ?? spec.options.map(optionUsage).join(" ")
+	return `house ${spec.name} <file> ${options}`
+}
 
 /** `--help`'s usage lines for the commands. */
 export const commandUsageLines = commandSpecs.map(commandUsage)
@@ -62,14 +91,18 @@ export const commandSummaryLines = commandSpecs.map(
 	(spec) => `${spec.name}${spec.file ? " <file>" : ""}`.padEnd(15) + spec.summary,
 )
 
-const fileProblem = (file: string): string | null => {
+/** What is at `path`, or the error that stopped house from looking. */
+const pathKind = (path: string): "file" | "folder" | "nothing" | Error => {
 	try {
-		return statSync(file).isDirectory() ? "it is a folder, not a file" : null
+		return statSync(path).isDirectory() ? "folder" : "file"
 	} catch (err) {
 		const code = (err as NodeJS.ErrnoException).code
-		return code === "ENOENT" || code === "ENOTDIR" ? "there is no such file" : String(err)
+		return code === "ENOENT" || code === "ENOTDIR" ? "nothing" : (err as Error)
 	}
 }
+
+/** True when `path` names an existing file, for hints that suggest `house open`. */
+export const isExistingFile = (path: string): boolean => pathKind(path) === "file"
 
 /**
  * Finds the command that `args` names and checks that the command line gives it exactly what it
@@ -85,8 +118,9 @@ export const findCommand = (args: {
 	if (spec === undefined) return null
 	const usage = commandUsage(spec)
 	if (!spec.file) {
-		if (rest.length === 0 && args.flags.length === 0)
-			return { name: spec.name as CommandName, file: null }
+		if (rest.length === 0 && args.flags.length === 0) {
+			return { name: spec.name } as CommandInvocation
+		}
 		return { error: `run "${usage}" on its own, without options or other words` }
 	}
 	const accepted = new Set(spec.options.map(({ flag }) => flag))
@@ -97,7 +131,13 @@ export const findCommand = (args: {
 	if (extra !== undefined) {
 		return { error: `${spec.name} takes one file, not also "${extra}": ${usage}` }
 	}
-	const problem = fileProblem(file)
-	if (problem !== null) return { error: `cannot ${spec.name} "${file}": ${problem}` }
-	return { name: spec.name as CommandName, file }
+	const kind = pathKind(file)
+	const cannot = `cannot ${spec.name} "${file}"`
+	if (kind === "folder") {
+		const hint = spec.folderHint === undefined ? "" : `; ${spec.folderHint(file)}`
+		return { error: `${cannot}: it is a folder, not a file${hint}` }
+	}
+	if (kind === "nothing") return { error: `${cannot}: there is no such file` }
+	if (kind instanceof Error) return { error: `${cannot}: ${String(kind)}` }
+	return { name: spec.name, file } as CommandInvocation
 }

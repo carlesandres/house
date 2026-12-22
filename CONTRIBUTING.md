@@ -130,7 +130,7 @@ orchestrator; the publishable app lives in `apps/house`, while reusable controll
 components live in the private `packages/ui` source package:
 
 - `apps/house/src/cli/` — argv parsing
-- `apps/house/src/discovery/` — root resolution, show policy, and root labels
+- `apps/house/src/discovery/` — root resolution, which files are listed (`policy.ts`), where `house open` starts (`openTarget.ts`), show policy, and root labels
 - `apps/house/src/io/` — file reads (Effect)
 - `apps/house/src/keymap/` — declarative bindings + dispatch
 - `apps/house/src/theme/` — opencode V2 themes + mutable singleton of the active one

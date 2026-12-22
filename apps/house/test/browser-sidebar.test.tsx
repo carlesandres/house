@@ -912,6 +912,31 @@ describe("Browser — sidebar filter row", () => {
 		expect(frame).toContain("> int")
 	})
 
+	test("initialSelectedPath selects and shows that file, and every file stays listed", async () => {
+		const root = makeFiles(["a.md", "readme.md", "docs/readme.md"])
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					initialSelectedPath={join(root, "readme.md")}
+					readFile={makeReader({ "a.md": "a", "readme.md": "root", "docs/readme.md": "docs" })}
+					onQuit={() => {}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await settleBrowser()
+		// Not the first row in either order: "a.md" or "docs/" comes before it.
+		const frame = await waitForFrame((candidate) => readerTitleContains(candidate, "readme.md"))
+		expect(readerTitleContains(frame, "readme.md")).toBe(true)
+		const sidebarRows = frame.split("\n").map((line) => line.split("│")[0] ?? line)
+		expect(sidebarRows.some((line) => line.includes("a.md"))).toBe(true)
+		expect(sidebarRows.some((line) => line.includes("readme.md") && !line.includes("docs"))).toBe(
+			true,
+		)
+		expect(sidebarRows.some((line) => line.includes("readme.md docs"))).toBe(true)
+	})
+
 	test("initialQuery seeds the applied filter on launch", async () => {
 		await act(async () => {
 			setup = await renderBrowser(

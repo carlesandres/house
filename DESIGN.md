@@ -89,7 +89,7 @@ Everything else in the backlog is an idea with no commitment to ship. Issues are
 | Ignore files | Inside a git repo, house lists what `git ls-files --cached --others --exclude-standard` lists, so every ignore source git reads applies and tracked files show even when a rule matches them. Outside a repo, or when git is missing or refuses the repo, the folder is walked with no ignore rules, and any repo the walk finds is listed by git. A folder its own repo ignores is walked. `--show gitignored` walks everything. |
 | Hard skips   | `node_modules`, `.git`, `.venv` (always, even with `--show`).                                                                             |
 | Hidden files | Skipped by default; `--show hidden` to include.                                                                                           |
-| Symlinks     | Not followed (loop hazard).                                                                                                               |
+| Symlinks     | Not followed (loop hazard). `house open` resolves a link it is given to the file it points to (§7.4).                                                                                                               |
 | Order        | `recently-modified` (default): filesystem `mtime` descending, then tree order, then relative path. Nested files may precede root files when they were modified more recently. `tree`: files before directories, alphabetical within each group, so current-directory files appear before nested subtrees. Selected via `--order`, `HOUSE_ORDER`, or `order` in the config file. |
 
 Discovery is a **non-trivial product decision** — users notice when their mental model of "what shows up" doesn't match. Changing these rules is a versioned change.
@@ -206,13 +206,15 @@ Do not bind these in v1:
 **Status: implemented and shipped.** The principles below describe the current Browser and File
 Navigator contract.
 
-There is **no separate file-target mode**. The Browser is the only render target. Whatever the user passes on the CLI, the resulting UI is Browser + sidebar + reader. The differences between "I named a file" and "I named a directory" collapse into a single axis: what filter query is preloaded.
+There is **no separate file-target mode**. The Browser is the only render target. Whatever the user passes on the CLI, the resulting UI is Browser + sidebar + reader. The differences between "I named a file" and "I named a directory" collapse into two inputs: what filter query is preloaded, and, for `house open <file>`, which file is selected first.
 
 **Invariant 1 — the sidebar is populated by search, never imperatively.** Sidebar contents are exactly `filter(discoveredPool, query)`. No code path may push entries into the sidebar by any other route. Refactors that need to "show entry X" must reframe as "what `(discoveryRoot, query)` pair selects X". This invariant exists so the sidebar has one source of truth; imperative population would diverge from the active filter under any edit / re-discovery / user input.
 
 **Invariant 2 — the discovery root and the query are independent inputs.** Discovery root is resolved from (highest wins): `--root <dir>` → `defaultRoot` config → built-in `"cwd"`. `defaultRoot` is `"cwd"` (default) or `"git"` (repo root via parent walk, silent cwd fallback when no repo is found). Unknown `defaultRoot` values fail at load like other scalar options. `--filter` never controls discovery root; that surface is reserved for `--root` and config.
 
-**Invariant 3 — bare words are commands; everything else needs a flag.** A bare word is a command-line word that is neither a flag nor a flag's value. The first bare word must name a command that house defines, such as `upgrade` or `serve`. A command can define its own arguments, such as the file in `house serve <file>`, and the options it accepts; anything else on its command line is an error (exit code 2). Without a command, filter text, file paths and any other user input go in a flag's value, and a bare word is an error (exit code 2) that points to `--filter`, even when a file with that name exists. This lets house add commands without changing what existing command lines mean, and a mistyped command fails instead of silently becoming a filter. `apps/house/src/cli/commands.ts` declares each command, its argument and its options in one table, and words every error about a command's arguments and options from it.
+**Invariant 3 — bare words are commands; everything else needs a flag.** A bare word is a command-line word that is neither a flag nor a flag's value. The first bare word must name a command that house defines: `upgrade`, `serve` or `open`. A command can define its own arguments, such as the file in `house serve <file>`, and the options it accepts; anything else on its command line is an error (exit code 2). Without a command, filter text, file paths and any other user input go in a flag's value, and a bare word is an error (exit code 2), even when a file with that name exists. The error points to `house open` when the word names a file, and to `--filter` otherwise. This lets house add commands without changing what existing command lines mean, and a mistyped command fails instead of silently becoming a filter. `apps/house/src/cli/commands.ts` declares each command, its file and the options it takes in one table, and a command line that doesn't fit the table fails there, with an error worded from it. Errors about a value itself, such as a port number or a file house can't list, come from that command's own code.
+
+**`house open <file>` selects a file without changing what the Sidebar shows.** It keeps Invariant 1: the discovery root and the query stay the only inputs of the Sidebar. The query is empty (`open` refuses `--filter`), and the file is the File Navigator's Initial Selection (see `CONTEXT.md`), which it keeps once the scan lists it even when other files rank ahead of it. "Inside" compares real paths, so a link can't make a file look outside the root. Inside it, the selection is the file as the scanner lists it, under real folders; outside it, house browses the file's folder as typed, as `--root` would. A linked file itself, which the scanner never lists, opens the file it points to. The root is the usual discovery root when the file is inside it, and the file's own folder otherwise; with `--root`, a file outside it is an error (exit code 2). A file the scanner would not list (another extension, hidden, in `node_modules`, `.git` or `.venv`, or ignored by git) is an error too, checked before the terminal interface starts with the same rules the scanner uses. Only one file: folders stay with `--root`.
 
 `--filter` sets the initial filter query. `house --filter README.md` → the package
 File Navigator scans the discovery root and receives `"README.md"` as its initial query. Its built-in
@@ -378,11 +380,13 @@ apps/house/src/
 ├── theme/registry.ts      themeDefinitions, getThemeDefinition, isThemeId
 ├── theme/colors.ts        mutable singleton `colors` (§7.5 tokens) + setActiveTheme, syntaxStyles
 ├── markdown-html/         extractable safe HTML renderer, styles, Mermaid enhancer
+├── discovery/policy.ts    which files the scanner lists, and why one is left out
+├── discovery/openTarget.ts where `house open <file>` starts: root and selected file
 ├── serve/                 browser-preview shell, loopback server, reload, embedded assets
 ├── Browser.tsx            orchestration, focus, immediate filter input, reader, overlays
 ├── commands/              palette commands: KeyBinding[] plus palette-only commands
 ├── CommandPalette.tsx     searchable command palette (replaces the v1 help overlay)
-└── index.tsx              entry: parseArgv → a command (`house serve`, `house upgrade`) or resolve root/query → <Browser>
+└── index.tsx              entry: parseArgv → a command (`house serve`, `house upgrade`) or resolve root/query (and `house open`'s file) → <Browser>
 ```
 
 ```

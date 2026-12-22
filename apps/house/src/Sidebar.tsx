@@ -16,6 +16,7 @@ import { colors } from "./theme/colors.ts"
 /** Inputs for the House-specific file navigator adapter. */
 export interface SidebarProps {
 	readonly root: string
+	readonly initialSelectedPath: string | null
 	readonly policy: DiscoveryPolicy
 	readonly watch: boolean
 	readonly debounceMs: number
@@ -70,6 +71,7 @@ export const navigatorColors = (active: boolean) => {
 /** Maps House product copy, dimensions, and theme tokens into the shared navigator. */
 export const Sidebar = ({
 	root,
+	initialSelectedPath,
 	policy,
 	watch,
 	debounceMs,
@@ -106,6 +108,7 @@ export const Sidebar = ({
 	return (
 		<FileNavigator
 			root={root}
+			initialSelectedPath={initialSelectedPath}
 			query={filterInput}
 			policy={policy}
 			watch={watch}
