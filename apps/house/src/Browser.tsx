@@ -108,6 +108,10 @@ export interface BrowserProps {
 	readonly initialIndex?: number
 	/** Initial applied filter query seeded from `--filter`. */
 	readonly initialQuery?: string
+	/** Absolute path of the file to select at launch, from `house open <file>`. It is selected
+	 *  once the scan lists it, even when other files rank ahead of it, and only if the query
+	 *  matches it: the sidebar still shows the discovery root and the query (DESIGN.md §7.4). */
+	readonly initialSelectedPath?: string | null
 	/** Reader wrap width used when wrapping is enabled. */
 	readonly wrapWidth?: number
 	/** Initial reader wrap mode. Runtime toggles are session-only. */
@@ -268,6 +272,7 @@ export const Browser = ({
 	watch = true,
 	initialIndex = 0,
 	initialQuery = "",
+	initialSelectedPath = null,
 	wrapWidth = 80,
 	initialWrap = false,
 	initialAlign = "left",
@@ -1662,6 +1667,7 @@ export const Browser = ({
 			>
 				<Sidebar
 					root={root}
+					initialSelectedPath={initialSelectedPath}
 					policy={policy}
 					watch={watch}
 					order={browseOrder}

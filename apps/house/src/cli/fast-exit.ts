@@ -1,7 +1,7 @@
 import pkg from "../../package.json" with { type: "json" }
 import { defaultConfigPath } from "../config/load.ts"
 import { parseArgv, type ParsedArgs, usage } from "./argv.ts"
-import { type CommandInvocation, findCommand } from "./commands.ts"
+import { type CommandInvocation, findCommand, isExistingFile } from "./commands.ts"
 
 /** Parse argv and handle CLI exits that do not need to import the TUI app graph. Returns the
  *  command the command line names, or null to open the TUI. */
@@ -36,7 +36,10 @@ export const parseAndHandleFastExit = (
 	if (command !== null) return { args, command }
 	const [word] = args.words
 	if (word !== undefined) {
-		console.error(`house: unknown command "${word}"; to filter files, use --filter="${word}"`)
+		const hint = isExistingFile(word)
+			? `to open that file, use house open "${word}"`
+			: `to filter files, use --filter="${word}"`
+		console.error(`house: unknown command "${word}"; ${hint}`)
 		process.exit(2)
 	}
 	if (argv.includes("--filter") && args.filter === null) {

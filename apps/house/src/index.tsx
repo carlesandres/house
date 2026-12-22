@@ -4,7 +4,7 @@
 import { constants } from "node:fs"
 import { access, stat } from "node:fs/promises"
 import { homedir } from "node:os"
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path"
+import { dirname, isAbsolute, relative, resolve } from "node:path"
 import { createCliRenderer } from "@opentui/core"
 import { createRoot } from "@opentui/react"
 import { RegistryProvider } from "@effect/atom-react"
@@ -16,9 +16,10 @@ import type { FileNavigatorOrder, ReaderAlign } from "./config/options.ts"
 import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
 import { runCommand } from "./cli/run-command.ts"
 import { formatConfigError, loadConfig } from "./config/load.ts"
+import { resolveOpenTarget } from "./discovery/openTarget.ts"
+import { buildDiscoveryPolicy } from "./discovery/policy.ts"
 import { parseShowList, SHOW_CATEGORIES, type ShowCategory } from "./discovery/show.ts"
 import { formatDiscoveryRootLabel } from "./discovery/rootLabel.ts"
-import type { DiscoveryPolicy } from "@house/ui/file-navigator"
 import { setActiveTheme } from "./theme/colors.ts"
 import { themeAtom, type ThemeState } from "./theme/atom.ts"
 import { getThemeDefinition } from "./theme/registry.ts"
@@ -89,6 +90,15 @@ export const validateDiscoveryRoot = async (root: string): Promise<void> => {
 	}
 }
 
+const validateRootOrExit = async (root: string): Promise<void> => {
+	try {
+		await validateDiscoveryRoot(root)
+	} catch (err) {
+		console.error(`house: ${err instanceof Error ? err.message : String(err)}`)
+		process.exit(1)
+	}
+}
+
 export const formatPartialDiscoveryStatus = ({
 	skippedCount,
 	lastSkippedPath,
@@ -102,39 +112,11 @@ export const formatPartialDiscoveryStatus = ({
 	return `scan incomplete: skipped ${skippedCount} ${noun}${suffix}`
 }
 
-const buildDiscoveryPolicy = (
-	show: readonly ShowCategory[],
-	extensions: readonly string[],
-): DiscoveryPolicy => {
-	const showHidden = show.includes("hidden")
-	const allowed = new Set([
-		".md",
-		".markdown",
-		...extensions.map((ext) => (ext.startsWith(".") ? ext : `.${ext}`).toLowerCase()),
-	])
-	const hardSkips = new Set(["node_modules", ".git", ".venv"])
-	const visiblePath = (path: string): boolean =>
-		showHidden || !path.split(/[\\/]/).some((part) => part.startsWith("."))
-	return {
-		revision: `${show.join(",")}|${[...allowed].sort().join(",")}`,
-		recursive: true,
-		followSymlinks: false,
-		respectGitignore: !show.includes("gitignored"),
-		includeFile: (path) => {
-			const name = basename(path)
-			return (
-				allowed.has(name.slice(name.lastIndexOf(".")).toLowerCase()) &&
-				visiblePath(path) &&
-				!path.split(/[\\/]/).some((part) => hardSkips.has(part))
-			)
-		},
-		includeDirectory: (path) => !hardSkips.has(basename(path)) && visiblePath(path),
-	}
-}
-
 interface DiscoverShellProps {
 	readonly target: string
 	readonly initialQuery: string
+	/** The file `house open` names, as an absolute path, or null. */
+	readonly initialSelectedPath?: string | null
 	/** Resolved discovery vocabulary from the config layer. The shift+a
 	 *  toggle (#145) is session-only sugar that flips between this set
 	 *  and the full vocabulary; the underlying categories remain
@@ -153,6 +135,7 @@ interface DiscoverShellProps {
 export const DiscoverShell = ({
 	target,
 	initialQuery,
+	initialSelectedPath = null,
 	initialShow,
 	rootLabel = target,
 	extensions,
@@ -171,6 +154,7 @@ export const DiscoverShell = ({
 			root={target}
 			policy={policy}
 			initialQuery={initialQuery}
+			initialSelectedPath={initialSelectedPath}
 			wrapWidth={wrapWidth}
 			initialWrap={initialWrap}
 			initialAlign={initialAlign}
@@ -289,12 +273,32 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 	setActiveTheme(themeDef, tone)
 
 	const cwd = process.cwd()
-	const discoveryRoot = await resolveDiscoveryRoot({ cliRoot: args.root, defaultRoot, cwd })
+	let discoveryRoot = await resolveDiscoveryRoot({ cliRoot: args.root, defaultRoot, cwd })
 	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
+	let initialSelectedPath: string | null = null
+	if (command?.name === "open") {
+		// A missing --root gets the same error as without a command, before it decides anything.
+		if (args.root !== null) await validateRootOrExit(discoveryRoot)
+		const target = await resolveOpenTarget({
+			file: command.file,
+			cwd,
+			cliRoot: args.root,
+			discoveryRoot,
+			show,
+			extensions,
+		})
+		if ("error" in target) {
+			console.error(`house: ${target.error}`)
+			process.exit(2)
+		}
+		discoveryRoot = target.root
+		initialSelectedPath = target.path
+	}
 
 	await runTui({
 		discoveryRoot,
 		initialQuery,
+		initialSelectedPath,
 		themeId,
 		tone,
 		wrapWidth,
@@ -314,6 +318,7 @@ if (import.meta.main) await main()
 interface TuiBootOptions {
 	readonly discoveryRoot: string
 	readonly initialQuery: string
+	readonly initialSelectedPath: string | null
 	readonly themeId: string
 	readonly tone: "dark" | "light"
 	readonly wrapWidth: number
@@ -332,6 +337,7 @@ interface TuiBootOptions {
 async function runTui({
 	discoveryRoot,
 	initialQuery,
+	initialSelectedPath,
 	themeId,
 	tone,
 	wrapWidth,
@@ -344,12 +350,7 @@ async function runTui({
 	order,
 	updateCheck,
 }: TuiBootOptions): Promise<void> {
-	try {
-		await validateDiscoveryRoot(discoveryRoot)
-	} catch (err) {
-		console.error(`house: ${err instanceof Error ? err.message : String(err)}`)
-		process.exit(1)
-	}
+	await validateRootOrExit(discoveryRoot)
 
 	if (updateCheck) {
 		// Fire the npm-registry probe in the background. Result lands in a
@@ -382,6 +383,7 @@ async function runTui({
 			<DiscoverShell
 				target={discoveryRoot}
 				initialQuery={initialQuery}
+				initialSelectedPath={initialSelectedPath}
 				initialShow={show}
 				rootLabel={formatDiscoveryRootLabel({ discoveryRoot, home: homedir() })}
 				extensions={extensions}
