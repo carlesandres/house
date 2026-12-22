@@ -23,6 +23,7 @@ import {
 	runPaletteCommand,
 	settleBrowser,
 	stepFrame,
+	waitForCondition,
 	waitForFrame,
 	waitForFrameContaining,
 } from "./helpers/browser.ts"
@@ -512,11 +513,14 @@ describe("Browser — theme cycling", () => {
 
 		const start = colors.background.base.toString()
 
-		for (let i = 0; i < themeDefinitions.length; i++) {
+		// Wait for each press's theme notice instead of stepFrame's fixed delay, which ran once per theme.
+		for (let i = 1; i <= themeDefinitions.length; i++) {
+			const notice = `theme: ${themeDefinitions[(startIdx + i) % themeDefinitions.length]!.name}`
 			await act(async () => {
 				setup!.mockInput.pressKey("t")
+				await setup!.renderOnce()
 			})
-			await stepFrame(setup!.renderOnce)
+			await waitForCondition(() => footerText() === notice, notice)
 		}
 
 		expect(colors.background.base.toString()).toBe(start)
