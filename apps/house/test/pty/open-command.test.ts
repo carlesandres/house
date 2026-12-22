@@ -6,7 +6,7 @@
  * Skipped unless `HOUSE_PTY=1` (or `bun run test:pty`). CI runs that suite.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
@@ -28,7 +28,8 @@ afterAll(() => {
 function makeFixture(): string {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "house-pty-open-")))
 	tempDirs.push(dir)
-	for (const folder of ["project/docs", "elsewhere"]) mkdirSync(join(dir, folder), { recursive: true })
+	for (const folder of ["project/docs", "elsewhere"])
+		mkdirSync(join(dir, folder), { recursive: true })
 	writeFileSync(join(dir, "project", "readme.md"), "# Root readme\n")
 	writeFileSync(join(dir, "project", "docs", "readme.md"), "# Docs readme\n")
 	writeFileSync(join(dir, "project", "intro.md"), "# Intro\n")
@@ -96,4 +97,50 @@ describe.skipIf(!RUN)("house open (PTY)", () => {
 		expect(text).toContain("todo.md")
 		expect(text).not.toContain("intro.md")
 	})
+
+	// The opened file is the Reader File, as any selected file is (DESIGN.md §7.7): a change made
+	// outside house keeps the reader's text and shows a Notice, and opening it again loads the change.
+	const changes = [
+		{
+			name: "inside the discovery root, saved in place",
+			args: ["open", "docs/readme.md"],
+			file: "project/docs/readme.md",
+			shown: "Docs readme",
+			notice: "docs/readme.md changed on disk",
+			save: (path: string, text: string) => writeFileSync(path, text),
+		},
+		{
+			name: "outside it, saved by renaming it away and writing a new file",
+			args: ["open", "../elsewhere/notes.md"],
+			file: "elsewhere/notes.md",
+			shown: "Elsewhere notes",
+			notice: "notes.md changed on disk",
+			save: (path: string, text: string) => {
+				renameSync(path, `${path}~`)
+				writeFileSync(path, text)
+			},
+		},
+	]
+	for (const change of changes) {
+		test(`the opened file changes on disk, ${change.name}`, async () => {
+			const dir = makeFixture()
+			const session = await launchHouse(join(dir, "project"), change.args)
+			await session.waitForText(new RegExp(change.shown), { timeout: 15_000 })
+
+			const marker = "CHANGED OUTSIDE HOUSE"
+			change.save(join(dir, change.file), `# ${change.shown}\n\n${marker}\n`)
+			await session.waitForText(/changed on disk/, { timeout: 15_000 })
+			// The Notice is in the footer, the last row; the reader above it keeps its text.
+			const rows = (await session.text({ trimEnd: true })).replace(/\n+$/, "").split("\n")
+			expect(rows.at(-1)).toContain(change.notice)
+			const above = rows.slice(0, -1).join("\n")
+			expect(above).toContain(change.shown)
+			expect(above).not.toContain(marker)
+
+			// Open it again from the sidebar: the reader loads the new text and the Notice goes.
+			await session.press("enter")
+			await session.waitForText(new RegExp(marker), { timeout: 15_000 })
+			expect(await session.text({ trimEnd: true })).not.toContain("changed on disk")
+		})
+	}
 })

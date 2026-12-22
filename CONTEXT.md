@@ -81,7 +81,7 @@ _Avoid_: Toast, status message, flash, footer notice, footer message
 
 **Reader File**:
 The file whose text the Reader shows. It is the selected file, except while a file that left the list outside house is kept in the Reader until the user moves on.
-_Avoid_: Open file (that is the command), current file
+_Avoid_: Open file (that is the **Open file** command; `house open` is the **Open command**), current file
 
 **Success Notice**:
 A Notice saying that an action finished, e.g. `created notes.md` or `opened in vim · set $EDITOR to choose your editor`.
