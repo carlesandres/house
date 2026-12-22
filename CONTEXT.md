@@ -72,6 +72,14 @@ _Avoid_: Setting, config key (when meaning the live typed value), preference
 A short message in the footer that clears itself after a default display time. Every Notice has a kind: Success Notice, Error Notice or Info Notice. One Notice shows at a time; a new one replaces it.
 _Avoid_: Toast, status message, flash, footer notice, footer message
 
+**Reader File**:
+The file whose text the Reader shows. It is the selected file, except while a file that left the list outside house is kept in the Reader until the user moves on.
+_Avoid_: Open file (that is the command), current file
+
+**Disk Status Line**:
+The line above the Reader's text saying that the Reader File changed on disk, was deleted or moved, or can't be read. It is not a Notice: it stays until the Reader shows other text, and it closes no overlay.
+_Avoid_: Notice, banner, file-changed notice
+
 **Success Notice**:
 A Notice saying that an action finished, e.g. `created notes.md` or `opened in vim · set $EDITOR to choose your editor`.
 _Avoid_: Confirmation (reserved for the planned confirmation dialog), toast

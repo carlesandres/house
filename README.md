@@ -166,13 +166,13 @@ two-pane view after Open file.
 
 The file is optional — a missing file is fine. Invalid keys, unknown themes, invalid `defaultRoot`, or malformed TOML fail loudly with a one-line error. Per-project config (`.house/config.toml`) and additional keys are deferred.
 
-## When the open file changes on disk
+## When the file you are reading changes on disk
 
 house watches the folder it shows. When another program changes the file you are reading, the reader keeps the text it shows, so you don't lose your place, and a line above the text says `note.md changed on disk`. To see the new text, open the file again: in the sidebar (`esc` from the reader), press `↵`, `→` or `l` on it, or select another file and come back. After you edit a file with `E`, the reader shows your changes as soon as the editor closes.
 
 If the file is deleted or renamed, the reader keeps the last text it read and says `note.md was deleted or moved`. Open any file in the sidebar to move on.
 
-The watcher can miss a change, for example on some network drives. In a terminal that reports when its window gets focus, house looks at the open file again each time you come back to the window.
+The watcher can miss a change, for example on some network drives. In a terminal that reports when its window gets focus, house looks at the file again each time you come back to the window.
 
 ## Keys
 

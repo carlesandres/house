@@ -42,7 +42,7 @@ import { BRAND, BRAND_NAME } from "./brand.ts"
 import { Footer, type FooterProps } from "./Footer.tsx"
 import { createNotify, UPDATE_NOTICE_DISPLAY_MS, type Notice } from "./notice.ts"
 import { Header } from "./Header.tsx"
-import { readerDiskNoticeText, type ReaderDiskNotice } from "./readerDiskNotice.ts"
+import { readerDiskStatusText, type ReaderDiskStatus } from "./readerDiskStatus.ts"
 import { copyTextToClipboard } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import {
@@ -349,13 +349,13 @@ export const Browser = ({
 	const loadedRef = useRef(loaded)
 	loadedRef.current = loaded
 	const [error, setError] = useState<string | null>(null)
-	// What the reader says about its file on disk. The reader keeps the text it shows until the user
-	// asks for the new one (see `checkReaderFileOnDisk`).
-	const [diskNotice, setDiskNoticeState] = useState<ReaderDiskNotice | null>(null)
-	const diskNoticeRef = useRef(diskNotice)
-	const setDiskNotice = (next: ReaderDiskNotice | null): void => {
-		diskNoticeRef.current = next
-		setDiskNoticeState(next)
+	// The disk status line: what the reader says about its file on disk. The reader keeps the text it
+	// shows until the user asks for the new one (see `checkReaderFileOnDisk`).
+	const [diskStatus, setDiskStatusState] = useState<ReaderDiskStatus | null>(null)
+	const diskStatusRef = useRef(diskStatus)
+	const setDiskStatus = (next: ReaderDiskStatus | null): void => {
+		diskStatusRef.current = next
+		setDiskStatusState(next)
 	}
 	const readFileRef = useRef(readFile)
 	readFileRef.current = readFile
@@ -403,18 +403,22 @@ export const Browser = ({
 	const [renderedPath, setRenderedPath] = useState<string | null>(selected?.absolutePath ?? null)
 	const activeReaderPathRef = useRef<string | null>(renderedPath)
 	const selectedReaderPathRef = useRef<string | null>(selected?.absolutePath ?? null)
-	// The open file left the list (deleted, moved, or saved by renaming), so the navigator selected
-	// another file. The reader stays on the open file until the user moves the selection.
-	const [heldReader, setHeldReader] = useState<{ path: string; relativePath: string } | null>(null)
+	// The reader's file left the list (deleted, moved, or saved by renaming), so the navigator
+	// selected another file. The reader keeps its file until the user moves the selection.
+	const [heldReader, setHeldReader] = useState<string | null>(null)
 	const heldReaderRef = useRef(heldReader)
-	const holdReader = (next: { path: string; relativePath: string } | null): void => {
+	const holdReader = (next: string | null): void => {
 		heldReaderRef.current = next
 		setHeldReader(next)
 	}
-	// Each check of the open file on disk takes a number; only the newest one may set the notice.
+	// Each check of the reader's file on disk takes a number; only the newest may set the status.
 	const diskCheckRef = useRef(0)
+	const clearDiskStatus = (): void => {
+		diskCheckRef.current += 1
+		setDiskStatus(null)
+	}
 	const reselectingHeldReaderRef = useRef(false)
-	// A rename made in house moves the open file on purpose: the reader follows it.
+	// The source of a rename made with `R`, which moves the reader's file on purpose.
 	const ownRenameSourceRef = useRef<string | null>(null)
 	const readerRootRef = useRef(root)
 	const [readerRequest, setReaderRequest] = useState<{ path: string; epoch: number } | null>(null)
@@ -492,26 +496,25 @@ export const Browser = ({
 		selectedReaderPathRef.current = file?.absolutePath ?? null
 		advanceReaderEpoch()
 		const next = navigatorRef.current?.getSnapshot()
-		const openFileLeftList =
+		const readerFileLeftList =
 			readerPath !== null &&
 			previous === readerPath &&
 			loadedRef.current?.path === readerPath &&
-			ownRenameSourceRef.current !== readerPath &&
+			!followsOwnRename(readerPath) &&
 			next !== undefined &&
 			!next.files.some((entry) => entry.absolutePath === readerPath)
-		if (openFileLeftList) {
-			holdReader({ path: readerPath, relativePath: relative(root, readerPath) })
+		if (readerFileLeftList) {
+			holdReader(readerPath)
 			checkReaderFileOnDisk(readerPath)
 		} else {
 			if (heldReaderRef.current !== null) holdReader(null)
-			// Selecting the open file again loads its new text.
+			// Selecting the reader's file again loads its new text.
 			if (
 				file?.absolutePath === readerPath &&
 				previous !== readerPath &&
-				!reselectingHeldReaderRef.current &&
-				diskNoticeRef.current?.kind === "changed"
+				!reselectingHeldReaderRef.current
 			)
-				requestReaderRead(readerPath)
+				reloadIfChangedOnDisk(readerPath)
 		}
 		if (next) {
 			setNavigatorSnapshot(next)
@@ -524,9 +527,9 @@ export const Browser = ({
 		}))
 	}
 	/**
-	 * Compare the open file on disk with the text the reader shows, and say whether it changed or
-	 * is gone. Never replaces the text: changing it while someone reads loses their place. Until the
-	 * reader shows any text there is nothing to keep, so it loads the file as usual.
+	 * Compare the reader's file on disk with the text the reader shows, and say whether it changed
+	 * or is gone. Never replaces the text: changing it while someone reads loses their place. Until
+	 * the reader shows any text there is nothing to keep, so it loads the file as usual.
 	 */
 	const checkReaderFileOnDisk = (path: string): void => {
 		if (loadedRef.current?.path !== path) {
@@ -541,7 +544,7 @@ export const Browser = ({
 		readFileRef.current(path).then(
 			(text) => {
 				if (!current()) return
-				if (heldReaderRef.current?.path === path) {
+				if (heldReaderRef.current === path) {
 					// The file is back, as after a save that renames the old file away: select it
 					// again, unless it no longer belongs in the list.
 					if (!navigator.getSnapshot().files.some((entry) => entry.absolutePath === path)) {
@@ -555,13 +558,37 @@ export const Browser = ({
 						reselectingHeldReaderRef.current = false
 					}
 				}
-				setDiskNotice(text === loadedRef.current!.content ? null : { path, kind: "changed" })
+				setDiskStatus(text === loadedRef.current!.content ? null : { path, kind: "changed" })
 			},
 			(err: unknown) => {
 				if (!current()) return
-				setDiskNotice({ path, kind: isMissingFileError(err) ? "missing" : "unreadable" })
+				setDiskStatus({ path, kind: isMissingFileError(err) ? "missing" : "unreadable" })
 			},
 		)
+	}
+	/** Load the reader's file again if the disk status line says its text is out of date. */
+	const reloadIfChangedOnDisk = (path: string): void => {
+		const kind = diskStatusRef.current?.kind
+		if (path === activeReaderPathRef.current && (kind === "changed" || kind === "unreadable"))
+			requestReaderRead(path)
+	}
+	/**
+	 * Show text just read for the reader's file. A check of the file that started while it was
+	 * being read may have seen a newer save, so the file is checked again.
+	 */
+	const showLoadedText = (path: string, text: string, epoch: number, checkAtRead: number): void => {
+		loadedRef.current = { path, content: text, epoch }
+		setLoaded(loadedRef.current)
+		setError(null)
+		const checkedMeanwhile = diskCheckRef.current !== checkAtRead
+		clearDiskStatus()
+		if (checkedMeanwhile) checkReaderFileOnDisk(path)
+	}
+	/** A rename made with `R` moves the reader's file on purpose: the reader follows it, once. */
+	const followsOwnRename = (path: string): boolean => {
+		if (ownRenameSourceRef.current !== path) return false
+		ownRenameSourceRef.current = null
+		return true
 	}
 	const invalidateSelectedReader = (file: NonNullable<FileNavigatorSnapshot["selectedFile"]>) => {
 		if (file.absolutePath === activeReaderPathRef.current) checkReaderFileOnDisk(file.absolutePath)
@@ -629,13 +656,8 @@ export const Browser = ({
 		if (autoHideSidebar && file !== null) setShown(false)
 		// The reader kept a file that left the list; opening the selected one shows it instead.
 		if (file !== null && heldReaderRef.current !== null) holdReader(null)
-		// Opening the open file again loads its new text.
-		else if (
-			file !== null &&
-			file.absolutePath === activeReaderPathRef.current &&
-			diskNoticeRef.current?.kind === "changed"
-		)
-			requestReaderRead(file.absolutePath)
+		// Opening the reader's file again loads its new text.
+		else if (file !== null) reloadIfChangedOnDisk(file.absolutePath)
 		focusReader()
 	}
 	const restoreFilterOnSidebarFocusRef = useRef(startInFilter)
@@ -687,9 +709,9 @@ export const Browser = ({
 		advanceReaderEpoch()
 		selectedReaderPathRef.current = null
 		activeReaderPathRef.current = null
-		diskCheckRef.current += 1
+		ownRenameSourceRef.current = null
 		holdReader(null)
-		setDiskNotice(null)
+		clearDiskStatus()
 		setRenderedPath(null)
 		setReaderRequest(null)
 		setLoaded(null)
@@ -704,7 +726,7 @@ export const Browser = ({
 	)
 
 	// The watcher can miss a change (a network drive, a hard link edited elsewhere), so look at the
-	// open file again whenever the terminal window regains focus.
+	// reader's file again whenever the terminal window regains focus.
 	useEffect(() => {
 		const onTerminalFocus = () => {
 			const path = activeReaderPathRef.current
@@ -861,8 +883,8 @@ export const Browser = ({
 	// or a file put back): look at it again.
 	useEffect(() => {
 		const held = heldReaderRef.current
-		if (held !== null && liveSnapshot.files.some((file) => file.absolutePath === held.path))
-			checkReaderFileOnDisk(held.path)
+		if (held !== null && liveSnapshot.files.some((file) => file.absolutePath === held))
+			checkReaderFileOnDisk(held)
 	}, [liveSnapshot.files])
 
 	useEffect(() => {
@@ -877,12 +899,11 @@ export const Browser = ({
 	// step inside opentui's host commit — useDeferredValue can't yield once
 	// the host begins it. A real debounce gates the load itself.
 	useEffect(() => {
-		const target = heldReader?.path ?? selected?.absolutePath ?? null
+		const target = heldReader ?? selected?.absolutePath ?? null
 		if (target === renderedPath) return
 		const timer = setTimeout(() => {
 			const epoch = advanceReaderEpoch()
-			diskCheckRef.current += 1
-			setDiskNotice(null)
+			clearDiskStatus()
 			activeReaderPathRef.current = target
 			setRenderedPath(target)
 			if (target) requestReaderRead(target, epoch)
@@ -892,12 +913,13 @@ export const Browser = ({
 			}
 		}, renderedPathDebounceMs)
 		return () => clearTimeout(timer)
-	}, [heldReader?.path, selected?.absolutePath, renderedPath, renderedPathDebounceMs])
+	}, [heldReader, selected?.absolutePath, renderedPath, renderedPathDebounceMs])
 
 	useEffect(() => {
 		if (!readerRequest) return
 		let cancelled = false
 		const { path, epoch } = readerRequest
+		const checkAtRead = diskCheckRef.current
 		readFileRef.current(path).then(
 			(text) => {
 				if (
@@ -905,11 +927,7 @@ export const Browser = ({
 					epoch === readerEpochRef.current &&
 					path === activeReaderPathRef.current
 				) {
-					loadedRef.current = { path, content: text, epoch }
-					setLoaded(loadedRef.current)
-					setError(null)
-					diskCheckRef.current += 1
-					setDiskNotice(null)
+					showLoadedText(path, text, epoch, checkAtRead)
 				}
 			},
 			(err: unknown) => {
@@ -1029,19 +1047,16 @@ export const Browser = ({
 				// of the file on disk started during the edit are out of date.
 				const epoch = advanceReaderEpoch()
 				diskCheckRef.current += 1
+				const checkAtRead = diskCheckRef.current
 				try {
 					const text = await readFileRef.current(file.absolutePath)
 					if (epoch !== readerEpochRef.current || file.absolutePath !== activeReaderPathRef.current)
 						return
-					loadedRef.current = { path: file.absolutePath, content: text, epoch }
-					setLoaded(loadedRef.current)
-					setError(null)
-					diskCheckRef.current += 1
-					setDiskNotice(null)
+					showLoadedText(file.absolutePath, text, epoch, checkAtRead)
 				} catch (err) {
 					if (epoch !== readerEpochRef.current || file.absolutePath !== activeReaderPathRef.current)
 						return
-					if (isMissingFileError(err)) setDiskNotice({ path: file.absolutePath, kind: "missing" })
+					if (isMissingFileError(err)) setDiskStatus({ path: file.absolutePath, kind: "missing" })
 					else notify.error(`reload failed: ${String(err)}`)
 				}
 			}
@@ -1252,6 +1267,7 @@ export const Browser = ({
 				onReady: null,
 				timeoutNotice: `renamed to ${resolved.basename}, but it isn't in the file list`,
 			})
+			if (ownRenameSourceRef.current === sourcePath) ownRenameSourceRef.current = null
 		})()
 	}
 
@@ -1703,7 +1719,8 @@ export const Browser = ({
 	} as const
 	// Currently-selected file shown in the Header (which replaced the
 	// per-pane border title that used to carry this information).
-	const currentFile = heldReader?.relativePath ?? selected?.relativePath ?? null
+	const currentFile =
+		heldReader !== null ? relative(root, heldReader) : (selected?.relativePath ?? null)
 	const content = loaded?.path === renderedPath ? loaded.content : ""
 	const parsedContent = useMemo(() => parseFrontmatter(content), [content])
 	const readerEmptyStateTitle = filterHasNoMatches
@@ -1860,9 +1877,9 @@ export const Browser = ({
 								opacity: readerActive ? 1 : INACTIVE_PANE_OPACITY,
 							}}
 						>
-							{diskNotice !== null && diskNotice.path === renderedPath && !error && (
+							{diskStatus !== null && diskStatus.path === renderedPath && !error && (
 								<text
-									content={readerDiskNoticeText(relative(root, diskNotice.path), diskNotice.kind)}
+									content={readerDiskStatusText(relative(root, diskStatus.path), diskStatus.kind)}
 									wrapMode="word"
 									style={{
 										...readerColumnStyle,

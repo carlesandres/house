@@ -147,8 +147,8 @@ async function waitForFile(path: string, marker: string, timeoutMs = 15_000): Pr
 	throw new Error(`${path} never contained ${marker}`)
 }
 
-/** The reader kept its text and says the file changed; the new text is not shown. */
-async function expectKeptWithNotice(house: Session, marker: string): Promise<void> {
+/** The reader kept its text and its disk status line says the file changed. */
+async function expectKeptWithStatusLine(house: Session, marker: string): Promise<void> {
 	await house.waitForText(CHANGED, { timeout: 15_000 })
 	const screen = await house.text({ trimEnd: true })
 	expect(screen).toContain(ORIGINAL)
@@ -156,7 +156,7 @@ async function expectKeptWithNotice(house: Session, marker: string): Promise<voi
 	expect(screen.match(/changed on disk/g)).toHaveLength(1)
 }
 
-/** Open the file again from the sidebar: the reader loads the new text and the notice goes. */
+/** Open the file again from the sidebar: the reader loads the new text and the line goes. */
 async function expectOpenAgainLoads(house: Session, marker: string): Promise<void> {
 	await house.press("enter")
 	await house.waitForText(new RegExp(marker), { timeout: 15_000 })
@@ -225,7 +225,7 @@ const editors: readonly EditorCase[] = [
 	},
 ]
 
-describe.skipIf(!RUN)("the open file changes on disk (PTY, real editors)", () => {
+describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", () => {
 	for (const editorCase of editors) {
 		withEditor(editorCase.command)(
 			`${editorCase.name}: the reader keeps its text and says the file changed`,
@@ -240,13 +240,13 @@ describe.skipIf(!RUN)("the open file changes on disk (PTY, real editors)", () =>
 				await waitForFile(vault.note, marker)
 				expect(statSync(vault.note).ino === inodeBefore).toBe(editorCase.keepsInode)
 
-				await expectKeptWithNotice(house, marker)
+				await expectKeptWithStatusLine(house, marker)
 				await expectOpenAgainLoads(house, marker)
 			},
 		)
 	}
 
-	withEditor("vim")("rapid saves in vim show one notice", async () => {
+	withEditor("vim")("rapid saves in vim draw the disk status line once", async () => {
 		const vault = makeVault()
 		const house = await launchHouse(vault)
 		const vim = await launchEditor("vim", ["--clean", "-c", "set backupskip=", vault.note], vault)
@@ -255,34 +255,39 @@ describe.skipIf(!RUN)("the open file changes on disk (PTY, real editors)", () =>
 		for (let save = 1; save <= 5; save++) await vimSave(vim, `RAPID SAVE ${save}`)
 		await waitForFile(vault.note, "RAPID SAVE 5")
 
-		await expectKeptWithNotice(house, "RAPID SAVE")
-		// Drawn once: a notice shown again for each save would be drawn again for each save.
+		await expectKeptWithStatusLine(house, "RAPID SAVE")
+		// Let house handle every save the watcher reports before reading what it drew.
+		await house.waitIdle({ timeout: 5_000 })
+		// Drawn once: a line hidden and shown again for each save would be drawn again each time.
 		const drawn = Bun.stripANSI(house.read())
 		expect(drawn.match(/changed on disk/g)).toHaveLength(1)
 	})
 
-	withEditor("vim")("E opens vim in house and reloads straight away, with no notice", async () => {
-		const vault = makeVault()
-		const house = await launchHouse(vault, {
-			VISUAL: "",
-			EDITOR: "env TERM=xterm-256color vim --clean",
-		})
-		await house.press("tab")
-		await house.press(["shift", "e"])
-		await house.waitForText(/note\.md" \d+L/, { timeout: 15_000 })
-		await house.type("Go")
-		await house.type("EDITED WITH E")
-		await house.press("esc")
-		await house.type(":wq")
-		await house.press("enter")
+	withEditor("vim")(
+		"E opens vim in house and reloads straight away, with no disk status line",
+		async () => {
+			const vault = makeVault()
+			const house = await launchHouse(vault, {
+				VISUAL: "",
+				EDITOR: "env TERM=xterm-256color vim --clean",
+			})
+			await house.press("tab")
+			await house.press(["shift", "e"])
+			await house.waitForText(/note\.md" \d+L/, { timeout: 15_000 })
+			await house.type("Go")
+			await house.type("EDITED WITH E")
+			await house.press("esc")
+			await house.type(":wq")
+			await house.press("enter")
 
-		await house.waitForText(/EDITED WITH E/, { timeout: 15_000 })
-		// The watcher also saw the save. Give it time to (wrongly) bring the notice.
-		await new Promise((resolve) => setTimeout(resolve, 1_000))
-		const screen = await house.text({ trimEnd: true })
-		expect(screen).toContain("EDITED WITH E")
-		expect(screen).not.toMatch(CHANGED)
-	})
+			await house.waitForText(/EDITED WITH E/, { timeout: 15_000 })
+			// The watcher also saw the save. Give it time to (wrongly) bring the line back.
+			await new Promise((resolve) => setTimeout(resolve, 1_000))
+			const screen = await house.text({ trimEnd: true })
+			expect(screen).toContain("EDITED WITH E")
+			expect(screen).not.toMatch(CHANGED)
+		},
+	)
 
 	test("a deleted open file keeps its text and says it was deleted or moved", async () => {
 		const vault = makeVault()
@@ -324,6 +329,6 @@ describe.skipIf(!RUN)("the open file changes on disk (PTY, real editors)", () =>
 
 		// What a terminal sends when its window regains focus (focus reporting, mode 1004).
 		house.writeRaw("\x1b[I")
-		await expectKeptWithNotice(house, "WRITTEN THROUGH A LINK")
+		await expectKeptWithStatusLine(house, "WRITTEN THROUGH A LINK")
 	})
 })

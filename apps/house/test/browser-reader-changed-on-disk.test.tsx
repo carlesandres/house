@@ -4,10 +4,12 @@ import { rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type React from "react"
 import { act } from "react"
+import { TestRecorder } from "@opentui/core/testing"
 import { Browser } from "../src/Browser.tsx"
 import {
 	type BrowserTestSetup,
 	VIEWPORT,
+	deferred,
 	installFakeWatcher,
 	makeFiles,
 	readerTitleContains,
@@ -55,7 +57,7 @@ const openA = async (
 
 const occurrences = (frame: string, text: string): number => frame.split(text).length - 1
 
-describe("Browser — the open file changes on disk", () => {
+describe("Browser — the reader's file changes on disk", () => {
 	test("an outside edit keeps the text and says that the file changed", async () => {
 		const { aPath, watcher } = await openA()
 		await writeFile(aPath, "SECOND TEXT OF A")
@@ -67,28 +69,39 @@ describe("Browser — the open file changes on disk", () => {
 		expect(frame).not.toContain("SECOND TEXT OF A")
 	})
 
-	test("rapid saves show one notice", async () => {
+	test("rapid saves show the line once, and it stays", async () => {
 		const { aPath, watcher } = await openA()
+		const recorder = new TestRecorder(setup!.renderer)
+		recorder.rec()
 		for (let save = 1; save <= 5; save++) {
 			await writeFile(aPath, `SAVE ${save}`)
 			watcher.emit([{ type: "update", path: aPath }])
 			await act(async () => setup!.renderOnce())
 		}
-
 		const frame = await waitForFrameContaining("a.md changed on disk")
 		expect(frame).toContain("a.md changed on disk")
-		expect(occurrences(frame, "changed on disk")).toBe(1)
-		expect(frame).toContain("FIRST TEXT OF A")
+		await settleBrowser(300)
+		recorder.stop()
+
+		// Every frame drawn from the first save on: the line appears once and never goes away.
+		const shown = recorder.recordedFrames.map((recorded) =>
+			recorded.frame.includes("changed on disk"),
+		)
+		const appearances = shown.filter((on, index) => on && !(shown[index - 1] ?? false)).length
+		expect(appearances).toBe(1)
+		expect(shown.at(-1)).toBe(true)
+		expect(occurrences(setup!.captureCharFrame(), "changed on disk")).toBe(1)
+		expect(setup!.captureCharFrame()).toContain("FIRST TEXT OF A")
 	})
 
-	test("a save that leaves the text as it was shows no notice", async () => {
+	test("a save that leaves the text as it was shows no disk status line", async () => {
 		const { aPath, watcher } = await openA()
 		await writeFile(aPath, "FIRST TEXT OF A")
 		watcher.emit([{ type: "update", path: aPath }])
 		await writeFile(join(aPath, "..", "b.md"), "TEXT OF B, EDITED")
 		watcher.emit([{ type: "update", path: join(aPath, "..", "b.md") }])
 
-		// Nothing to wait for: the notice must not appear.
+		// Nothing to wait for: the line must not appear.
 		await settleBrowser(300)
 		expect(setup!.captureCharFrame()).not.toContain("changed on disk")
 	})
@@ -174,13 +187,18 @@ describe("Browser — the open file changes on disk", () => {
 		expect(await waitForFrameContaining("a.md was deleted or moved")).toContain("deleted or moved")
 
 		await act(async () => setup!.mockInput.pressKey("j"))
-		const frame = await waitForFrame((current) => !current.includes("deleted or moved"))
+		// The reader shows the newly selected file, whichever it is: c.md holds a.md's old text.
+		const showsSelected = (current: string) =>
+			(readerTitleContains(current, "b.md") && current.includes("TEXT OF B")) ||
+			(readerTitleContains(current, "c.md") && current.includes("FIRST TEXT OF A"))
+		const frame = await waitForFrame(
+			(current) => !current.includes("deleted or moved") && showsSelected(current),
+		)
 		expect(frame).not.toContain("deleted or moved")
-		expect(frame).not.toContain("FIRST TEXT OF A")
-		expect(readerTitleContains(frame, "c.md") || readerTitleContains(frame, "b.md")).toBe(true)
+		expect(showsSelected(frame)).toBe(true)
 	})
 
-	test("a rename made in house moves the reader to the new name, with no notice", async () => {
+	test("a rename made in house moves the reader to the new name, with no disk status line", async () => {
 		const { root, aPath } = await openA()
 		await act(async () => setup!.mockInput.pressKey("r", { shift: true }))
 		await settleBrowser()
@@ -217,7 +235,7 @@ describe("Browser — the open file changes on disk", () => {
 		expect(readerTitleContains(frame, "a.md")).toBe(true)
 	})
 
-	test("E still reloads straight away, with no notice", async () => {
+	test("E still reloads straight away, with no disk status line", async () => {
 		let watcher: ReturnType<typeof installFakeWatcher> | null = null
 		const opened = await openA({
 			findExecutable: (name) => `/usr/bin/${name}`,
@@ -238,7 +256,7 @@ describe("Browser — the open file changes on disk", () => {
 			const frame = await waitForFrameContaining("EDITED IN HOUSE")
 			expect(frame).toContain("EDITED IN HOUSE")
 			expect(frame).not.toContain("FIRST TEXT OF A")
-			// A late watcher event about the same save must not bring the notice.
+			// A late watcher event about the same save must not bring the disk status line.
 			watcher!.emit([{ type: "update", path: aPath }])
 			await settleBrowser(300)
 			expect(setup!.captureCharFrame()).not.toContain("changed on disk")
@@ -273,5 +291,112 @@ describe("Browser — the open file changes on disk", () => {
 		expect(frame).toContain("a.md was deleted or moved")
 		expect(frame).toContain("FIRST TEXT OF A")
 		expect(frame).not.toContain("ENOENT")
+	})
+
+	test("after a rename made in house, deleting a new file at the old name is still reported", async () => {
+		const { root, aPath, watcher } = await openA()
+		await act(async () => setup!.mockInput.pressKey("r", { shift: true }))
+		await settleBrowser()
+		await act(async () => {
+			for (let i = 0; i < "a.md".length; i++) setup!.mockInput.pressBackspace()
+			setup!.mockInput.pressKey("c")
+			setup!.mockInput.pressEnter()
+		})
+		await waitForCondition(() => existsSync(join(root, "c.md")), "the rename")
+		const renamed = await waitForFrame((current) => readerTitleContains(current, "c.md"))
+		expect(readerTitleContains(renamed, "c.md")).toBe(true)
+
+		// Another program makes a new a.md, the user opens it, and the program deletes it.
+		await writeFile(aPath, "A NEW FILE AT THE OLD NAME")
+		watcher.emit([{ type: "create", path: aPath }])
+		await waitForFrame((current) => current.includes(" a.md "))
+		await act(async () => setup!.mockInput.pressKey("g"))
+		expect(await waitForFrameContaining("A NEW FILE AT THE OLD NAME")).toContain(
+			"A NEW FILE AT THE OLD NAME",
+		)
+		await rm(aPath)
+		watcher.emit([{ type: "delete", path: aPath }])
+
+		const frame = await waitForFrameContaining("a.md was deleted or moved")
+		expect(frame).toContain("a.md was deleted or moved")
+		expect(frame).toContain("A NEW FILE AT THE OLD NAME")
+	})
+
+	/** `a.md` open, its reads under the test's control; a.md has changed on disk once. */
+	const openWithHeldReads = async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		const aPath = join(root, "a.md")
+		const watcher = installFakeWatcher()
+		const reads: Array<ReturnType<typeof deferred<string>>> = []
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					watch
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					readFile={() => {
+						const read = deferred<string>()
+						reads.push(read)
+						return read.promise
+					}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForCondition(() => reads.length === 1 && watcher.callbacks.size === 1, "first read")
+		await act(async () => reads[0]!.resolve("VERSION 1"))
+		expect(await waitForFrameContaining("VERSION 1")).toContain("VERSION 1")
+		watcher.emit([{ type: "update", path: aPath }])
+		await waitForCondition(() => reads.length === 2, "check after the change")
+		return { aPath, watcher, reads }
+	}
+
+	for (const order of ["the load", "the check"] as const) {
+		test(`a change during a reload is still reported when ${order} finishes first`, async () => {
+			const { aPath, watcher, reads } = await openWithHeldReads()
+			await act(async () => reads[1]!.resolve("VERSION 2"))
+			expect(await waitForFrameContaining("a.md changed on disk")).toContain("changed on disk")
+
+			await act(async () => setup!.mockInput.pressEnter())
+			await waitForCondition(() => reads.length === 3, "the reload")
+			// Version 3 is saved while version 2 loads.
+			watcher.emit([{ type: "update", path: aPath }])
+			await waitForCondition(() => reads.length === 4, "check during the reload")
+			const [load, check] = [reads[2]!, reads[3]!]
+			if (order === "the load") {
+				await act(async () => load.resolve("VERSION 2"))
+				await act(async () => check.resolve("VERSION 3"))
+			} else {
+				await act(async () => check.resolve("VERSION 3"))
+				await act(async () => load.resolve("VERSION 2"))
+			}
+			// The reader looks at the file again and finds version 3.
+			await waitForCondition(() => reads.length === 5, "check after the reload")
+			await act(async () => reads[4]!.resolve("VERSION 3"))
+
+			const frame = await waitForFrame(
+				(current) => current.includes("VERSION 2") && current.includes("changed on disk"),
+			)
+			expect(frame).toContain("VERSION 2")
+			expect(frame).toContain("a.md changed on disk")
+		})
+	}
+
+	test("a file that could not be read loads when opened again", async () => {
+		const { reads } = await openWithHeldReads()
+		await act(async () =>
+			reads[1]!.reject(Object.assign(new Error("permission denied"), { code: "EACCES" })),
+		)
+		expect(await waitForFrameContaining("can't be read")).toContain(
+			"a.md changed on disk and can't be read",
+		)
+
+		await act(async () => setup!.mockInput.pressEnter())
+		await waitForCondition(() => reads.length === 3, "the reload")
+		await act(async () => reads[2]!.resolve("VERSION 2"))
+		const frame = await waitForFrameContaining("VERSION 2")
+		expect(frame).toContain("VERSION 2")
+		expect(frame).not.toContain("can't be read")
 	})
 })
