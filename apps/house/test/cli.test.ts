@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
-import { parseArgv as parseArgvWithFlags, type ParsedArgs } from "../src/cli/argv.ts"
+import {
+	BOOLEAN_FLAGS,
+	parseArgv as parseArgvWithFlags,
+	type ParsedArgs,
+	VALUE_FLAGS,
+} from "../src/cli/argv.ts"
+import { findCommand } from "../src/cli/commands.ts"
 
 /** `flags` is checked on its own, below. */
 const parseArgv = (argv: readonly string[]): Omit<ParsedArgs, "flags"> => {
@@ -281,5 +287,25 @@ describe("parseArgv — combined", () => {
 				"hidden,gitignored",
 			]),
 		).toEqual(args({ filter: "docs", theme: "light", width: "80", show: "hidden,gitignored" }))
+	})
+})
+
+describe("house open's options", () => {
+	test("are every option of the terminal interface except --filter", () => {
+		const notForOpen = new Set(["--filter", "--serve", "--port", "--config-path"])
+		const notOptions = new Set(["--help", "-h", "--version", "-v"])
+		const expected = [...VALUE_FLAGS, ...BOOLEAN_FLAGS].filter(
+			(flag) => !notForOpen.has(flag) && !notOptions.has(flag),
+		)
+		for (const flag of expected) {
+			expect(findCommand({ words: ["open", "README.md"], flags: [flag] })).not.toMatchObject({
+				error: expect.stringContaining("does not take"),
+			})
+		}
+		for (const flag of notForOpen) {
+			expect(findCommand({ words: ["open", "README.md"], flags: [flag] })).toEqual({
+				error: `open does not take ${flag}: house open <file> [options]`,
+			})
+		}
 	})
 })

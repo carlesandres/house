@@ -198,7 +198,7 @@ let updateExitHookRegistered = false
 
 export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise<void> {
 	const { args, command } = parseAndHandleFastExit(argv)
-	if (command !== null) await runCommand(command, args)
+	if (command !== null && command.name !== "open") await runCommand(command, args)
 
 	// Parse --show eagerly so an invalid token fails fast with the CLI-style
 	// "house: ..." message, before any I/O work in loadConfig kicks off.

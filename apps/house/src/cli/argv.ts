@@ -87,7 +87,7 @@ const createProgram = () =>
 		.option("-h, --help")
 		.option("-v, --version")
 
-const VALUE_FLAGS: ReadonlySet<string> = new Set([
+export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--filter",
 	"--serve",
 	"--theme",
@@ -102,7 +102,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--ext",
 ])
 
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+export const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 	"--config-path",
 	"--no-update-check",
 	"--wrap",

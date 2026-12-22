@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import type { ShowCategory } from "../src/discovery/show.ts"
@@ -174,6 +174,26 @@ describe("resolveOpenTarget — files house can't list", () => {
 		expect(await open("sub/ignored.md")).toEqual({
 			error:
 				'cannot open "sub/ignored.md": git ignores it; to show ignored files, use --show gitignored',
+		})
+	})
+
+	test.each([false, true])(
+		"a file in a linked folder, which the scanner doesn't follow (in a repo: %p)",
+		async (inRepo) => {
+			await touch("elsewhere/notes.md", "project/a.md")
+			await symlink(join(dir, "elsewhere"), join(dir, "project", "linked"))
+			if (inRepo) Bun.spawnSync(["git", "-C", join(dir, "project"), "init", "-q"])
+			expect(await open("linked/notes.md", { cwd: join(dir, "project") })).toEqual({
+				error: `cannot open "linked/notes.md": it is in a linked folder, which house doesn't follow; open ${join(dir, "elsewhere/notes.md")} instead`,
+			})
+		},
+	)
+
+	test("a linked file, which the scanner doesn't list", async () => {
+		await touch("elsewhere/notes.md", "project/a.md")
+		await symlink(join(dir, "elsewhere", "notes.md"), join(dir, "project", "notes.md"))
+		expect(await open("notes.md", { cwd: join(dir, "project") })).toEqual({
+			error: `cannot open "notes.md": it is a link, which house doesn't follow; open ${join(dir, "elsewhere/notes.md")} instead`,
 		})
 	})
 

@@ -70,7 +70,7 @@ By default, `house` opens the browser over the configured discovery root: the cu
 
 Use `--filter <text>` to start with the sidebar filtered. The text can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `--root <dir>` for that.
 
-Use `house open <file>` to start with exactly that file in the reader, even when other files match its name. house browses the discovery root as usual when the file is inside it, and the file's own folder when it is outside it, as in `house open ../notes/todo.md`. With `--root`, the file must be inside that folder. `open` takes the options above except `--filter`, and only a file that house would list: Markdown, or an extension added with `--ext`, and not hidden or ignored by git unless `--show` says so.
+Use `house open <file>` to start with exactly that file in the reader, even when other files match its name. house browses the discovery root as usual when the file is inside it, and the file's own folder when it is outside it, as in `house open ../notes/todo.md`. The file's path is relative to the current folder, also with `--root`, and the file must then be inside that folder. `open` takes the options above except `--filter`, and only a file that house would list: Markdown, or an extension added with `--ext`, not hidden or ignored by git unless `--show` says so, and not a link or inside a linked folder, which house never follows.
 
 Filter text and file paths always need a flag or a command. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error that suggests `house open README.md`. If the text starts with a dash, write `--filter="-draft"`.
 

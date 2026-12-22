@@ -1,5 +1,5 @@
-import { realpath } from "node:fs/promises"
-import { basename, dirname, extname, isAbsolute, relative, resolve } from "node:path"
+import { lstat, realpath } from "node:fs/promises"
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { isIgnoredByGit } from "@house/ui/file-navigator"
 import { allowedExtensions, fileExclusion, HARD_SKIPS } from "./policy.ts"
 import type { ShowCategory } from "./show.ts"
@@ -7,6 +7,18 @@ import type { ShowCategory } from "./show.ts"
 const isInside = (folder: string, path: string): boolean => {
 	const rel = relative(folder, path)
 	return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+}
+
+/** Where a link sits on the way from `root` to the file at `path`, the file included. The
+ *  scanner follows no links, so it lists neither a linked file nor anything in a linked folder. */
+const linkOnTheWay = async (root: string, path: string): Promise<"file" | "folder" | null> => {
+	const parts = relative(root, path).split(sep)
+	for (let i = 1; i <= parts.length; i++) {
+		if ((await lstat(join(root, ...parts.slice(0, i)))).isSymbolicLink()) {
+			return i === parts.length ? "file" : "folder"
+		}
+	}
+	return null
 }
 
 /** `a, b and c`, or `a, b or c`. */
@@ -61,10 +73,16 @@ export const resolveOpenTarget = async ({
 		case null:
 			break
 	}
-	if (
-		!show.includes("gitignored") &&
-		(await isIgnoredByGit(await realpath(root), await realpath(path)))
-	) {
+	const link = await linkOnTheWay(root, path)
+	if (link !== null) {
+		const what = link === "file" ? "it is a link" : "it is in a linked folder"
+		const real = await realpath(path)
+		return { error: `${cannot}: ${what}, which house doesn't follow; open ${real} instead` }
+	}
+	// The scanner lists the real root; below it, no link is on the way.
+	const physicalRoot = await realpath(root)
+	const physicalPath = join(physicalRoot, relative(root, path))
+	if (!show.includes("gitignored") && (await isIgnoredByGit(physicalRoot, physicalPath))) {
 		return { error: `${cannot}: git ignores it; to show ignored files, use --show gitignored` }
 	}
 	return { root, path }

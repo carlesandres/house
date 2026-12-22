@@ -23,6 +23,9 @@ export const allowedExtensions = (extensions: readonly string[]): ReadonlySet<st
 
 const parts = (path: string): string[] => path.split(/[\\/]/)
 
+/** True when any part of `path`, the last one included, starts with a dot. */
+const hasHiddenPart = (path: string): boolean => parts(path).some((part) => part.startsWith("."))
+
 /**
  * Why the scanner would leave out the file at `path`, an absolute path, or null when it lists it
  * (unless `.gitignore` hides it). Every part of the path counts, even above the root.
@@ -35,7 +38,7 @@ export const fileExclusion = (
 	if (parts(path).some((part) => HARD_SKIPS.includes(part))) return "skipped-folder"
 	if (!show.includes("hidden")) {
 		if (name.startsWith(".")) return "hidden-file"
-		if (parts(path).some((part) => part.startsWith("."))) return "hidden-folder"
+		if (hasHiddenPart(path)) return "hidden-folder"
 	}
 	const dot = name.lastIndexOf(".")
 	const extension = dot === -1 ? "" : name.slice(dot).toLowerCase()
@@ -47,14 +50,13 @@ export const buildDiscoveryPolicy = (
 	extensions: readonly string[],
 ): DiscoveryPolicy => {
 	const showHidden = show.includes("hidden")
-	const visiblePath = (path: string): boolean =>
-		showHidden || !parts(path).some((part) => part.startsWith("."))
 	return {
 		revision: `${show.join(",")}|${[...allowedExtensions(extensions)].sort().join(",")}`,
 		recursive: true,
 		followSymlinks: false,
 		respectGitignore: !show.includes("gitignored"),
 		includeFile: (path) => fileExclusion(path, { show, extensions }) === null,
-		includeDirectory: (path) => !HARD_SKIPS.includes(basename(path)) && visiblePath(path),
+		includeDirectory: (path) =>
+			!HARD_SKIPS.includes(basename(path)) && (showHidden || !hasHiddenPart(path)),
 	}
 }
