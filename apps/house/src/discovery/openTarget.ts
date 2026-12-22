@@ -59,7 +59,7 @@ export const resolveOpenTarget = async ({
 		path = (await lstat(typedPath)).isSymbolicLink() ? realFile : typedPath
 		root = dirname(path)
 	}
-	switch (fileExclusion(path, { show, extensions })) {
+	switch (fileExclusion({ show, extensions })(path)) {
 		case "skipped-folder":
 			return { error: `${cannot}: house never lists files in ${listOf(HARD_SKIPS, "or")}` }
 		case "hidden-file":

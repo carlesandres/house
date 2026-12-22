@@ -26,23 +26,31 @@ const parts = (path: string): string[] => path.split(/[\\/]/)
 /** True when any part of `path`, the last one included, starts with a dot. */
 const hasHiddenPart = (path: string): boolean => parts(path).some((part) => part.startsWith("."))
 
-/**
- * Why the scanner would leave out the file at `path`, an absolute path, or null when it lists it
- * (unless `.gitignore` hides it). Every part of the path counts, even above the root.
- */
-export const fileExclusion = (
-	path: string,
-	{ show, extensions }: PolicyInputs,
-): FileExclusion | null => {
-	const name = basename(path)
-	if (parts(path).some((part) => HARD_SKIPS.includes(part))) return "skipped-folder"
-	if (!show.includes("hidden")) {
-		if (name.startsWith(".")) return "hidden-file"
-		if (hasHiddenPart(path)) return "hidden-folder"
-	}
+const extensionOf = (name: string): string => {
 	const dot = name.lastIndexOf(".")
-	const extension = dot === -1 ? "" : name.slice(dot).toLowerCase()
-	return allowedExtensions(extensions).has(extension) ? null : "extension"
+	return dot === -1 ? "" : name.slice(dot).toLowerCase()
+}
+
+/**
+ * Says why the scanner would leave out the file at a path, an absolute path, or null when it
+ * lists it (unless `.gitignore` hides it). Every part of the path counts, even above the root.
+ */
+export const fileExclusion = ({
+	show,
+	extensions,
+}: PolicyInputs): ((path: string) => FileExclusion | null) => {
+	const allowed = allowedExtensions(extensions)
+	const showHidden = show.includes("hidden")
+	return (path) => {
+		const name = basename(path)
+		const pathParts = parts(path)
+		if (pathParts.some((part) => HARD_SKIPS.includes(part))) return "skipped-folder"
+		if (!showHidden) {
+			if (name.startsWith(".")) return "hidden-file"
+			if (pathParts.some((part) => part.startsWith("."))) return "hidden-folder"
+		}
+		return allowed.has(extensionOf(name)) ? null : "extension"
+	}
 }
 
 export const buildDiscoveryPolicy = (
@@ -50,12 +58,15 @@ export const buildDiscoveryPolicy = (
 	extensions: readonly string[],
 ): DiscoveryPolicy => {
 	const showHidden = show.includes("hidden")
+	const allowed = allowedExtensions(extensions)
+	const exclusion = fileExclusion({ show, extensions })
 	return {
-		revision: `${show.join(",")}|${[...allowedExtensions(extensions)].sort().join(",")}`,
+		revision: `${show.join(",")}|${[...allowed].sort().join(",")}`,
 		recursive: true,
 		followSymlinks: false,
 		respectGitignore: !show.includes("gitignored"),
-		includeFile: (path) => fileExclusion(path, { show, extensions }) === null,
+		// The extension first: it rules out most files without splitting the path.
+		includeFile: (path) => allowed.has(extensionOf(basename(path))) && exclusion(path) === null,
 		includeDirectory: (path) =>
 			!HARD_SKIPS.includes(basename(path)) && (showHidden || !hasHiddenPart(path)),
 	}
