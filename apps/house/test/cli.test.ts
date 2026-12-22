@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
-import { parseArgv, type ParsedArgs } from "../src/cli/argv.ts"
+import { parseArgv as parseArgvWithFlags, type ParsedArgs } from "../src/cli/argv.ts"
 
-const empty: ParsedArgs = {
-	bareWord: null,
+/** `flags` is checked on its own, below. */
+const parseArgv = (argv: readonly string[]): Omit<ParsedArgs, "flags"> => {
+	const { flags: _flags, ...rest } = parseArgvWithFlags(argv)
+	return rest
+}
+
+const empty: Omit<ParsedArgs, "flags"> = {
+	words: [],
 	filter: null,
 	dashFilter: null,
 	root: null,
@@ -26,14 +32,36 @@ const empty: ParsedArgs = {
 	order: null,
 	align: null,
 }
-const args = (overrides: Partial<ParsedArgs>): ParsedArgs => ({ ...empty, ...overrides })
+const args = (overrides: Partial<ParsedArgs>): Omit<ParsedArgs, "flags"> => ({
+	...empty,
+	...overrides,
+})
 
 describe("parseArgv — bare words", () => {
 	test("returns empty defaults when no args", () => {
 		expect(parseArgv([])).toEqual(empty)
 	})
-	test("reports the first bare word, not a filter", () => {
-		expect(parseArgv(["foo.md", "bar.md"])).toEqual(args({ bareWord: "foo.md" }))
+	test("reports every bare word, in order, and none as a filter", () => {
+		expect(parseArgv(["foo.md", "bar.md"])).toEqual(args({ words: ["foo.md", "bar.md"] }))
+	})
+	test("reports the words of a command around its options", () => {
+		expect(parseArgv(["serve", "--port", "0", "a.md", "--no-update-check"])).toEqual(
+			args({ words: ["serve", "a.md"], port: "0", noUpdateCheck: true }),
+		)
+	})
+	test("reports every word after --, even one that looks like a flag", () => {
+		expect(parseArgv(["serve", "--", "-draft.md"])).toEqual(args({ words: ["serve", "-draft.md"] }))
+	})
+})
+
+describe("parseArgv — flags", () => {
+	test("lists the known flags given, without their values", () => {
+		expect(
+			parseArgvWithFlags(["serve", "a.md", "--port=0", "--root", "docs", "-h", "--wrap"]).flags,
+		).toEqual(["--port", "--root", "-h", "--wrap"])
+	})
+	test("lists unknown flags too, but nothing after --", () => {
+		expect(parseArgvWithFlags(["--sort", "x", "--", "--theme"]).flags).toEqual(["--sort"])
 	})
 })
 
@@ -60,14 +88,14 @@ describe("parseArgv — --filter", () => {
 	})
 })
 
-describe("parseArgv — --serve", () => {
-	test("captures the path after --serve", () => {
-		expect(parseArgv(["--serve", "README.md", "--port", "0"])).toEqual(
-			args({ serve: "README.md", port: "0" }),
-		)
-	})
-	test("--serve does not swallow the following flag", () => {
-		expect(parseArgv(["--serve", "--port", "0"])).toEqual(args({ serve: null, port: "0" }))
+describe("parseArgv — removed --serve", () => {
+	test("is a known flag, so its value is not a command", () => {
+		expect(parseArgvWithFlags(["--serve", "README.md", "--port", "0"])).toMatchObject({
+			words: [],
+			flags: ["--serve", "--port"],
+			serve: "README.md",
+			port: "0",
+		})
 	})
 })
 
@@ -118,16 +146,14 @@ describe("parseArgv — boolean flags", () => {
 	})
 	test("--no-update-check is parsed as noUpdateCheck", () => {
 		expect(parseArgv(["--no-update-check"])).toEqual(args({ noUpdateCheck: true }))
-		expect(parseArgv(["--serve", "a.md", "--no-update-check"])).toEqual(
-			args({ serve: "a.md", noUpdateCheck: true }),
+		expect(parseArgv(["serve", "a.md", "--no-update-check"])).toEqual(
+			args({ words: ["serve", "a.md"], noUpdateCheck: true }),
 		)
 	})
 	test("--wrap and --no-wrap set startup wrap overrides", () => {
 		expect(parseArgv(["--wrap"])).toEqual(args({ wrap: true }))
 		expect(parseArgv(["--no-wrap"])).toEqual(args({ wrap: false }))
-		expect(parseArgv(["--wrap", "--no-wrap"])).toEqual(
-			args({ wrap: true, wrapConflict: true }),
-		)
+		expect(parseArgv(["--wrap", "--no-wrap"])).toEqual(args({ wrap: true, wrapConflict: true }))
 	})
 	test("--auto-hide-sidebar and --no-auto-hide-sidebar set the startup behavior", () => {
 		expect(parseArgv(["--auto-hide-sidebar"])).toEqual(args({ autoHideSidebar: true }))
@@ -231,10 +257,10 @@ describe("parseArgv — --show", () => {
 
 describe("parseArgv — removed flags", () => {
 	test("--sort does not swallow the next word", () => {
-		expect(parseArgv(["--sort", "dirs-first"])).toEqual(args({ bareWord: "dirs-first" }))
+		expect(parseArgv(["--sort", "dirs-first"])).toEqual(args({ words: ["dirs-first"] }))
 	})
 	test("--sidebar does not swallow the next word", () => {
-		expect(parseArgv(["--sidebar", "off"])).toEqual(args({ bareWord: "off" }))
+		expect(parseArgv(["--sidebar", "off"])).toEqual(args({ words: ["off"] }))
 	})
 	test("removed --sidebar does not swallow the following flag", () => {
 		expect(parseArgv(["--sidebar", "--width", "80"])).toEqual(args({ width: "80" }))

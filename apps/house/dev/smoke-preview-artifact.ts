@@ -116,7 +116,7 @@ const sanitizedPath = [
 		),
 ].join(delimiter)
 
-const child = Bun.spawn([binary, "--serve", markdownPath, "--port", "0", "--no-update-check"], {
+const child = Bun.spawn([binary, "serve", markdownPath, "--port", "0", "--no-update-check"], {
 	env: { ...process.env, PATH: sanitizedPath },
 	stderr: "pipe",
 	stdout: "pipe",
