@@ -121,12 +121,6 @@ const acceptedFlags = (spec: CommandSpec): Set<string> =>
 /** True when `name` names a command house defines. */
 export const isCommandName = (name: string | undefined): boolean => findSpec(name) !== undefined
 
-/** True when the command named `name` takes `flag`, with a file or with a folder. */
-export const commandTakes = (name: string | undefined, flag: string): boolean => {
-	const spec = findSpec(name)
-	return spec !== undefined && acceptedFlags(spec).has(flag)
-}
-
 /** What `path` names, for hints that suggest `house open`: a file, a folder, or neither. */
 export const existingKind = (path: string): "file" | "folder" | null => {
 	const kind = pathKind(path)
