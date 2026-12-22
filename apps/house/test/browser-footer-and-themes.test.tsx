@@ -513,7 +513,7 @@ describe("Browser — theme cycling", () => {
 
 		const start = colors.background.base.toString()
 
-		// Wait for each press's theme notice instead of stepFrame's fixed delay, which ran once per theme.
+		// Wait for each press's notice, not a fixed delay per press; the last lands back on the start.
 		for (let i = 1; i <= themeDefinitions.length; i++) {
 			const notice = `theme: ${themeDefinitions[(startIdx + i) % themeDefinitions.length]!.name}`
 			await act(async () => {
