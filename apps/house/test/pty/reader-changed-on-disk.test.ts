@@ -1,7 +1,7 @@
 /**
- * PTY tests: real editors change the open file while house shows it. House runs in one terminal
- * and the editor in another, both driven by tuistory, as a user would have them side by side. The
- * reader must keep the text it showed and say that the file changed on disk.
+ * PTY tests: real editors change the Reader File (the file the reader shows). House runs in one
+ * terminal and the editor in another, both driven by tuistory, as a user would have them side by
+ * side. The reader must keep the text it showed and say that the file changed on disk.
  *
  * The editors cover the ways editors save:
  * - vim, writing into the file (its default for files under /tmp, which `backupskip` lists);
@@ -110,7 +110,7 @@ async function launchHouse(
 		args: ["run", HOUSE_ENTRY, "--root", vault.dir],
 		cwd: vault.dir,
 		home: vault.home,
-		// Tree order lists note.md first, so it is the open file.
+		// Tree order lists note.md first, so it is the Reader File.
 		env: { HOUSE_ORDER: "tree", ...env },
 	})
 	await house.waitForText(new RegExp(ORIGINAL), { timeout: 15_000 })
@@ -256,8 +256,9 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		await waitForFile(vault.note, "RAPID SAVE 5")
 
 		await expectKeptWithStatusLine(house, "RAPID SAVE")
-		// Let house handle every save the watcher reports before reading what it drew.
-		await house.waitIdle({ timeout: 5_000 })
+		// Give house time to handle every save the watcher reports: this wait only shows that the
+		// line is not drawn again.
+		await new Promise((resolve) => setTimeout(resolve, 1_500))
 		// Drawn once: a line hidden and shown again for each save would be drawn again each time.
 		const drawn = Bun.stripANSI(house.read())
 		expect(drawn.match(/changed on disk/g)).toHaveLength(1)
@@ -289,7 +290,7 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		},
 	)
 
-	test("a deleted open file keeps its text and says it was deleted or moved", async () => {
+	test("a deleted Reader File keeps its text and says it was deleted or moved", async () => {
 		const vault = makeVault()
 		const house = await launchHouse(vault)
 		rmSync(vault.note)
@@ -300,7 +301,7 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		expect(screen).not.toContain("ENOENT")
 	})
 
-	test("a renamed open file keeps its text and says it was deleted or moved", async () => {
+	test("a renamed Reader File keeps its text and says it was deleted or moved", async () => {
 		const vault = makeVault()
 		const house = await launchHouse(vault)
 		renameSync(vault.note, join(vault.dir, "renamed.md"))
@@ -313,7 +314,7 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 
 	test("a change the watcher missed shows when the terminal regains focus", async () => {
 		const vault = makeVault()
-		// A hard link outside the folder house watches: writing through it changes the open file
+		// A hard link outside the folder house watches: writing through it changes the Reader File
 		// without an event in that folder, so the watcher misses it.
 		const elsewhere = mkdtempSync(join(tmpdir(), "house-pty-link-"))
 		tempDirs.push(elsewhere)

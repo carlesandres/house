@@ -500,10 +500,9 @@ export const Browser = ({
 			readerPath !== null &&
 			previous === readerPath &&
 			loadedRef.current?.path === readerPath &&
-			!followsOwnRename(readerPath) &&
 			next !== undefined &&
 			!next.files.some((entry) => entry.absolutePath === readerPath)
-		if (readerFileLeftList) {
+		if (readerFileLeftList && !followsOwnRename(readerPath)) {
 			holdReader(readerPath)
 			checkReaderFileOnDisk(readerPath)
 		} else {
@@ -1217,57 +1216,59 @@ export const Browser = ({
 		const sourcePath = target.absolutePath
 		void (async () => {
 			ownRenameSourceRef.current = sourcePath
-			const renamed = await renameFile({
-				discoveryRoot: root,
-				sourcePath,
-				parentDir: target.parentDir,
-				newBasename: resolved.basename,
-			})
-			if (!renamed.ok && ownRenameSourceRef.current === sourcePath)
-				ownRenameSourceRef.current = null
-			if (!mountedRef.current) return
-			if (renamed.ok && !renamed.noop) {
-				retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
-				if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
-			}
-			const promptClosedWhileRenaming = task !== promptTaskGenRef.current
-			if (promptClosedWhileRenaming) {
-				if (renamed.ok) {
-					if (!renamed.noop) notify.success(`renamed to ${resolved.basename}`)
-				} else if (renamed.reason === "already-exists") {
-					notify.error(`${resolved.basename} already exists`)
-				} else notify.error(renamed.message)
-				return
-			}
-			if (!renamed.ok) {
-				promptSubmittingRef.current = false
-				setPromptSubmitting(false)
-				setPromptStatus({
-					kind: "error",
-					lines: [renamed.reason === "already-exists" ? "already exists" : renamed.message],
+			try {
+				const renamed = await renameFile({
+					discoveryRoot: root,
+					sourcePath,
+					parentDir: target.parentDir,
+					newBasename: resolved.basename,
 				})
-				return
+				if (!mountedRef.current) return
+				if (renamed.ok && !renamed.noop) {
+					retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
+					if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
+				}
+				const promptClosedWhileRenaming = task !== promptTaskGenRef.current
+				if (promptClosedWhileRenaming) {
+					if (renamed.ok) {
+						if (!renamed.noop) notify.success(`renamed to ${resolved.basename}`)
+					} else if (renamed.reason === "already-exists") {
+						notify.error(`${resolved.basename} already exists`)
+					} else notify.error(renamed.message)
+					return
+				}
+				if (!renamed.ok) {
+					promptSubmittingRef.current = false
+					setPromptSubmitting(false)
+					setPromptStatus({
+						kind: "error",
+						lines: [renamed.reason === "already-exists" ? "already exists" : renamed.message],
+					})
+					return
+				}
+				closePrompt(false)
+				notify.success(`renamed to ${resolved.basename}`)
+				const query = filterInputRef.current
+				if (query.length > 0 && !queryWouldShowRelativePath(query, destRelative)) {
+					filterInputRef.current = resolved.basename
+					setFilterInput(resolved.basename)
+					navigator.flushSearch(resolved.basename)
+				}
+				pendingSelectionPathRef.current = dest
+				await waitForMembership({
+					dest,
+					task,
+					isArmed: () => pendingSelectionPathRef.current === dest,
+					disarm: () => {
+						if (pendingSelectionPathRef.current === dest) pendingSelectionPathRef.current = null
+					},
+					onReady: null,
+					timeoutNotice: `renamed to ${resolved.basename}, but it isn't in the file list`,
+				})
+			} finally {
+				// However the rename ends, a later change at the old path is an outside one.
+				if (ownRenameSourceRef.current === sourcePath) ownRenameSourceRef.current = null
 			}
-			closePrompt(false)
-			notify.success(`renamed to ${resolved.basename}`)
-			const query = filterInputRef.current
-			if (query.length > 0 && !queryWouldShowRelativePath(query, destRelative)) {
-				filterInputRef.current = resolved.basename
-				setFilterInput(resolved.basename)
-				navigator.flushSearch(resolved.basename)
-			}
-			pendingSelectionPathRef.current = dest
-			await waitForMembership({
-				dest,
-				task,
-				isArmed: () => pendingSelectionPathRef.current === dest,
-				disarm: () => {
-					if (pendingSelectionPathRef.current === dest) pendingSelectionPathRef.current = null
-				},
-				onReady: null,
-				timeoutNotice: `renamed to ${resolved.basename}, but it isn't in the file list`,
-			})
-			if (ownRenameSourceRef.current === sourcePath) ownRenameSourceRef.current = null
 		})()
 	}
 

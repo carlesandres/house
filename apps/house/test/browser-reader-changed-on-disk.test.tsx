@@ -133,7 +133,7 @@ describe("Browser — the reader's file changes on disk", () => {
 		expect(frame).not.toContain("changed on disk")
 	})
 
-	test("a deleted open file keeps its text and says it was deleted or moved", async () => {
+	test("a deleted Reader File keeps its text and says it was deleted or moved", async () => {
 		const { aPath, watcher } = await openA()
 		await rm(aPath)
 		watcher.emit([{ type: "delete", path: aPath }])
@@ -146,7 +146,7 @@ describe("Browser — the reader's file changes on disk", () => {
 		expect(readerTitleContains(frame, "a.md")).toBe(true)
 	})
 
-	test("a renamed open file is reported the same way", async () => {
+	test("a renamed Reader File is reported the same way", async () => {
 		const { root, aPath, watcher } = await openA()
 		const cPath = join(root, "c.md")
 		await rename(aPath, cPath)
