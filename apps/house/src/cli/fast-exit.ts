@@ -17,14 +17,15 @@ export const parseAndHandleFastExit = (
 		)
 		process.exit(2)
 	}
-	if (args.help) {
-		console.log(usage)
-		process.exit(0)
-	}
+	// Before --help too, so a script that still uses the removed flag always fails.
 	if (args.flags.includes("--serve")) {
 		const file = args.serve === null || args.serve === "" ? "<file>" : `"${args.serve}"`
 		console.error(`house: --serve is now a command: house serve ${file}`)
 		process.exit(2)
+	}
+	if (args.help) {
+		console.log(usage)
+		process.exit(0)
 	}
 	const command = findCommand(args)
 	if (command !== null && "error" in command) {

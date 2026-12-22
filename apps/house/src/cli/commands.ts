@@ -4,23 +4,25 @@ import { statSync } from "node:fs"
  * The commands house defines (DESIGN.md §7.4, invariant 3). Each one says what it takes, and the
  * same code checks every command line against that and words the errors.
  */
-interface CommandSpec {
+type CommandSpec = {
 	readonly name: string
 	/** One line for `--help`. */
 	readonly summary: string
-	/** True when the command takes exactly one file, which must exist. A command without one
-	 *  takes nothing else either. */
-	readonly file: boolean
-	/** The flags the command accepts beside its file, each with the name of its value if any. */
-	readonly options: readonly { readonly flag: string; readonly value?: string }[]
-}
+} & (
+	| { readonly file: false }
+	| {
+			/** The command takes exactly one file, which must exist. */
+			readonly file: true
+			/** The flags it accepts beside its file, each with the name of its value if any. */
+			readonly options: readonly { readonly flag: string; readonly value?: string }[]
+	  }
+)
 
 const commandSpecs = [
 	{
 		name: "upgrade",
 		summary: "install the newest version with the tool that installed this copy (npm or Bun)",
 		file: false,
-		options: [],
 	},
 	{
 		name: "serve",
@@ -43,14 +45,14 @@ export interface CommandInvocation {
 	readonly file: string | null
 }
 
+const optionUsage = ({ flag, value }: { readonly flag: string; readonly value?: string }) =>
+	`[${value === undefined ? flag : `${flag} ${value}`}]`
+
+/** A command without a file takes nothing else. */
 const commandUsage = (spec: CommandSpec): string =>
-	[
-		`house ${spec.name}`,
-		...(spec.file ? ["<file>"] : []),
-		...spec.options.map(
-			({ flag, value }) => `[${value === undefined ? flag : `${flag} ${value}`}]`,
-		),
-	].join(" ")
+	[`house ${spec.name}`, ...(spec.file ? ["<file>", ...spec.options.map(optionUsage)] : [])].join(
+		" ",
+	)
 
 /** `--help`'s usage lines for the commands. */
 export const commandUsageLines = commandSpecs.map(commandUsage)

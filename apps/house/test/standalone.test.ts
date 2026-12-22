@@ -106,6 +106,8 @@ describe("standalone entrypoint", () => {
 		[["--serve"], "house serve <file>"],
 		[["--serve="], "house serve <file>"],
 		[["--serve", "--port", "0"], "house serve <file>"],
+		[["--serve", "README.md", "-h"], 'house serve "README.md"'],
+		[["--help", "--serve"], "house serve <file>"],
 	])("points the removed --serve flag to the serve command: %j", (argv, command) => {
 		const result = runStandalone(...argv)
 
@@ -135,6 +137,13 @@ describe("standalone entrypoint", () => {
 		expect(result.exitCode).toBe(2)
 		expect(result.stdout).toBe("")
 		expect(result.stderr).toBe(`house: serve needs a file: ${SERVE_USAGE}\n`)
+	})
+
+	test("serve reads its options before the command word too", () => {
+		const result = runStandalone("--no-update-check", "--port", "0", "serve", "src")
+
+		expect(result.exitCode).toBe(2)
+		expect(result.stderr).toBe('house: cannot serve "src": it is a folder, not a file\n')
 	})
 
 	test("serve refuses a folder", () => {
