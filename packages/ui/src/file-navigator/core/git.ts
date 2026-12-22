@@ -269,19 +269,16 @@ const listWith = async (
 }
 
 /**
- * Whether the scanner, listing `physicalRoot` with git, would leave out the file at `physicalFile`
+ * Whether the scanner, listing `realRoot` with git, would leave out the file at `realFile`
  * because git ignores it. Both are real paths, without links. It asks git the way the scanner
  * does: from the root, then again inside each nested repository on the way to the file. Where git
  * can't list a folder, the scanner walks it with no ignore rules, so nothing there is ignored.
  */
-export const isIgnoredByGit = async (
-	physicalRoot: string,
-	physicalFile: string,
-): Promise<boolean> => {
-	const listing = await startGitListing(physicalRoot)
+export const isIgnoredByGit = async (realRoot: string, realFile: string): Promise<boolean> => {
+	const listing = await startGitListing(realRoot)
 	if (!listing) return false
 	try {
-		const relativePath = relative(physicalRoot, physicalFile).split(sep).join("/")
+		const relativePath = relative(realRoot, realFile).split(sep).join("/")
 		const tracked = await listing.tracked
 		const untracked = await listing.untracked.then(
 			({ entries }) => entries,
@@ -292,7 +289,7 @@ export const isIgnoredByGit = async (
 		for (const entry of [...tracked, ...untracked]) {
 			if (entry.kind !== "repository" && entry.path === relativePath) return false
 			if (entry.kind === "repository" && relativePath.startsWith(`${entry.path}/`)) {
-				return isIgnoredByGit(join(physicalRoot, entry.path), physicalFile)
+				return isIgnoredByGit(join(realRoot, entry.path), realFile)
 			}
 		}
 		return true

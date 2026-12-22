@@ -83,6 +83,16 @@ describe("resolveOpenTarget — which folder house browses", () => {
 		})
 	})
 
+	test("a name that starts with two dots is still inside the root", async () => {
+		await touch("..drafts/a.md", "..b.md")
+		for (const rel of ["..drafts/a.md", "..b.md"]) {
+			expect(await open(rel, { cliRoot: ".", show: ["hidden"] })).toEqual({
+				root: dir,
+				path: join(dir, rel),
+			})
+		}
+	})
+
 	test("a file outside --root is an error", async () => {
 		await touch("docs/a.md", "notes/b.md")
 		expect(await open("notes/b.md", { cliRoot: "docs" })).toEqual({

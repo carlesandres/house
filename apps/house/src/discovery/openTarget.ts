@@ -1,12 +1,13 @@
 import { lstat, realpath } from "node:fs/promises"
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path"
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { isIgnoredByGit } from "@house/ui/file-navigator"
 import { allowedExtensions, fileExclusion, HARD_SKIPS } from "./policy.ts"
 import type { ShowCategory } from "./show.ts"
 
-const isInside = (folder: string, path: string): boolean => {
+/** True when `path` is below `folder`. A name such as `..notes.md` is below it too. */
+const isBelow = (folder: string, path: string): boolean => {
 	const rel = relative(folder, path)
-	return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+	return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
 /** `a, b and c`, or `a, b or c`. */
@@ -46,9 +47,9 @@ export const resolveOpenTarget = async ({
 	// given, then real folders below it, since the scanner follows no links.
 	let root = discoveryRoot
 	let path = join(discoveryRoot, relative(realDiscoveryRoot, realFile))
-	if (!isInside(realDiscoveryRoot, realFile)) {
+	if (!isBelow(realDiscoveryRoot, realFile)) {
 		if (cliRoot !== null) {
-			const why = isInside(discoveryRoot, typedPath)
+			const why = isBelow(discoveryRoot, typedPath)
 				? "a link on its path leads outside"
 				: "it is outside"
 			return { error: `${cannot}: ${why} --root "${cliRoot}"` }
