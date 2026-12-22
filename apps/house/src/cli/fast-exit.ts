@@ -10,17 +10,18 @@ export const parseAndHandleFastExit = (
 ): { readonly args: ParsedArgs; readonly command: CommandInvocation | null } => {
 	const args = parseArgv(argv)
 
+	// First, before --help too, so a script that still uses the removed flag always fails.
+	if (args.flags.includes("--serve")) {
+		const file = args.serve === null || args.serve === "" ? "<file>" : `"${args.serve}"`
+		console.error(`house: --serve is now a command: house serve ${file}`)
+		process.exit(2)
+	}
+
 	// Before --help and --version: in `--filter -hidden`, the parser reads -hidden as -h.
 	if (args.dashFilter !== null) {
 		console.error(
 			`house: to filter by text that starts with a dash, use --filter="${args.dashFilter}"`,
 		)
-		process.exit(2)
-	}
-	// Before --help too, so a script that still uses the removed flag always fails.
-	if (args.flags.includes("--serve")) {
-		const file = args.serve === null || args.serve === "" ? "<file>" : `"${args.serve}"`
-		console.error(`house: --serve is now a command: house serve ${file}`)
 		process.exit(2)
 	}
 	if (args.help) {

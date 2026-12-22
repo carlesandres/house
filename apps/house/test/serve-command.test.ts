@@ -92,16 +92,17 @@ const startServe = (
 	root: string,
 	{
 		file = "doc.md",
+		before = [],
 		args = [],
 		env = {},
-	}: { file?: string; args?: string[]; env?: Record<string, string> } = {},
+	}: { file?: string; before?: string[]; args?: string[]; env?: Record<string, string> } = {},
 ): Running => {
 	const base = Object.fromEntries(
 		Object.entries(process.env).filter(
 			([key]) => !key.startsWith("HOUSE_") && key !== "CI" && key !== "NO_UPDATE_NOTIFIER",
 		),
 	)
-	const child = Bun.spawn([process.execPath, entry, "serve", file, ...args], {
+	const child = Bun.spawn([process.execPath, entry, ...before, "serve", file, ...args], {
 		cwd: root,
 		env: {
 			...base,
@@ -230,6 +231,36 @@ describe("house serve", () => {
 			expect(await response.text()).toContain("<h1")
 			run.child.kill("SIGTERM")
 			expect(await run.finished()).toBe(0)
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test(
+		"reads options given before the command word",
+		async () => {
+			const root = await setup({ freshCache: false })
+			const port = await freePort()
+			const run = startServe(root, { before: ["--port", String(port), "--no-update-check"] })
+			await waitFor(() => run.stdout().includes("press ctrl+c to stop"), "the server to start")
+			expect(run.stdout()).toContain(`at http://localhost:${port}/`)
+			run.child.kill("SIGTERM")
+			expect(await run.finished()).toBe(0)
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test.each([
+		[["--port", "65536"], "65536"],
+		[["--port", "abc"], "abc"],
+		[["--port=-1"], "-1"],
+	])(
+		"refuses %j",
+		async (args, port) => {
+			const root = await setup({ freshCache: false })
+			const run = startServe(root, { args })
+			expect(await run.finished()).toBe(2)
+			expect(run.stdout()).toBe("")
+			expect(run.stderr()).toBe(`house: --port must be 0-65535, got "${port}"\n`)
 		},
 		TEST_TIMEOUT_MS,
 	)

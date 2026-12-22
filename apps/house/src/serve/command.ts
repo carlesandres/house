@@ -45,16 +45,17 @@ export const serveFile = async ({
 		port,
 		...(root === null ? {} : { root: resolve(root) }),
 	})
-	console.log(`house serving ${file} at ${handle.url}`)
-	console.log("press ctrl+c to stop")
-	openInBrowser(handle.url)
-	if (updateCheck) startServeUpdateNotice()
 	const shutdown = async () => {
 		await handle.stop()
 		process.exit(0)
 	}
+	// Before the URL is printed, so ctrl+c as soon as it shows still stops cleanly.
 	process.on("SIGINT", shutdown)
 	process.on("SIGTERM", shutdown)
+	console.log(`house serving ${file} at ${handle.url}`)
+	console.log("press ctrl+c to stop")
+	openInBrowser(handle.url)
+	if (updateCheck) startServeUpdateNotice()
 	// Bun.serve keeps the process alive until shutdown exits it.
 	return new Promise<never>(() => {})
 }

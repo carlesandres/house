@@ -108,6 +108,7 @@ describe("standalone entrypoint", () => {
 		[["--serve", "--port", "0"], "house serve <file>"],
 		[["--serve", "README.md", "-h"], 'house serve "README.md"'],
 		[["--help", "--serve"], "house serve <file>"],
+		[["--serve", "README.md", "--filter", "-hidden"], 'house serve "README.md"'],
 	])("points the removed --serve flag to the serve command: %j", (argv, command) => {
 		const result = runStandalone(...argv)
 
