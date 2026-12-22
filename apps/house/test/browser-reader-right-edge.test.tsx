@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { writeFileSync } from "node:fs"
-import { join } from "node:path"
 import { act } from "react"
 import React from "react"
 import { Browser } from "../src/Browser.tsx"
@@ -8,7 +6,6 @@ import { defaultPreferredWidth, resolveSidebarWidth } from "../src/layout/resolv
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 import {
 	type BrowserTestSetup,
-	installFakeWatcher,
 	makeFiles,
 	registerBrowserTestHooks,
 	renderBrowser,
@@ -179,16 +176,17 @@ describe("Browser — reader right edge", () => {
 		const lineWidth = readerTextWidth(viewport.width, true) + 1
 		const short = paragraphs(2, lineWidth)
 		const long = paragraphs(30, lineWidth)
-		const watcher = installFakeWatcher()
-		const root = makeFiles(["a.md"])
 		let content = short
-		await open(() => content, viewport, { root, watch: true })
+		// `E` reloads the reader as soon as the editor closes; the fake editor changes nothing on disk.
+		await open(() => content, viewport, {
+			findExecutable: (name) => `/usr/bin/${name}`,
+			launchEditor: async () => ({ ok: true, exitCode: 0 }),
+		})
 
 		for (const next of [long, short]) {
 			content = next
 			await act(async () => {
-				writeFileSync(join(root, "a.md"), next)
-				watcher.emit([{ type: "update", path: join(root, "a.md") }])
+				setup!.mockInput.pressKey("e", { shift: true })
 			})
 			const scrollbar = next === long
 			await waitForFrame(() => hasScrollbar(readerRows(viewport, true)) === scrollbar)

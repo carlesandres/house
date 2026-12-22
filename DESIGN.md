@@ -199,7 +199,7 @@ Do not bind these in v1:
 | `B`                 | Bookmarks panel                   |
 | `ctrl+[` / `ctrl+]` | Navigation history back / forward |
 
-`E` (open in `$EDITOR`), `N` (prompt-create-select-edit at the discovery root), `R` (basename rename via the same prompt shell; bare `r` stays reserved for Reload), and `O` (open externally, currently HTML browser) are shipped — see the keymap. The browser preview uses an extractable Marked renderer with sanitized HTML, static Shiki highlighting, native document contents, and locally bundled Mermaid enhancement; see [`docs/adr/0001-streamdown-preview-renderer.md`](./docs/adr/0001-streamdown-preview-renderer.md). This does not change the independent OpenTUI renderer. Reload semantics: `r` remains reserved because `E`'s post-edit reload is automatic; a manual reload is only needed if we ship file-watching as a separate feature. See [`docs/adr/0003-rename-basename-prompt.md`](./docs/adr/0003-rename-basename-prompt.md).
+`E` (open in `$EDITOR`), `N` (prompt-create-select-edit at the discovery root), `R` (basename rename via the same prompt shell; bare `r` stays reserved for Reload), and `O` (open externally, currently HTML browser) are shipped — see the keymap. The browser preview uses an extractable Marked renderer with sanitized HTML, static Shiki highlighting, native document contents, and locally bundled Mermaid enhancement; see [`docs/adr/0001-streamdown-preview-renderer.md`](./docs/adr/0001-streamdown-preview-renderer.md). This does not change the independent OpenTUI renderer. Reload semantics: `E`'s post-edit reload is automatic. A change made outside house does not replace the reader's text; a Notice in the footer says that the file changed on disk (§7.7), and opening the file again loads the new text. A key that loads it from the reader is HOU-340 (#454); `r` stays reserved for it. See [`docs/adr/0003-rename-basename-prompt.md`](./docs/adr/0003-rename-basename-prompt.md).
 
 ### 7.4 Unified browser model
 
@@ -223,7 +223,7 @@ filter (`Ctrl+\`) reveals the full tree; `Esc` closes editing without reverting 
 CLI query is _applied_ (live filter, visible in the filter chip), not _consumed_ (silently picks
 selection and clears) — applied is the only shape that honors Invariant 1.
 
-**Invariant 4 — the selected file drives the reader, regardless of focus.** As long as exactly one file is the active selection, that file's content is in the reader pane. Focus determines where keystrokes land, not what is shown. Empty selection → blank reader. There is no separate "open this file in the reader" action distinct from "select it".
+**Invariant 4 — the selected file drives the reader, regardless of focus.** As long as exactly one file is the active selection, that file's content is in the reader pane. Focus determines where keystrokes land, not what is shown. Empty selection → blank reader. There is no separate "open this file in the reader" action distinct from "select it". One exception: when the Reader File leaves the list because it was deleted or moved outside house, the reader keeps it until the user moves the selection, opens a file or presses `E` (§7.7).
 
 **Invariant 5 — file-scoped actions are gated on `hasSelected`, not on `haveFiles`.** The File keymap group (`O` open-in-browser, `[` prev, `]` next) is available iff `selected !== null`. `haveFiles` (list non-empty) is a sloppy proxy that breaks under debounced filter + sticky select, where the list can be non-empty while no row is the selection. `hasSelected` is the honest predicate.
 
@@ -234,6 +234,8 @@ a seeded query synchronously; `Esc` flushes the latest input and closes without 
 flushes and opens the post-flush selection; `Ctrl+\` flushes an empty query and stays in editing mode.
 
 **Invariant 7 — sticky first-match auto-select.** Once the applied query produces its first non-empty result, selection snaps to the first file and stays by stable file-path ID. Later-streamed entries with higher scores may change its derived index but never reseat selection under the user. The gate re-arms when the applied query changes.
+
+**Invariant 8 — the reader pane holds only the content of the Reader File.** The reader shows the Reader File's text (its front matter and Markdown body) and nothing about its state. A message about an event or a state, including a change to the Reader File on disk, goes through a Notice in the footer (§7.6, §7.7) and never takes a row in the reader or covers it. Two states show something else because there is no content to show: with no file selected, the reader shows its empty state (the brand mark, or `No files match: <query>`, with a tip; §7.1); when the Reader File can't be loaded, the reader shows why in place of the text (`<file> was deleted or moved`, or `Cannot read <path>: <error>`). Overlays the user opens (the command palette, the name prompts, the scan warning's details) float over the reader; they are not messages.
 
 **Empty states.** Post-discovery, with nothing to select, the sidebar shows a single dim row in place of the file list: `no markdown files in <rootDir>` (empty pool) or `no matches for "<query>"` (pool non-empty, zero matches). The reader stays blank. The footer keeps its two shortcuts.
 
@@ -300,11 +302,29 @@ Because only one floating overlay is rendered at a time, the layer list is a pol
 
 Notices also close floating overlays. The footer remains presentational; the Browser observes that a Notice is active and dismisses transient overlays from the parent, where both pieces of state are visible.
 
-**Notices.** A Notice is a short footer message that clears itself after one shared display time (`NOTICE_DISPLAY_MS` in `apps/house/src/notice.ts`). Every call states its kind through `notify.success`, `notify.error` or `notify.info` (see `CONTEXT.md`). Every asynchronous user action (open in editor, New file, Rename, copy, serve) ends with a Success Notice or an Error Notice; Option changes such as the theme show an Info Notice. Each kind renders in its own feedback token: `text.feedback.error`, `.success` or `.info` (§7.5). The update-available Info Notice is the one exception to the shared display time: it stays up for 10 seconds, as decided when it shipped (#100). Errors inside an open prompt stay in the prompt's status line, because a Notice closes floating overlays.
+**Notices.** A Notice is a short footer message that clears itself after one shared display time (`NOTICE_DISPLAY_MS` in `apps/house/src/notice.ts`). Every call states its kind through `notify.success`, `notify.error` or `notify.info` (see `CONTEXT.md`). Every asynchronous user action (open in editor, New file, Rename, copy, serve) ends with a Success Notice or an Error Notice; Option changes such as the theme show an Info Notice. Each kind renders in its own feedback token: `text.feedback.error`, `.success` or `.info` (§7.5). Two Notices stay up for 10 seconds instead of the shared display time: the update-available Info Notice, as decided when it shipped (#100), and the Notice about a change to the Reader File on disk (§7.7). Neither comes from something the user just did, so neither replaces a Notice that is showing: each waits until it clears. Errors inside an open prompt stay in the prompt's status line, because a Notice closes floating overlays.
 
 `StatusPopoverPanel` is the root-rendered panel for a Browser-owned status popover such as the scan warning's details. It only draws its content; the Browser owns opening and closing it.
 
 This component contract intentionally does not expose anchor coordinates or placement. If a future surface needs true anchor-based placement, add that behavior deliberately with clamp/flip tests instead of advertising unsupported geometry props.
+
+### 7.7 The Reader File changes on disk
+
+Changing the text under someone who is reading loses their place, so a change made outside house never replaces the Reader's text. The Reader compares its file on disk (the Reader File, see `CONTEXT.md`) with the text it shows after a watcher event for that file, and whenever the terminal window regains focus, because the watcher can miss a change. If they differ, a Notice in the footer says so, never the reader itself (Invariant 8): the Info Notice `<file> changed on disk · open it again for the new text`, the Info Notice `<file> was deleted or moved · showing the text it had`, or the Error Notice `<file> changed on disk and can't be read`. The name and what happened come first, so a narrow footer that cuts the end still says them.
+
+The change can come at any moment, while the user is typing or looking away, so this Notice is handled with care (`apps/house/src/Browser.tsx`, `readerFileChange.ts`):
+
+- It stays up for 10 seconds (`READER_FILE_NOTICE_DISPLAY_MS`), not the shared 2.
+- A Notice closes floating overlays, so it waits while an overlay or the filter is open, and while another Notice shows. By then, if the Reader's text is up to date again, nothing shows.
+- When the terminal window regains focus while the Reader's text is still out of date, it shows again with its full display time.
+- The same change seen again, as with rapid saves, shows nothing new, so the Notice neither flickers nor starts its display time over. A different change (changed, then deleted) replaces it.
+- Once the Reader shows the new text, or another file, the Notice goes, so it never claims that up-to-date text is old.
+
+It still clears itself: someone who missed it sees the old text with nothing saying it is old, until the window regains focus (in a terminal that reports focus) or they open the file again. A key to load the new text from the Reader, with a confirmation, is planned separately: HOU-340 (#454).
+
+When the Reader File leaves the list (deleted, renamed, saved by renaming it away and writing a new file, or hidden by `A`), the File Navigator selects another file, but the Reader keeps its file and the Header keeps its name, until the user moves the selection, runs Open file or presses `E`. If the file comes back, it is selected again; a file still on disk but not yet back in the list stays in the Reader meanwhile. A rename made with `R` moves the Reader to the new name instead.
+
+Selecting the Reader File again, or running Open file on it, loads its new text. `E` reloads as soon as the editor closes, because the user asked for it. A check of the file that started while new text was loading is repeated once the text is shown, so a save made during a reload is not missed. Focus events need a terminal that reports focus: OpenTUI 0.9.17 turns reporting on when the terminal says it supports it, and 0.9.18 turns it on in every terminal.
 
 ## 8. Technical Constraints / Stack
 
@@ -402,7 +422,8 @@ argv ──► cli/config ──► (root, query, policy)
 House resolves the root and supplies discovery policy, copy, theme, dimensions, and keyboard actions.
 The package owns scanner membership, live reconciliation, fuzzy projection, selection, and the generic
 Sidebar presentation. Browser owns the immediate filter input and reader; its reader invalidation epoch
-rejects stale reads after selection, selected-file updates, explicit refresh, or teardown.
+rejects stale reads after selection, explicit refresh, or teardown. A selected-file update only
+checks the file on disk and never replaces the text the reader shows (§7.7).
 
 ### 9.3 Effect layering (historical sketch)
 
