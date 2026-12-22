@@ -1054,8 +1054,11 @@ describe("release", () => {
 		expect(oneLine(ci.env.VERSION_COMMIT)).toBe(`\${{ ${versionCommit} }}`)
 	})
 
-	test("limits the version pull request to release files", () => {
-		expect(runScopeCheck(() => {})).toEqual({ exitCode: 0, stdout: "" })
+	// Each case builds a repo and runs the scope check: one test per case.
+	describe("limits the version pull request to release files", () => {
+		test("accepts a version commit that changes only release files", () => {
+			expect(runScopeCheck(() => {})).toEqual({ exitCode: 0, stdout: "" })
+		})
 		const cases: Record<string, (repo: ReturnType<typeof createReleaseRepo>) => void> = {
 			"single commit": ({ commitAll, write }) => {
 				commitAll("chore: version packages")
@@ -1069,14 +1072,14 @@ describe("release", () => {
 					'{\n\t"name": "@carlesandres/house",\n\t"version": "1.2.3",\n\t"private": false\n}\n',
 				),
 		}
-		for (const [message, change] of Object.entries(cases)) {
+		test.each(Object.entries(cases))("refuses: %s", (message, change) => {
 			const { exitCode, stdout } = runScopeCheck(change)
 			expect({ message, exitCode, stdout }).toEqual({
 				message,
 				exitCode: 1,
 				stdout: expect.stringContaining(message),
 			})
-		}
+		})
 	})
 
 	test("smokes the standalone and installed binary on every release target", () => {
