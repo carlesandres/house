@@ -807,8 +807,7 @@ describe("release", () => {
 		expect(released.stdout).toBe(`v1.2.3 is released at ${released.target}.\n`)
 	})
 
-	// Each case builds a repo and runs the guard, which starts Node twice. Ten of those in one test
-	// took up to 5.1 s on CI, where eight test files run at once on four cores: one test per case.
+	// Each case builds a repo and runs the guard, which starts Node twice: one test per case.
 	describe("refuses, in one line, to publish from main a version that was not released", () => {
 		type Change = NonNullable<Parameters<typeof runMainGuard>[0]>
 		const cases: {
