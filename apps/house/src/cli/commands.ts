@@ -109,11 +109,22 @@ const pathKind = (path: string): "file" | "folder" | "nothing" | Error => {
 	}
 }
 
+const findSpec = (name: string | undefined): CommandSpec | undefined =>
+	commandSpecs.find((command) => command.name === name)
+
+/** Every flag a command takes, with a file or with a folder. */
+const acceptedFlags = (spec: CommandSpec): Set<string> =>
+	spec.file
+		? new Set([...spec.options, ...(spec.folder?.options ?? [])].map(({ flag }) => flag))
+		: new Set()
+
+/** True when `name` names a command house defines. */
+export const isCommandName = (name: string | undefined): boolean => findSpec(name) !== undefined
+
 /** True when the command named `name` takes `flag`, with a file or with a folder. */
 export const commandTakes = (name: string | undefined, flag: string): boolean => {
-	const spec: CommandSpec | undefined = commandSpecs.find((command) => command.name === name)
-	if (spec === undefined || !spec.file) return false
-	return [...spec.options, ...(spec.folder?.options ?? [])].some((option) => option.flag === flag)
+	const spec = findSpec(name)
+	return spec !== undefined && acceptedFlags(spec).has(flag)
 }
 
 /** What `path` names, for hints that suggest `house open`: a file, a folder, or neither. */
@@ -132,7 +143,7 @@ export const findCommand = (args: {
 	readonly flags: readonly string[]
 }): CommandInvocation | { readonly error: string } | null => {
 	const [name, ...rest] = args.words
-	const spec: CommandSpec | undefined = commandSpecs.find((command) => command.name === name)
+	const spec = findSpec(name)
 	if (spec === undefined) return null
 	const usage = commandUsage(spec)
 	if (!spec.file) {
@@ -142,7 +153,7 @@ export const findCommand = (args: {
 		return { error: `run "${usage}" on its own, without options or other words` }
 	}
 	const folderOnly = new Set((spec.folder?.options ?? []).map(({ flag }) => flag))
-	const accepted = new Set([...spec.options.map(({ flag }) => flag), ...folderOnly])
+	const accepted = acceptedFlags(spec)
 	const refused = args.flags.find((flag) => !accepted.has(flag))
 	if (refused !== undefined) return { error: `${spec.name} does not take ${refused}: ${usage}` }
 	const what = spec.folder === undefined ? "file" : "file or folder"

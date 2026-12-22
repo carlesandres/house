@@ -6,7 +6,7 @@ import {
 	type ParsedArgs,
 	VALUE_FLAGS,
 } from "../src/cli/argv.ts"
-import { commandTakes, findCommand } from "../src/cli/commands.ts"
+import { commandTakes, findCommand, isCommandName } from "../src/cli/commands.ts"
 
 /** `flags` is checked on its own, below. */
 const parseArgv = (argv: readonly string[]): Omit<ParsedArgs, "flags"> => {
@@ -298,6 +298,11 @@ describe("commandTakes", () => {
 		expect(commandTakes("upgrade", "--root")).toBe(false)
 		expect(commandTakes(undefined, "--root")).toBe(false)
 		expect(commandTakes("docs", "--root")).toBe(false)
+	})
+	test("isCommandName knows the commands", () => {
+		expect(["upgrade", "serve", "open"].every(isCommandName)).toBe(true)
+		expect(isCommandName("docs")).toBe(false)
+		expect(isCommandName(undefined)).toBe(false)
 	})
 })
 

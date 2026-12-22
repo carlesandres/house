@@ -1,7 +1,13 @@
 import pkg from "../../package.json" with { type: "json" }
 import { defaultConfigPath } from "../config/load.ts"
 import { parseArgv, type ParsedArgs, usage } from "./argv.ts"
-import { type CommandInvocation, commandTakes, existingKind, findCommand } from "./commands.ts"
+import {
+	type CommandInvocation,
+	commandTakes,
+	existingKind,
+	findCommand,
+	isCommandName,
+} from "./commands.ts"
 import { isProgramCommand } from "./run-command.ts"
 
 /** Parse argv and handle CLI exits that do not need to import the TUI app graph. Returns the
@@ -18,8 +24,11 @@ export const parseAndHandleFastExit = (
 		process.exit(2)
 	}
 	// The reader's --root was removed: house open <folder> replaces it. A command whose table
-	// entry lists --root, such as house serve, keeps its own.
-	if (args.flags.includes("--root") && !commandTakes(args.words[0], "--root")) {
+	// entry lists --root, such as house serve, keeps its own, and other commands word their own
+	// error for a flag they don't take.
+	const [first] = args.words
+	const reader = first === "open" || !isCommandName(first)
+	if (args.flags.includes("--root") && reader && !commandTakes(first, "--root")) {
 		const folder = args.root === null || args.root === "" ? "<folder>" : `"${args.root}"`
 		console.error(`house: --root was removed; to browse a folder, use house open ${folder}`)
 		process.exit(2)

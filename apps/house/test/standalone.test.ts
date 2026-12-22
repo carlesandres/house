@@ -93,7 +93,6 @@ describe("standalone entrypoint", () => {
 		[["open", "package.json", "--root", "src"], 'house open "src"'],
 		[["open", "src", "--root", "src"], 'house open "src"'],
 		[["--root", "src", "open"], 'house open "src"'],
-		[["upgrade", "--root", "src"], 'house open "src"'],
 		[["src", "--root", "src"], 'house open "src"'],
 	])("points the removed --root flag to house open: %j", (argv, command) => {
 		const result = runStandalone(...argv)
@@ -110,6 +109,7 @@ describe("standalone entrypoint", () => {
 		[["upgrade", "--wrap"]],
 		[["--wrap", "upgrade"]],
 		[["upgrade", "--bogus"]],
+		[["upgrade", "--root", "src"]],
 	])("runs upgrade only on its own: %j", (argv) => {
 		const result = runStandalone(...argv)
 

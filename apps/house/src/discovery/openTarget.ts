@@ -1,8 +1,12 @@
+import type { Stats } from "node:fs"
 import { lstat, readdir, realpath, stat } from "node:fs/promises"
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { isIgnoredByGit } from "@house/ui/file-navigator"
 import { allowedExtensions, fileExclusion, HARD_SKIPS } from "./policy.ts"
 import type { ShowCategory } from "./show.ts"
+
+/** True when two entries are the same file or folder on disk. */
+const sameEntry = (a: Stats | null, b: Stats): boolean => a?.dev === b.dev && a.ino === b.ino
 
 /**
  * `realFile`'s path below `folder`, or null when it is not below it. Folders are compared as the
@@ -13,7 +17,7 @@ const pathBelow = async (folder: string, realFile: string): Promise<string | nul
 	const target = await stat(folder)
 	for (let current = dirname(realFile); ; current = dirname(current)) {
 		const entry = await stat(current).catch(() => null)
-		if (entry?.dev === target.dev && entry.ino === target.ino) return relative(current, realFile)
+		if (sameEntry(entry, target)) return relative(current, realFile)
 		if (dirname(current) === current) return null
 	}
 }
@@ -32,7 +36,7 @@ const listedName = async (folder: string, name: string): Promise<string> => {
 	const target = await lstat(join(folder, name))
 	for (const other of names.filter((other) => folded(other) === folded(name))) {
 		const entry = await lstat(join(folder, other)).catch(() => null)
-		if (entry?.dev === target.dev && entry.ino === target.ino) return other
+		if (sameEntry(entry, target)) return other
 	}
 	return name
 }
