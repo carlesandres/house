@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/** house — entry point. Boots the browser TUI or `--serve` preview. */
+/** house — entry point. Runs a command, such as `house serve`, or boots the browser TUI. */
 
 import { constants } from "node:fs"
 import { access, stat } from "node:fs/promises"
@@ -19,12 +19,11 @@ import { formatConfigError, loadConfig } from "./config/load.ts"
 import { parseShowList, SHOW_CATEGORIES, type ShowCategory } from "./discovery/show.ts"
 import { formatDiscoveryRootLabel } from "./discovery/rootLabel.ts"
 import type { DiscoveryPolicy } from "@house/ui/file-navigator"
-import { openInBrowser } from "./serve/openBrowser.ts"
 import { setActiveTheme } from "./theme/colors.ts"
 import { themeAtom, type ThemeState } from "./theme/atom.ts"
 import { getThemeDefinition } from "./theme/registry.ts"
 import { formatQuitNotice } from "./update/notice.ts"
-import { currentUpdateInfo, startUpdateProbe, subscribeUpdateInfo } from "./update/runtime.ts"
+import { currentUpdateInfo, startUpdateProbe } from "./update/runtime.ts"
 import { useUpdateNotice } from "./update/useUpdateNotice.ts"
 
 /**
@@ -213,21 +212,9 @@ export const resolveInitialQuery = ({
 
 let updateExitHookRegistered = false
 
-/** `--serve` counterpart of the TUI's update Info Notice. There is no footer
- *  to show it in and the terminal isn't in alternate-screen mode, so print the
- *  quit-time block to stderr as soon as the probe resolves; it stays in
- *  scrollback and stdout stays reserved for the URL lines. Fire and forget:
- *  shutdown calls `process.exit` without waiting on the probe. The
- *  `NO_UPDATE_NOTIFIER` and `CI` opt-outs apply inside `checkForUpdate`;
- *  the caller gates on `--no-update-check`. */
-const startServeUpdateNotice = (): void => {
-	subscribeUpdateInfo((info) => process.stderr.write(formatQuitNotice(info)))
-	void startUpdateProbe(pkg.name, pkg.version)
-}
-
 export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise<void> {
-	const args = parseAndHandleFastExit(argv)
-	await runCommand(args)
+	const { args, command } = parseAndHandleFastExit(argv)
+	if (command !== null) await runCommand(command, args)
 
 	// Parse --show eagerly so an invalid token fails fast with the CLI-style
 	// "house: ..." message, before any I/O work in loadConfig kicks off.
@@ -305,62 +292,21 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 	const discoveryRoot = await resolveDiscoveryRoot({ cliRoot: args.root, defaultRoot, cwd })
 	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
 
-	if (args.serve !== null) {
-		const target = args.serve
-		let stats: Awaited<ReturnType<typeof stat>>
-		try {
-			stats = await stat(target)
-		} catch (err) {
-			console.error(`house: cannot access ${target}: ${String(err)}`)
-			process.exit(1)
-		}
-		if (stats.isDirectory()) {
-			console.error(`house: --serve requires a file, got directory ${target}`)
-			process.exit(2)
-		}
-		let port = 0
-		if (args.port !== null) {
-			const n = Number.parseInt(args.port, 10)
-			if (!Number.isFinite(n) || n < 0 || n > 65535) {
-				console.error(`house: --port must be 0-65535, got "${args.port}"`)
-				process.exit(2)
-			}
-			port = n
-		}
-		const { startServer } = await import("./serve/server.ts")
-		const handle = startServer({
-			path: target,
-			port,
-			...(args.root === null ? {} : { root: discoveryRoot }),
-		})
-		console.log(`house serving ${target} at ${handle.url}`)
-		console.log("press ctrl+c to stop")
-		openInBrowser(handle.url)
-		if (!args.noUpdateCheck) startServeUpdateNotice()
-		const shutdown = async () => {
-			await handle.stop()
-			process.exit(0)
-		}
-		process.on("SIGINT", shutdown)
-		process.on("SIGTERM", shutdown)
-		// Bun.serve keeps the event loop alive until stop().
-	} else {
-		await runTui({
-			discoveryRoot,
-			initialQuery,
-			themeId,
-			tone,
-			wrapWidth,
-			initialWrap,
-			initialAlign,
-			initialAutoHideSidebar,
-			show,
-			extensions,
-			startupFocus,
-			order,
-			updateCheck: !args.noUpdateCheck,
-		})
-	}
+	await runTui({
+		discoveryRoot,
+		initialQuery,
+		themeId,
+		tone,
+		wrapWidth,
+		initialWrap,
+		initialAlign,
+		initialAutoHideSidebar,
+		show,
+		extensions,
+		startupFocus,
+		order,
+		updateCheck: !args.noUpdateCheck,
+	})
 }
 
 if (import.meta.main) await main()

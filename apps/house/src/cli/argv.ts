@@ -1,9 +1,13 @@
 import { Command } from "commander"
 import { themeDefinitions } from "../theme/registry.ts"
+import { commandSummaryLines, commandUsageLines } from "./commands.ts"
 
 export interface ParsedArgs {
-	/** First word that is neither a flag nor a flag's value, or null. Reserved for commands. */
-	readonly bareWord: string | null
+	/** Words that are neither a flag nor a flag's value, in order. The first names a command, and
+	 *  the rest are its arguments. Every word after `--` counts, even one that starts with a dash. */
+	readonly words: readonly string[]
+	/** Every flag given before any `--`, known or not, without its `=value`, in order. */
+	readonly flags: readonly string[]
 	/** Value of `--filter <text>`, or null. */
 	readonly filter: string | null
 	/** Text starting with a dash that followed `--filter` as a separate word, or null. */
@@ -26,7 +30,7 @@ export interface ParsedArgs {
 	readonly autoHideSidebar: boolean | null
 	/** True when both auto-hide sidebar flags were passed. */
 	readonly autoHideSidebarConflict: boolean
-	/** Value of `--serve <path>`, or null: serve that file as HTML, skip TUI. */
+	/** Value of the removed `--serve <path>` flag, or null, so fast-exit can point to `house serve`. */
 	readonly serve: string | null
 	/** Value of `--port <N>`, or null. Validated by the boot layer. */
 	readonly port: string | null
@@ -70,6 +74,7 @@ const createProgram = () =>
 		.option("--auto-hide-sidebar")
 		.option("--no-auto-hide-sidebar")
 		.option("--filter [text]")
+		// Removed: kept so its value is not read as a command.
 		.option("--serve [path]")
 		.option("--port [N]")
 		.option("--config-path")
@@ -112,20 +117,28 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 
 const looksLikeFlag = (arg: string): boolean => arg.length > 1 && arg.startsWith("-")
 
-const findBareWord = (argv: readonly string[]): string | null => {
+const findWordsAndFlags = (
+	argv: readonly string[],
+): { readonly words: string[]; readonly flags: string[] } => {
+	const words: string[] = []
+	const flags: string[] = []
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]!
-		if (arg === "--") return argv[i + 1] ?? null
+		if (arg === "--") {
+			words.push(...argv.slice(i + 1))
+			break
+		}
+		if (!looksLikeFlag(arg)) {
+			words.push(arg)
+			continue
+		}
+		flags.push(arg.split("=", 1)[0]!)
 		if (VALUE_FLAGS.has(arg)) {
 			const next = argv[i + 1]
 			if (next !== undefined && !looksLikeFlag(next)) i++
-			continue
 		}
-		if (BOOLEAN_FLAGS.has(arg)) continue
-		if (looksLikeFlag(arg)) continue
-		return arg
 	}
-	return null
+	return { words, flags }
 }
 
 /** Without `=`, text that starts with a dash is read as a flag and never reaches `--filter`. */
@@ -155,7 +168,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 	const hasNoAutoHideSidebar = argv.includes("--no-auto-hide-sidebar")
 
 	return {
-		bareWord: findBareWord(argv),
+		...findWordsAndFlags(argv),
 		filter: stringOrNull(opts["filter"]),
 		dashFilter: findDashFilter(argv),
 		root: stringOrNull(opts["root"]),
@@ -185,11 +198,10 @@ const themeList = themeDefinitions.map((t) => t.id).join(", ")
 
 export const usage = `usage:
   house [options]
-  house --serve <path> [--port N]
-  house upgrade
+${commandUsageLines.map((line) => `  ${line}`).join("\n")}
 
 commands:
-  upgrade        install the newest version with the tool that installed this copy (npm or Bun)
+${commandSummaryLines.map((line) => `  ${line}`).join("\n")}
 
 options:
   --filter <text> start with the sidebar filtered by a file name, path, or part of one
@@ -206,8 +218,7 @@ options:
   --root <dir>   discovery root to walk (overrides defaultRoot config/env)
   --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)
   --order <mode> browse order: tree or recently-modified (default: recently-modified)
-  --serve <path> serve a file as HTML in the browser (skips TUI)
-  --port <N>     port for --serve (default: OS-assigned)
+  --port <N>     port for house serve (default: OS-assigned)
   -h, --help     show this help and exit
   -v, --version  print version and exit
   --config-path  print path to the config file and exit
@@ -217,7 +228,7 @@ options:
 examples:
   house --filter README.md
   house --root docs
-  house --serve README.md
+  house serve README.md
   house upgrade
 
 configuration:
