@@ -1,0 +1,329 @@
+/**
+ * PTY tests: real editors change the open file while house shows it. House runs in one terminal
+ * and the editor in another, both driven by tuistory, as a user would have them side by side. The
+ * reader must keep the text it showed and say that the file changed on disk.
+ *
+ * The editors cover the ways editors save:
+ * - vim, writing into the file (its default for files under /tmp, which `backupskip` lists);
+ * - vim with `backupskip` empty, its default elsewhere: it renames the file to a backup and writes
+ *   a new file under the old name;
+ * - nano, writing into the file;
+ * - kakoune with `writemethod=replace`: it writes a temporary file and renames it over the file.
+ *
+ * In CI a missing editor fails the test. Elsewhere it is skipped, with a message.
+ *
+ * Skipped unless `HOUSE_PTY=1` (or `bun run test:pty`). CI runs that suite.
+ */
+
+import { execFileSync } from "node:child_process"
+import {
+	linkSync,
+	mkdtempSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { launchTerminal, type Session } from "tuistory"
+
+const HOUSE_ENTRY = new URL("../../src/index.tsx", import.meta.url).pathname
+const RUN = process.env.HOUSE_PTY === "1"
+const IN_CI = (process.env.CI ?? "") !== ""
+
+setDefaultTimeout(60_000)
+
+const tempDirs: string[] = []
+const sessions: Session[] = []
+
+afterEach(() => {
+	for (const session of sessions.splice(0)) session.close()
+	for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const onPath = (name: string): boolean => {
+	try {
+		execFileSync("sh", ["-c", `command -v "$0"`, name], { stdio: "ignore" })
+		return true
+	} catch {
+		return false
+	}
+}
+
+/** Run `body` only when `editor` is installed. CI has every editor these tests use. */
+const withEditor = (editor: string) => {
+	if (onPath(editor) || IN_CI) return test
+	console.warn(`[reader-changed-on-disk] ${editor} is not installed: skipping its tests`)
+	return test.skip
+}
+
+const ORIGINAL = "ORIGINAL LINE"
+const CHANGED = /note\.md changed on disk/
+const GONE = /note\.md was deleted or moved/
+
+function makeVault(): { dir: string; note: string; home: string } {
+	const dir = mkdtempSync(join(tmpdir(), "house-pty-disk-"))
+	const home = mkdtempSync(join(tmpdir(), "house-pty-home-"))
+	tempDirs.push(dir, home)
+	const note = join(dir, "note.md")
+	writeFileSync(note, `# Note\n\n${ORIGINAL}\n`)
+	writeFileSync(join(dir, "other.md"), "# Other\n\nOTHER FILE\n")
+	return { dir, note, home }
+}
+
+async function launch(opts: {
+	command: string
+	args: string[]
+	cwd: string
+	home: string
+	env?: Record<string, string>
+	cols?: number
+}): Promise<Session> {
+	const session = await launchTerminal({
+		command: opts.command,
+		args: opts.args,
+		cwd: opts.cwd,
+		cols: opts.cols ?? 100,
+		rows: 24,
+		env: {
+			...process.env,
+			HOME: opts.home,
+			HOUSE_THEME: "opencode",
+			HOUSE_TONE: "dark",
+			...opts.env,
+		},
+	})
+	sessions.push(session)
+	return session
+}
+
+/** House, open on `note.md`, with `ORIGINAL LINE` on screen. */
+async function launchHouse(
+	vault: { dir: string; home: string },
+	env: Record<string, string> = {},
+): Promise<Session> {
+	const house = await launch({
+		command: process.execPath,
+		args: ["run", HOUSE_ENTRY, "--root", vault.dir],
+		cwd: vault.dir,
+		home: vault.home,
+		// Tree order lists note.md first, so it is the open file.
+		env: { HOUSE_ORDER: "tree", ...env },
+	})
+	await house.waitForText(new RegExp(ORIGINAL), { timeout: 15_000 })
+	return house
+}
+
+/**
+ * An editor in its own terminal. tuistory sets TERM=xterm-truecolor, which ncurses (nano) has no
+ * entry for, so the editor gets a TERM every terminfo knows.
+ */
+async function launchEditor(
+	command: string,
+	args: string[],
+	vault: { dir: string; home: string },
+): Promise<Session> {
+	const editor = await launch({
+		command: "env",
+		args: ["TERM=xterm-256color", command, ...args],
+		cwd: vault.dir,
+		home: vault.home,
+	})
+	await editor.waitForText(new RegExp(ORIGINAL), { timeout: 15_000 })
+	return editor
+}
+
+async function waitForFile(path: string, marker: string, timeoutMs = 15_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs
+	while (Date.now() < deadline) {
+		try {
+			if (readFileSync(path, "utf8").includes(marker)) return
+		} catch {}
+		await new Promise((resolve) => setTimeout(resolve, 20))
+	}
+	throw new Error(`${path} never contained ${marker}`)
+}
+
+/** The reader kept its text and says the file changed; the new text is not shown. */
+async function expectKeptWithNotice(house: Session, marker: string): Promise<void> {
+	await house.waitForText(CHANGED, { timeout: 15_000 })
+	const screen = await house.text({ trimEnd: true })
+	expect(screen).toContain(ORIGINAL)
+	expect(screen).not.toContain(marker)
+	expect(screen.match(/changed on disk/g)).toHaveLength(1)
+}
+
+/** Open the file again from the sidebar: the reader loads the new text and the notice goes. */
+async function expectOpenAgainLoads(house: Session, marker: string): Promise<void> {
+	await house.press("enter")
+	await house.waitForText(new RegExp(marker), { timeout: 15_000 })
+	expect(await house.text({ trimEnd: true })).not.toMatch(CHANGED)
+}
+
+type EditorCase = {
+	readonly name: string
+	readonly command: string
+	readonly args: (note: string) => string[]
+	/** Add `marker` as a new line and save. */
+	readonly save: (editor: Session, marker: string) => Promise<void>
+	/** Whether the save leaves the same file (inode) under the name. */
+	readonly keepsInode: boolean
+}
+
+const vimSave = async (vim: Session, marker: string): Promise<void> => {
+	await vim.type("Go")
+	await vim.type(marker)
+	await vim.press("esc")
+	await vim.type(":w")
+	await vim.press("enter")
+}
+
+const editors: readonly EditorCase[] = [
+	{
+		name: "vim, writing into the file",
+		command: "vim",
+		args: (note) => ["--clean", note],
+		save: vimSave,
+		keepsInode: true,
+	},
+	{
+		name: "vim, renaming the file to a backup and writing a new one",
+		command: "vim",
+		args: (note) => ["--clean", "-c", "set backupskip=", note],
+		save: vimSave,
+		keepsInode: false,
+	},
+	{
+		name: "nano, writing into the file",
+		command: "nano",
+		args: (note) => ["--ignorercfiles", note],
+		save: async (nano, marker) => {
+			await nano.type(marker)
+			await nano.press("enter")
+			await nano.press(["ctrl", "o"])
+			// nano 7 asks "File Name to Write", nano 8 "Write to File".
+			await nano.waitForText(/File Name to Write|Write to File/, { timeout: 10_000 })
+			await nano.press("enter")
+		},
+		keepsInode: true,
+	},
+	{
+		name: "kakoune, writing a temporary file and renaming it over the file",
+		command: "kak",
+		args: (note) => ["-n", "-e", "set-option global writemethod replace", note],
+		save: async (kak, marker) => {
+			await kak.type("geo")
+			await kak.type(marker)
+			await kak.press("esc")
+			await kak.type(":w")
+			await kak.press("enter")
+		},
+		keepsInode: false,
+	},
+]
+
+describe.skipIf(!RUN)("the open file changes on disk (PTY, real editors)", () => {
+	for (const editorCase of editors) {
+		withEditor(editorCase.command)(
+			`${editorCase.name}: the reader keeps its text and says the file changed`,
+			async () => {
+				const vault = makeVault()
+				const house = await launchHouse(vault)
+				const inodeBefore = statSync(vault.note).ino
+				const editor = await launchEditor(editorCase.command, editorCase.args(vault.note), vault)
+
+				const marker = "ADDED BY THE EDITOR"
+				await editorCase.save(editor, marker)
+				await waitForFile(vault.note, marker)
+				expect(statSync(vault.note).ino === inodeBefore).toBe(editorCase.keepsInode)
+
+				await expectKeptWithNotice(house, marker)
+				await expectOpenAgainLoads(house, marker)
+			},
+		)
+	}
+
+	withEditor("vim")("rapid saves in vim show one notice", async () => {
+		const vault = makeVault()
+		const house = await launchHouse(vault)
+		const vim = await launchEditor("vim", ["--clean", "-c", "set backupskip=", vault.note], vault)
+		house.read()
+
+		for (let save = 1; save <= 5; save++) await vimSave(vim, `RAPID SAVE ${save}`)
+		await waitForFile(vault.note, "RAPID SAVE 5")
+
+		await expectKeptWithNotice(house, "RAPID SAVE")
+		// Drawn once: a notice shown again for each save would be drawn again for each save.
+		const drawn = Bun.stripANSI(house.read())
+		expect(drawn.match(/changed on disk/g)).toHaveLength(1)
+	})
+
+	withEditor("vim")("E opens vim in house and reloads straight away, with no notice", async () => {
+		const vault = makeVault()
+		const house = await launchHouse(vault, {
+			VISUAL: "",
+			EDITOR: "env TERM=xterm-256color vim --clean",
+		})
+		await house.press("tab")
+		await house.press(["shift", "e"])
+		await house.waitForText(/note\.md" \d+L/, { timeout: 15_000 })
+		await house.type("Go")
+		await house.type("EDITED WITH E")
+		await house.press("esc")
+		await house.type(":wq")
+		await house.press("enter")
+
+		await house.waitForText(/EDITED WITH E/, { timeout: 15_000 })
+		// The watcher also saw the save. Give it time to (wrongly) bring the notice.
+		await new Promise((resolve) => setTimeout(resolve, 1_000))
+		const screen = await house.text({ trimEnd: true })
+		expect(screen).toContain("EDITED WITH E")
+		expect(screen).not.toMatch(CHANGED)
+	})
+
+	test("a deleted open file keeps its text and says it was deleted or moved", async () => {
+		const vault = makeVault()
+		const house = await launchHouse(vault)
+		rmSync(vault.note)
+
+		await house.waitForText(GONE, { timeout: 15_000 })
+		const screen = await house.text({ trimEnd: true })
+		expect(screen).toContain(ORIGINAL)
+		expect(screen).not.toContain("ENOENT")
+	})
+
+	test("a renamed open file keeps its text and says it was deleted or moved", async () => {
+		const vault = makeVault()
+		const house = await launchHouse(vault)
+		renameSync(vault.note, join(vault.dir, "renamed.md"))
+
+		await house.waitForText(GONE, { timeout: 15_000 })
+		const screen = await house.text({ trimEnd: true })
+		expect(screen).toContain(ORIGINAL)
+		expect(screen).not.toContain("ENOENT")
+	})
+
+	test("a change the watcher missed shows when the terminal regains focus", async () => {
+		const vault = makeVault()
+		// A hard link outside the folder house watches: writing through it changes the open file
+		// without an event in that folder, so the watcher misses it.
+		const elsewhere = mkdtempSync(join(tmpdir(), "house-pty-link-"))
+		tempDirs.push(elsewhere)
+		const link = join(elsewhere, "same-file.md")
+		linkSync(vault.note, link)
+		const house = await launchHouse(vault)
+
+		writeFileSync(link, `# Note\n\n${ORIGINAL}\n\nWRITTEN THROUGH A LINK\n`)
+		expect(readFileSync(vault.note, "utf8")).toContain("WRITTEN THROUGH A LINK")
+		// Showing that something does not happen needs a wait.
+		await new Promise((resolve) => setTimeout(resolve, 1_500))
+		expect(await house.text({ trimEnd: true })).not.toMatch(CHANGED)
+
+		// What a terminal sends when its window regains focus (focus reporting, mode 1004).
+		house.writeRaw("\x1b[I")
+		await expectKeptWithNotice(house, "WRITTEN THROUGH A LINK")
+	})
+})

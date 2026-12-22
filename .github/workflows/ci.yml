@@ -221,6 +221,11 @@ jobs:
         working-directory: apps/house
       - run: bun run test:preview
         if: needs.version-pr-scope.result == 'skipped'
+      # The PTY tests edit files with real editors. The runner has vim and nano; kakoune is the one
+      # that saves by writing a temporary file and renaming it over the file.
+      - name: Install kakoune for the PTY tests
+        if: needs.version-pr-scope.result == 'skipped'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends kakoune
       - run: bun run test:pty
         if: needs.version-pr-scope.result == 'skipped'
       - run: bun run verify:github
