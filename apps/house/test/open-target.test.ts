@@ -178,22 +178,40 @@ describe("resolveOpenTarget — files house can't list", () => {
 	})
 
 	test.each([false, true])(
-		"a file in a linked folder, which the scanner doesn't follow (in a repo: %p)",
+		"a file through a linked folder opens the real file and its folder (in a repo: %p)",
 		async (inRepo) => {
 			await touch("elsewhere/notes.md", "project/a.md")
 			await symlink(join(dir, "elsewhere"), join(dir, "project", "linked"))
 			if (inRepo) Bun.spawnSync(["git", "-C", join(dir, "project"), "init", "-q"])
 			expect(await open("linked/notes.md", { cwd: join(dir, "project") })).toEqual({
-				error: `cannot open "linked/notes.md": it is in a linked folder, which house doesn't follow; open ${join(dir, "elsewhere/notes.md")} instead`,
+				root: join(dir, "elsewhere"),
+				path: join(dir, "elsewhere/notes.md"),
 			})
 		},
 	)
 
-	test("a linked file, which the scanner doesn't list", async () => {
-		await touch("elsewhere/notes.md", "project/a.md")
+	test("a linked file opens the file it points to", async () => {
+		await touch("elsewhere/notes.md", "project/a.md", "project/docs/b.md")
 		await symlink(join(dir, "elsewhere", "notes.md"), join(dir, "project", "notes.md"))
-		expect(await open("notes.md", { cwd: join(dir, "project") })).toEqual({
-			error: `cannot open "notes.md": it is a link, which house doesn't follow; open ${join(dir, "elsewhere/notes.md")} instead`,
+		await symlink(join(dir, "project", "docs", "b.md"), join(dir, "project", "b-link.md"))
+		const cwd = join(dir, "project")
+		expect(await open("notes.md", { cwd })).toEqual({
+			root: join(dir, "elsewhere"),
+			path: join(dir, "elsewhere/notes.md"),
+		})
+		expect(await open("b-link.md", { cwd })).toEqual({ root: cwd, path: join(cwd, "docs/b.md") })
+	})
+
+	test("a --root reached through a link still contains its files", async () => {
+		await touch("docs/a.md")
+		await symlink(join(dir, "docs"), join(dir, "ldocs"))
+		expect(await open("docs/a.md", { cliRoot: "ldocs" })).toEqual({
+			root: join(dir, "ldocs"),
+			path: join(dir, "ldocs/a.md"),
+		})
+		expect(await open(join(dir, "ldocs/a.md"), { cliRoot: "docs" })).toEqual({
+			root: join(dir, "docs"),
+			path: join(dir, "docs/a.md"),
 		})
 	})
 

@@ -4,6 +4,9 @@ import type { CommandInvocation } from "./commands.ts"
 /** A command that is a program of its own. `open` starts the terminal interface, so `main` runs it. */
 export type ProgramCommand = Exclude<CommandInvocation, { readonly name: "open" }>
 
+export const isProgramCommand = (command: CommandInvocation): command is ProgramCommand =>
+	command.name !== "open"
+
 /** Runs a command until it ends, then exits. Each command loads its code only when it runs. */
 export const runCommand = async (command: ProgramCommand, args: ParsedArgs): Promise<never> => {
 	switch (command.name) {
