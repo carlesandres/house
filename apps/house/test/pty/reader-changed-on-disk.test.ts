@@ -1,7 +1,8 @@
 /**
  * PTY tests: real editors change the Reader File (the file the reader shows). House runs in one
  * terminal and the editor in another, both driven by tuistory, as a user would have them side by
- * side. The reader must keep the text it showed and say that the file changed on disk.
+ * side. The reader must keep the text it showed, and a Notice in the footer says that the file
+ * changed on disk.
  *
  * The editors cover the ways editors save:
  * - vim, writing into the file (its default for files under /tmp, which `backupskip` lists);
@@ -147,16 +148,27 @@ async function waitForFile(path: string, marker: string, timeoutMs = 15_000): Pr
 	throw new Error(`${path} never contained ${marker}`)
 }
 
-/** The reader kept its text and its disk status line says the file changed. */
-async function expectKeptWithStatusLine(house: Session, marker: string): Promise<void> {
-	await house.waitForText(CHANGED, { timeout: 15_000 })
-	const screen = await house.text({ trimEnd: true })
-	expect(screen).toContain(ORIGINAL)
-	expect(screen).not.toContain(marker)
-	expect(screen.match(/changed on disk/g)).toHaveLength(1)
+/** The screen as rows, and its last row, where the footer and its Notices are. */
+async function screenRows(house: Session): Promise<{ above: string; footer: string }> {
+	const rows = (await house.text({ trimEnd: true })).replace(/\n+$/, "").split("\n")
+	return { above: rows.slice(0, -1).join("\n"), footer: rows.at(-1) ?? "" }
 }
 
-/** Open the file again from the sidebar: the reader loads the new text and the line goes. */
+/**
+ * The reader kept its text and a Notice in the footer says the file changed. When `before` is
+ * given (the rows above the footer before the change), nothing above the footer changed.
+ */
+async function expectKeptWithNotice(house: Session, marker: string, before?: string): Promise<void> {
+	await house.waitForText(CHANGED, { timeout: 15_000 })
+	const screen = await screenRows(house)
+	expect(screen.footer).toMatch(CHANGED)
+	expect(screen.above).toContain(ORIGINAL)
+	expect(screen.above).not.toContain(marker)
+	expect(screen.above).not.toContain("changed on disk")
+	if (before !== undefined) expect(screen.above).toBe(before)
+}
+
+/** Open the file again from the sidebar: the reader loads the new text and the Notice goes. */
 async function expectOpenAgainLoads(house: Session, marker: string): Promise<void> {
 	await house.press("enter")
 	await house.waitForText(new RegExp(marker), { timeout: 15_000 })
@@ -228,10 +240,11 @@ const editors: readonly EditorCase[] = [
 describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", () => {
 	for (const editorCase of editors) {
 		withEditor(editorCase.command)(
-			`${editorCase.name}: the reader keeps its text and says the file changed`,
+			`${editorCase.name}: the reader keeps its text and a Notice says the file changed`,
 			async () => {
 				const vault = makeVault()
 				const house = await launchHouse(vault)
+				const before = (await screenRows(house)).above
 				const inodeBefore = statSync(vault.note).ino
 				const editor = await launchEditor(editorCase.command, editorCase.args(vault.note), vault)
 
@@ -240,13 +253,13 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 				await waitForFile(vault.note, marker)
 				expect(statSync(vault.note).ino === inodeBefore).toBe(editorCase.keepsInode)
 
-				await expectKeptWithStatusLine(house, marker)
+				await expectKeptWithNotice(house, marker, before)
 				await expectOpenAgainLoads(house, marker)
 			},
 		)
 	}
 
-	withEditor("vim")("rapid saves in vim draw the disk status line once", async () => {
+	withEditor("vim")("rapid saves in vim draw the Notice once", async () => {
 		const vault = makeVault()
 		const house = await launchHouse(vault)
 		const vim = await launchEditor("vim", ["--clean", "-c", "set backupskip=", vault.note], vault)
@@ -255,17 +268,17 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		for (let save = 1; save <= 5; save++) await vimSave(vim, `RAPID SAVE ${save}`)
 		await waitForFile(vault.note, "RAPID SAVE 5")
 
-		await expectKeptWithStatusLine(house, "RAPID SAVE")
+		await expectKeptWithNotice(house, "RAPID SAVE")
 		// Give house time to handle every save the watcher reports: this wait only shows that the
-		// line is not drawn again.
+		// Notice is not drawn again.
 		await new Promise((resolve) => setTimeout(resolve, 1_500))
-		// Drawn once: a line hidden and shown again for each save would be drawn again each time.
+		// Drawn once: a Notice hidden and shown again for each save would be drawn again each time.
 		const drawn = Bun.stripANSI(house.read())
 		expect(drawn.match(/changed on disk/g)).toHaveLength(1)
 	})
 
 	withEditor("vim")(
-		"E opens vim in house and reloads straight away, with no disk status line",
+		"E opens vim in house and reloads straight away, with no Notice about the change",
 		async () => {
 			const vault = makeVault()
 			const house = await launchHouse(vault, {
@@ -282,7 +295,7 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 			await house.press("enter")
 
 			await house.waitForText(/EDITED WITH E/, { timeout: 15_000 })
-			// The watcher also saw the save. Give it time to (wrongly) bring the line back.
+			// The watcher also saw the save. Give it time to (wrongly) show a Notice.
 			await new Promise((resolve) => setTimeout(resolve, 1_000))
 			const screen = await house.text({ trimEnd: true })
 			expect(screen).toContain("EDITED WITH E")
@@ -296,9 +309,11 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		rmSync(vault.note)
 
 		await house.waitForText(GONE, { timeout: 15_000 })
-		const screen = await house.text({ trimEnd: true })
-		expect(screen).toContain(ORIGINAL)
-		expect(screen).not.toContain("ENOENT")
+		const screen = await screenRows(house)
+		expect(screen.footer).toMatch(GONE)
+		expect(screen.above).toContain(ORIGINAL)
+		expect(screen.above).not.toMatch(GONE)
+		expect(screen.above).not.toContain("ENOENT")
 	})
 
 	test("a renamed Reader File keeps its text and says it was deleted or moved", async () => {
@@ -307,9 +322,11 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		renameSync(vault.note, join(vault.dir, "renamed.md"))
 
 		await house.waitForText(GONE, { timeout: 15_000 })
-		const screen = await house.text({ trimEnd: true })
-		expect(screen).toContain(ORIGINAL)
-		expect(screen).not.toContain("ENOENT")
+		const screen = await screenRows(house)
+		expect(screen.footer).toMatch(GONE)
+		expect(screen.above).toContain(ORIGINAL)
+		expect(screen.above).not.toMatch(GONE)
+		expect(screen.above).not.toContain("ENOENT")
 	})
 
 	test("a change the watcher missed shows when the terminal regains focus", async () => {
@@ -330,6 +347,6 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 
 		// What a terminal sends when its window regains focus (focus reporting, mode 1004).
 		house.writeRaw("\x1b[I")
-		await expectKeptWithStatusLine(house, "WRITTEN THROUGH A LINK")
+		await expectKeptWithNotice(house, "WRITTEN THROUGH A LINK")
 	})
 })

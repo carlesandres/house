@@ -40,9 +40,14 @@ import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
 import { parseFrontmatter } from "./markdown/frontmatter.ts"
 import { BRAND, BRAND_NAME } from "./brand.ts"
 import { Footer, type FooterProps } from "./Footer.tsx"
-import { createNotify, UPDATE_NOTICE_DISPLAY_MS, type Notice } from "./notice.ts"
+import {
+	createNotify,
+	READER_FILE_NOTICE_DISPLAY_MS,
+	UPDATE_NOTICE_DISPLAY_MS,
+	type Notice,
+} from "./notice.ts"
 import { Header } from "./Header.tsx"
-import { readerDiskStatusText, type ReaderDiskStatus } from "./readerDiskStatus.ts"
+import { notifyReaderFileChange, type ReaderFileChange } from "./readerFileChange.ts"
 import { copyTextToClipboard } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import {
@@ -146,6 +151,9 @@ export interface BrowserProps {
 	/** Display time (ms) for the update Info Notice. Exposed so tests can use a
 	 *  small value instead of sleeping for the production 10s window. */
 	readonly updateNoticeDisplayMs?: number
+	/** Display time (ms) for the Notice about a change to the Reader File on disk. Exposed so
+	 *  tests can use a short value. */
+	readonly readerFileNoticeDisplayMs?: number
 	/** Test seam: Notices stay up until replaced instead of clearing themselves. */
 	readonly disableNoticeAutoClear?: boolean
 	/** Test seam: fires once the File Navigator finishes its initial scan. */
@@ -286,6 +294,7 @@ export const Browser = ({
 	copyToClipboard = copyTextToClipboard,
 	updateNotice = null,
 	updateNoticeDisplayMs = UPDATE_NOTICE_DISPLAY_MS,
+	readerFileNoticeDisplayMs = READER_FILE_NOTICE_DISPLAY_MS,
 	disableNoticeAutoClear = false,
 	onNavigatorIdle,
 	onToggleAll,
@@ -349,13 +358,22 @@ export const Browser = ({
 	const loadedRef = useRef(loaded)
 	loadedRef.current = loaded
 	const [error, setError] = useState<string | null>(null)
-	// The disk status line: what the reader says about its file on disk. The reader keeps the text it
-	// shows until the user asks for the new one (see `checkReaderFileOnDisk`).
-	const [diskStatus, setDiskStatusState] = useState<ReaderDiskStatus | null>(null)
-	const diskStatusRef = useRef(diskStatus)
-	const setDiskStatus = (next: ReaderDiskStatus | null): void => {
-		diskStatusRef.current = next
-		setDiskStatusState(next)
+	// How the reader's file on disk differs from the text the reader shows. The reader keeps its text
+	// until the user asks for the new one (see `checkReaderFileOnDisk`); a Notice says what happened.
+	const [readerFileChange, setReaderFileChangeState] = useState<ReaderFileChange | null>(null)
+	const readerFileChangeRef = useRef(readerFileChange)
+	// Counts the times the Notice should show: a new change, or the terminal regaining focus while
+	// the text is still out of date. The same change seen again (rapid saves) shows nothing new.
+	const [readerFileNoticeWanted, setReaderFileNoticeWanted] = useState(0)
+	const showReaderFileNoticeAgainRef = useRef(false)
+	const setReaderFileChange = (next: ReaderFileChange | null): void => {
+		const previous = readerFileChangeRef.current
+		const again = showReaderFileNoticeAgainRef.current
+		showReaderFileNoticeAgainRef.current = false
+		readerFileChangeRef.current = next
+		setReaderFileChangeState(next)
+		if (next !== null && (again || previous?.path !== next.path || previous.kind !== next.kind))
+			setReaderFileNoticeWanted((count) => count + 1)
 	}
 	const readFileRef = useRef(readFile)
 	readFileRef.current = readFile
@@ -413,9 +431,9 @@ export const Browser = ({
 	}
 	// Each check of the reader's file on disk takes a number; only the newest may set the status.
 	const diskCheckRef = useRef(0)
-	const clearDiskStatus = (): void => {
+	const clearReaderFileChange = (): void => {
 		diskCheckRef.current += 1
-		setDiskStatus(null)
+		setReaderFileChange(null)
 	}
 	const reselectingHeldReaderRef = useRef(false)
 	// The source of a rename made with `R`, which moves the reader's file on purpose.
@@ -556,17 +574,17 @@ export const Browser = ({
 						reselectingHeldReaderRef.current = false
 					}
 				}
-				setDiskStatus(text === loadedRef.current!.content ? null : { path, kind: "changed" })
+				setReaderFileChange(text === loadedRef.current!.content ? null : { path, kind: "changed" })
 			},
 			(err: unknown) => {
 				if (!current()) return
-				setDiskStatus({ path, kind: isMissingFileError(err) ? "missing" : "unreadable" })
+				setReaderFileChange({ path, kind: isMissingFileError(err) ? "missing" : "unreadable" })
 			},
 		)
 	}
-	/** Load the reader's file again if the disk status line says its text is out of date. */
+	/** Load the reader's file again if its text on screen is out of date. */
 	const reloadIfChangedOnDisk = (path: string): void => {
-		const kind = diskStatusRef.current?.kind
+		const kind = readerFileChangeRef.current?.kind
 		if (path === activeReaderPathRef.current && (kind === "changed" || kind === "unreadable"))
 			requestReaderRead(path)
 	}
@@ -579,7 +597,7 @@ export const Browser = ({
 		setLoaded(loadedRef.current)
 		setError(null)
 		const checkedMeanwhile = diskCheckRef.current !== checkAtRead
-		clearDiskStatus()
+		clearReaderFileChange()
 		if (checkedMeanwhile) checkReaderFileOnDisk(path)
 	}
 	/** A rename made with `R` moves the reader's file on purpose: the reader follows it, once. */
@@ -709,7 +727,7 @@ export const Browser = ({
 		activeReaderPathRef.current = null
 		ownRenameSourceRef.current = null
 		holdReader(null)
-		clearDiskStatus()
+		clearReaderFileChange()
 		setRenderedPath(null)
 		setReaderRequest(null)
 		setLoaded(null)
@@ -728,7 +746,11 @@ export const Browser = ({
 	useEffect(() => {
 		const onTerminalFocus = () => {
 			const path = activeReaderPathRef.current
-			if (path !== null) checkReaderFileOnDisk(path)
+			if (path === null) return
+			// Someone coming back may have missed the Notice: if the text is still out of date, show it
+			// again.
+			showReaderFileNoticeAgainRef.current = true
+			checkReaderFileOnDisk(path)
 		}
 		renderer.on("focus", onTerminalFocus)
 		return () => {
@@ -802,6 +824,36 @@ export const Browser = ({
 		updateNoticeSeenRef.current = updateNotice
 		notify.info(updateNotice, { displayMs: updateNoticeDisplayMs })
 	}, [noticeShowing, updateNotice, updateNoticeDisplayMs])
+
+	// The Notice about a change to the reader's file on disk (DESIGN.md §7.7). The change can come at
+	// any moment and a Notice closes overlays, so it waits while an overlay or the filter is open, and
+	// while another Notice shows. Then it shows only if the text on screen is still out of date. Once
+	// the text is up to date, or the reader shows another file, the Notice goes.
+	const readerFileNoticeRef = useRef<Notice | null>(null)
+	const readerFileNoticeShownRef = useRef(0)
+	const overlayOrFilterOpen = floatingOverlay.kind !== "none" || (filterOpen && focus === "sidebar")
+	useEffect(() => {
+		const change = readerFileChange?.path === renderedPath ? readerFileChange : null
+		const ours = notice !== null && notice === readerFileNoticeRef.current
+		if (change === null) {
+			readerFileNoticeShownRef.current = readerFileNoticeWanted
+			if (ours) setNotice(null)
+			return
+		}
+		if (readerFileNoticeShownRef.current === readerFileNoticeWanted) return
+		if (overlayOrFilterOpen || (notice !== null && !ours)) return
+		readerFileNoticeShownRef.current = readerFileNoticeWanted
+		const show = createNotify((next) => {
+			readerFileNoticeRef.current = next
+			setNotice(next)
+		})
+		notifyReaderFileChange(
+			show,
+			relative(root, change.path),
+			change.kind,
+			readerFileNoticeDisplayMs,
+		)
+	}, [readerFileChange, readerFileNoticeWanted, renderedPath, notice, overlayOrFilterOpen])
 
 	const rememberAppearance = (op: Promise<void>) => {
 		void op.catch((err) => {
@@ -909,7 +961,7 @@ export const Browser = ({
 		if (target === renderedPath) return
 		const timer = setTimeout(() => {
 			const epoch = advanceReaderEpoch()
-			clearDiskStatus()
+			clearReaderFileChange()
 			activeReaderPathRef.current = target
 			setRenderedPath(target)
 			if (target) requestReaderRead(target, epoch)
@@ -1062,7 +1114,8 @@ export const Browser = ({
 				} catch (err) {
 					if (epoch !== readerEpochRef.current || file.absolutePath !== activeReaderPathRef.current)
 						return
-					if (isMissingFileError(err)) setDiskStatus({ path: file.absolutePath, kind: "missing" })
+					if (isMissingFileError(err))
+						setReaderFileChange({ path: file.absolutePath, kind: "missing" })
 					else notify.error(`reload failed: ${String(err)}`)
 				}
 			}
@@ -1888,18 +1941,6 @@ export const Browser = ({
 								opacity: readerActive ? 1 : INACTIVE_PANE_OPACITY,
 							}}
 						>
-							{diskStatus !== null && diskStatus.path === renderedPath && !error && (
-								<text
-									content={readerDiskStatusText(relative(root, diskStatus.path), diskStatus.kind)}
-									wrapMode="word"
-									style={{
-										...readerColumnStyle,
-										flexShrink: 0,
-										marginBottom: 1,
-										fg: colors.text.feedback.warning.base,
-									}}
-								/>
-							)}
 							{error ? (
 								<text content={error} style={{ fg: colors.text.feedback.error.base }} />
 							) : !renderedPath ? (

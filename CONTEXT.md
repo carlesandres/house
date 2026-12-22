@@ -69,16 +69,12 @@ A typed catalog entry whose initial value is resolved from CLI, env, file, or de
 _Avoid_: Setting, config key (when meaning the live typed value), preference
 
 **Notice**:
-A short message in the footer that clears itself after a default display time. Every Notice has a kind: Success Notice, Error Notice or Info Notice. One Notice shows at a time; a new one replaces it.
+A short message in the footer that clears itself after a default display time. Every Notice has a kind: Success Notice, Error Notice or Info Notice. One Notice shows at a time; a new one replaces it, except one the user didn't cause (the update nudge, a change to the Reader File on disk), which waits for the one showing.
 _Avoid_: Toast, status message, flash, footer notice, footer message
 
 **Reader File**:
 The file whose text the Reader shows. It is the selected file, except while a file that left the list outside house is kept in the Reader until the user moves on.
 _Avoid_: Open file (that is the command), current file
-
-**Disk Status Line**:
-The line above the Reader's text saying that the Reader File changed on disk, was deleted or moved, or can't be read. It is not a Notice: it stays until the Reader shows other text, and it closes no overlay.
-_Avoid_: Notice, banner, file-changed notice
 
 **Success Notice**:
 A Notice saying that an action finished, e.g. `created notes.md` or `opened in vim · set $EDITOR to choose your editor`.
@@ -115,7 +111,8 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 - Every asynchronous user action (open in editor, **New file**, **Rename**, copy, serve) ends with a
   **Success Notice** or an **Error Notice**. Changing an **Option** such as the theme shows an
   **Info Notice**.
-- All **Notices** share one display time; only the update-available **Info Notice** stays longer.
+- All **Notices** share one display time; only the update-available **Info Notice** and the **Notice** about a change to the **Reader File** on disk stay longer.
+- The Reader shows only the **Reader File**'s content; news about that file on disk is a **Notice**, never a line in the Reader.
 - Errors inside an open prompt stay in the prompt's status line, not in a **Notice**: a **Notice**
   closes floating overlays.
 
