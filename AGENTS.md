@@ -18,7 +18,7 @@ Notes for AI assistants (and humans) working in this repo. This file is about *t
 
 - Format: **tabs, no semicolons, 100-col, trailing commas** (see `.oxfmtrc.json`). `bun run format` writes; CI gates on `format:check`.
 - Lint: every workspace `lint` script loads the root `.oxlintrc.json`, which adds `import/no-cycle` as an error to oxlint's defaults (DESIGN.md §10.3). Break a cycle by moving the shared code into a module both sides import.
-- Merging: `main` only accepts a PR whose branch is up to date with `main`, whose required checks pass (`check`, both `npm-install-smoke` jobs and all four `smoke <target>` jobs). `main` takes squash merges only, and GitHub signs the squash commit, so branch commits need no signature. A PR that shows `BEHIND` (`gh pr view <n> --json mergeStateStatus`) is not ready: bring it current by merging `origin/main` into the branch (not a rebase, which would need a force-push), then wait for CI to pass again. The pre-push hook blocks pushing a stale branch. The version PR (`changeset-release/main`) is the exception: `release.yml` rebuilds it on every push to `main`; never push to it.
+- Merging: `main` only accepts a PR whose branch is up to date with `main`, whose required checks pass (`check`, `pr-pictures`, both `npm-install-smoke` jobs and all four `smoke <target>` jobs). `main` takes squash merges only, and GitHub signs the squash commit, so branch commits need no signature. A PR that shows `BEHIND` (`gh pr view <n> --json mergeStateStatus`) is not ready: bring it current by merging `origin/main` into the branch (not a rebase, which would need a force-push), then wait for CI to pass again. The pre-push hook blocks pushing a stale branch. The version PR (`changeset-release/main`) is the exception: `release.yml` rebuilds it on every push to `main`; never push to it.
 - Test root: the root `bunfig.toml` pins `[test] root = "apps/house/test"` so direct `bun test` stays inside the app. `bun run test` runs each workspace package's tests through Turbo.
 - Scalar options (CLI + env + file initial values) are declared in `apps/house/src/config/options.ts` via `@house/options`. Add the spec there and thread layers through `loadConfig`. Browser holds a session for runtime wrap/theme/tone; file-policy keys persist via `persistHouseOption`. Do not add per-key parse helpers for catalog keys. Lists (`show`, `extensions`) stay on Effect Config. The package itself stays agnostic of TOML, Commander, and Effect ConfigProvider.
 - `TODO(revisit: <topic>)` markers in source point back at `DESIGN.md` §12. `grep -r 'TODO(revisit:' apps/house/src/` lists them.
@@ -31,7 +31,7 @@ Notes for AI assistants (and humans) working in this repo. This file is about *t
 
 ## Headless test pattern
 
-`testRender` + `captureCharFrame` + `mockInput` (see `apps/house/test/browser.test.tsx`). When asserting on `<markdown>` body content, prefer stable surfaces (border titles, sidebar rows) — the markdown body has first-frame quirks under headless render. Some keys (Escape) need a ~60ms wait after press for opentui's parser to disambiguate `\x1b`.
+`testRender` + `captureCharFrame` + `mockInput` (see the `apps/house/test/browser-*.test.tsx` files and `apps/house/test/helpers/browser.ts`). When asserting on `<markdown>` body content, prefer stable surfaces (border titles, sidebar rows) — the markdown body has first-frame quirks under headless render. Some keys (Escape) need a ~60ms wait after press for opentui's parser to disambiguate `\x1b`.
 
 For deeper output validation (styled spans, async highlight pipelines, intermediate frames) use `captureSpans()`, `renderer.idle()`, `MockTreeSitterClient`, and `TestRecorder` — all from `@opentui/core/testing`. Worked example: `apps/house/test/markdown-codeblock.test.tsx`. Full notes in `CONTRIBUTING.md` under "Validating rendered output deeper than text". Don't reach for PTY-based testing when `captureSpans` can check the result. The exception is raw escape output that the in-process renderer doesn't model, such as OSC 8 hyperlinks: `apps/house/test/pty/markdown-links.test.ts` reads the bytes house writes to the terminal.
 
@@ -45,7 +45,7 @@ OpenTUI sends a frame over several event-loop turns, and `captureCharFrame()` or
 
 ## termctrl
 
-`termctrl` is available locally and is useful for debugging or testing terminal behavior outside the headless render harness. Use it to start persistent PTY sessions, send ordered input, wait for visible text, inspect the current screen, capture logs/screens, and export session videos when reproducing TUI issues or documenting behavior. When you need to explore its capabilities or exact flags, start with `termctrl --help` and then inspect the relevant subcommand help.
+`termctrl` is available locally and is useful for debugging or testing terminal behavior outside the headless render harness. Use it to start persistent PTY sessions, send ordered input, wait for visible text, inspect the current screen, capture logs/screens, and export session videos when reproducing TUI issues. Record the README demo with `bun run record-demo` (VHS) instead; see "Demo recordings" in `CONTRIBUTING.md`. When you need to explore its capabilities or exact flags, start with `termctrl --help` and then inspect the relevant subcommand help.
 
 ## Local commands
 
