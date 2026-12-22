@@ -4,12 +4,13 @@
  * side. The reader must keep the text it showed, and a Notice in the footer says that the file
  * changed on disk.
  *
- * The editors cover the ways editors save:
+ * The tests cover the ways editors save:
  * - vim, writing into the file (its default for files under /tmp, which `backupskip` lists);
  * - vim with `backupskip` empty, its default elsewhere: it renames the file to a backup and writes
  *   a new file under the old name;
  * - nano, writing into the file;
- * - kakoune with `writemethod=replace`: it writes a temporary file and renames it over the file.
+ * - writing a temporary file in the same folder and renaming it over the file, as many editors do.
+ *   Neither vim nor nano can be set to save that way, so the test does that save itself.
  *
  * In CI a missing editor fails the test. Elsewhere it is skipped, with a message.
  *
@@ -158,7 +159,11 @@ async function screenRows(house: Session): Promise<{ above: string; footer: stri
  * The reader kept its text and a Notice in the footer says the file changed. When `before` is
  * given (the rows above the footer before the change), nothing above the footer changed.
  */
-async function expectKeptWithNotice(house: Session, marker: string, before?: string): Promise<void> {
+async function expectKeptWithNotice(
+	house: Session,
+	marker: string,
+	before?: string,
+): Promise<void> {
 	await house.waitForText(CHANGED, { timeout: 15_000 })
 	const screen = await screenRows(house)
 	expect(screen.footer).toMatch(CHANGED)
@@ -222,19 +227,6 @@ const editors: readonly EditorCase[] = [
 		},
 		keepsInode: true,
 	},
-	{
-		name: "kakoune, writing a temporary file and renaming it over the file",
-		command: "kak",
-		args: (note) => ["-n", "-e", "set-option global writemethod replace", note],
-		save: async (kak, marker) => {
-			await kak.type("geo")
-			await kak.type(marker)
-			await kak.press("esc")
-			await kak.type(":w")
-			await kak.press("enter")
-		},
-		keepsInode: false,
-	},
 ]
 
 describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", () => {
@@ -258,6 +250,23 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 			},
 		)
 	}
+
+	test("a temporary file renamed over the Reader File: the reader keeps its text and a Notice says the file changed", async () => {
+		const vault = makeVault()
+		const house = await launchHouse(vault)
+		const before = (await screenRows(house)).above
+		const inodeBefore = statSync(vault.note).ino
+
+		const marker = "ADDED BY A RENAME"
+		const temporary = join(vault.dir, ".note.md.save-tmp")
+		writeFileSync(temporary, `# Note\n\n${ORIGINAL}\n${marker}\n`)
+		renameSync(temporary, vault.note)
+		expect(readFileSync(vault.note, "utf8")).toContain(marker)
+		expect(statSync(vault.note).ino).not.toBe(inodeBefore)
+
+		await expectKeptWithNotice(house, marker, before)
+		await expectOpenAgainLoads(house, marker)
+	})
 
 	withEditor("vim")("rapid saves in vim draw the Notice once", async () => {
 		const vault = makeVault()
