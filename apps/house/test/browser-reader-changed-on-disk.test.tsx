@@ -399,4 +399,88 @@ describe("Browser — the reader's file changes on disk", () => {
 		expect(frame).toContain("VERSION 2")
 		expect(frame).not.toContain("can't be read")
 	})
+
+	test("a rename made in house shows no line when its prompt is closed before the rename ends", async () => {
+		const renameStarted = deferred<void>()
+		const finishRename = deferred<void>()
+		const { root, aPath, watcher } = await openA({
+			renameFile: async () => {
+				renameStarted.resolve()
+				await finishRename.promise
+				await rename(aPath, join(root, "c.md"))
+				return { ok: true, from: aPath, to: join(root, "c.md") }
+			},
+		})
+		await act(async () => setup!.mockInput.pressKey("r", { shift: true }))
+		await settleBrowser()
+		await act(async () => {
+			for (let i = 0; i < "a.md".length; i++) setup!.mockInput.pressBackspace()
+			setup!.mockInput.pressKey("c")
+			setup!.mockInput.pressEnter()
+		})
+		await act(async () => renameStarted.promise)
+		// The user closes the prompt while the rename is still running.
+		await act(async () => setup!.mockInput.pressEscape())
+		const closed = await waitForFrame((current) => !current.includes("esc cancel"))
+		expect(closed).not.toContain("esc cancel")
+		await act(async () => finishRename.resolve())
+		await waitForCondition(() => existsSync(join(root, "c.md")), "the rename")
+		watcher.emit([
+			{ type: "delete", path: aPath },
+			{ type: "create", path: join(root, "c.md") },
+		])
+
+		const frame = await waitForFrame((current) => !readerTitleContains(current, "a.md"))
+		expect(readerTitleContains(frame, "a.md")).toBe(false)
+		expect(frame).not.toContain("deleted or moved")
+	})
+
+	test("a file saved by renaming it away stays in the reader while the list catches up", async () => {
+		const root = makeFiles(["a.md", "b.md"])
+		const aPath = join(root, "a.md")
+		const watcher = installFakeWatcher()
+		const reads: Array<ReturnType<typeof deferred<string>>> = []
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					watch
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					readFile={(path) => {
+						const read = deferred<string>()
+						if (path === aPath) reads.push(read)
+						else read.resolve("TEXT OF B")
+						return read.promise
+					}}
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForCondition(() => reads.length === 1 && watcher.callbacks.size === 1, "first read")
+		await act(async () => reads[0]!.resolve("VERSION 1"))
+		expect(await waitForFrameContaining("VERSION 1")).toContain("VERSION 1")
+
+		// The list rescans in the gap of the save: a.md is gone, so the reader keeps it and checks it.
+		await rename(aPath, `${aPath}~`)
+		watcher.emit([{ type: "delete", path: aPath }])
+		await waitForCondition(() => reads.length === 2, "check of the kept file")
+		// By the time the check reads it, the new a.md is on disk, but the list doesn't have it yet.
+		await writeFile(aPath, "VERSION 2")
+		await rm(`${aPath}~`)
+		await act(async () => reads[1]!.resolve("VERSION 2"))
+		await settleBrowser(300)
+		const waiting = setup!.captureCharFrame()
+		expect(readerTitleContains(waiting, "a.md")).toBe(true)
+		expect(waiting).toContain("VERSION 1")
+		expect(waiting).not.toContain("TEXT OF B")
+
+		// The list catches up: a.md is selected again, with the line.
+		watcher.emit([{ type: "create", path: aPath }])
+		await waitForCondition(() => reads.length === 3, "check after a.md is back")
+		await act(async () => reads[2]!.resolve("VERSION 2"))
+		const frame = await waitForFrameContaining("a.md changed on disk")
+		expect(frame).toContain("a.md changed on disk")
+		expect(frame).toContain("VERSION 1")
+	})
 })

@@ -543,13 +543,12 @@ export const Browser = ({
 		readFileRef.current(path).then(
 			(text) => {
 				if (!current()) return
-				if (heldReaderRef.current === path) {
-					// The file is back, as after a save that renames the old file away: select it
-					// again, unless it no longer belongs in the list.
-					if (!navigator.getSnapshot().files.some((entry) => entry.absolutePath === path)) {
-						holdReader(null)
-						return
-					}
+				// The file is back, as after a save that renames the old file away. Once the list has
+				// it again, select it; until then, keep it (the effect on the files checks it again).
+				if (
+					heldReaderRef.current === path &&
+					navigator.getSnapshot().files.some((entry) => entry.absolutePath === path)
+				) {
 					reselectingHeldReaderRef.current = true
 					try {
 						navigator.selectPath(path)
@@ -877,6 +876,14 @@ export const Browser = ({
 		if (snapshot.selectedFile?.absolutePath !== target) return
 		clearPendingSelection()
 	}, [displayedFiles, liveSnapshot.files])
+
+	// A rename made with `R` is done once the list no longer has its old path; from then on, a change
+	// at that path is an outside one.
+	useEffect(() => {
+		const source = ownRenameSourceRef.current
+		if (source !== null && !liveSnapshot.files.some((file) => file.absolutePath === source))
+			ownRenameSourceRef.current = null
+	}, [liveSnapshot.files])
 
 	// A file the reader kept after it left the list is back (a save that renamed the old file away,
 	// or a file put back): look at it again.
@@ -1216,6 +1223,7 @@ export const Browser = ({
 		const sourcePath = target.absolutePath
 		void (async () => {
 			ownRenameSourceRef.current = sourcePath
+			let moved = false
 			try {
 				const renamed = await renameFile({
 					discoveryRoot: root,
@@ -1223,6 +1231,7 @@ export const Browser = ({
 					parentDir: target.parentDir,
 					newBasename: resolved.basename,
 				})
+				moved = renamed.ok && !renamed.noop
 				if (!mountedRef.current) return
 				if (renamed.ok && !renamed.noop) {
 					retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
@@ -1266,8 +1275,9 @@ export const Browser = ({
 					timeoutNotice: `renamed to ${resolved.basename}, but it isn't in the file list`,
 				})
 			} finally {
-				// However the rename ends, a later change at the old path is an outside one.
-				if (ownRenameSourceRef.current === sourcePath) ownRenameSourceRef.current = null
+				// Nothing moved, so the old path will not leave the list: drop the mark now. A moved
+				// file's mark goes once the list drops the old path (see the effect on the files).
+				if (!moved && ownRenameSourceRef.current === sourcePath) ownRenameSourceRef.current = null
 			}
 		})()
 	}
