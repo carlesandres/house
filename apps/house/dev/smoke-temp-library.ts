@@ -51,7 +51,7 @@ export const checkTempLibraries = async (
 			const decoder = new TextDecoder()
 			const drawn = Promise.withResolvers<void>()
 			let output = ""
-			const proc = Bun.spawn([binary, "--no-update-check", "--root", root], {
+			const proc = Bun.spawn([binary, "--no-update-check"], {
 				cwd: root,
 				env: { ...env, TERM: "xterm-256color", TMPDIR: folder, BUN_TMPDIR: folder },
 				terminal: {

@@ -32,13 +32,11 @@ const open = async (
 	file: string,
 	{
 		cwd = dir,
-		cliRoot = null,
 		defaultRoot = "cwd",
 		show = [],
 		extensions = [],
 	}: {
 		cwd?: string
-		cliRoot?: string | null
 		defaultRoot?: "cwd" | "git"
 		show?: readonly ShowCategory[]
 		extensions?: readonly string[]
@@ -47,8 +45,7 @@ const open = async (
 	resolveOpenTarget({
 		file,
 		cwd,
-		cliRoot,
-		discoveryRoot: await resolveDiscoveryRoot({ cliRoot, defaultRoot, cwd }),
+		discoveryRoot: await resolveDiscoveryRoot({ folder: null, defaultRoot, cwd }),
 		show,
 		extensions,
 	})
@@ -75,29 +72,14 @@ describe("resolveOpenTarget — which folder house browses", () => {
 		})
 	})
 
-	test("a file inside --root keeps --root", async () => {
-		await touch("docs/guide/a.md")
-		expect(await open("docs/guide/a.md", { cliRoot: "docs" })).toEqual({
-			root: join(dir, "docs"),
-			path: join(dir, "docs/guide/a.md"),
-		})
-	})
-
 	test("a name that starts with two dots is still inside the root", async () => {
 		await touch("..drafts/a.md", "..b.md")
 		for (const rel of ["..drafts/a.md", "..b.md"]) {
-			expect(await open(rel, { cliRoot: ".", show: ["hidden"] })).toEqual({
+			expect(await open(rel, { show: ["hidden"] })).toEqual({
 				root: dir,
 				path: join(dir, rel),
 			})
 		}
-	})
-
-	test("a file outside --root is an error", async () => {
-		await touch("docs/a.md", "notes/b.md")
-		expect(await open("notes/b.md", { cliRoot: "docs" })).toEqual({
-			error: 'cannot open "notes/b.md": it is outside --root "docs"',
-		})
 	})
 
 	test('defaultRoot = "git" browses the repo when the file is inside it', async () => {
@@ -198,9 +180,6 @@ describe("resolveOpenTarget — files house can't list", () => {
 				root: join(cwd, "linked"),
 				path: join(cwd, "linked/notes.md"),
 			})
-			expect(await open("linked/notes.md", { cwd, cliRoot: "." })).toEqual({
-				error: 'cannot open "linked/notes.md": a link on its path leads outside --root "."',
-			})
 		},
 	)
 
@@ -231,22 +210,44 @@ describe("resolveOpenTarget — files house can't list", () => {
 		expect(await open("b-link.md", { cwd })).toEqual({ root: cwd, path: join(cwd, "docs/b.md") })
 	})
 
-	test("a --root reached through a link still contains its files", async () => {
+	test("a working folder reached through a link still contains its files", async () => {
 		await touch("docs/a.md")
 		await symlink(join(dir, "docs"), join(dir, "ldocs"))
-		expect(await open("docs/a.md", { cliRoot: "ldocs" })).toEqual({
-			root: join(dir, "ldocs"),
-			path: join(dir, "ldocs/a.md"),
-		})
-		expect(await open(join(dir, "ldocs/a.md"), { cliRoot: "docs" })).toEqual({
-			root: join(dir, "docs"),
-			path: join(dir, "docs/a.md"),
-		})
+		const cwd = join(dir, "ldocs")
+		for (const file of ["a.md", join(dir, "docs/a.md")]) {
+			expect(await open(file, { cwd })).toEqual({ root: cwd, path: join(cwd, "a.md") })
+		}
 	})
 
 	test("outside a git repo nothing counts as ignored", async () => {
 		await touch("ignored.md")
 		await writeFile(join(dir, ".gitignore"), "ignored.md\n")
 		expect(await open("ignored.md")).toEqual({ root: dir, path: join(dir, "ignored.md") })
+	})
+})
+
+/** True when the temp folder's disk ignores case, as macOS's does by default. */
+const tempDiskIgnoresCase = async (): Promise<boolean> => {
+	const probe = await mkdtemp(join(tmpdir(), "house-case-"))
+	try {
+		await writeFile(join(probe, "Probe"), "")
+		return await Bun.file(join(probe, "PROBE")).exists()
+	} finally {
+		await rm(probe, { recursive: true, force: true })
+	}
+}
+
+describe.skipIf(!(await tempDiskIgnoresCase()))("resolveOpenTarget — a disk that ignores case", () => {
+	test("selects the file by the names its folders hold, inside the discovery root", async () => {
+		await touch("Notes/todo.md", "Notes/a.md")
+		expect(await open("notes/TODO.md")).toEqual({ root: dir, path: join(dir, "Notes/todo.md") })
+	})
+
+	test("selects the file by the name its folder holds, outside the discovery root", async () => {
+		await touch("Notes/todo.md", "Notes/a.md", "here/b.md")
+		expect(await open("../notes/TODO.md", { cwd: join(dir, "here") })).toEqual({
+			root: join(dir, "notes"),
+			path: join(dir, "notes/todo.md"),
+		})
 	})
 })

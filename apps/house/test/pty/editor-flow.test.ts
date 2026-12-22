@@ -80,7 +80,7 @@ async function launchHouse(
 ): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "--root", cwd],
+		args: ["run", HOUSE_ENTRY, "open", cwd],
 		cols: 80,
 		rows: 24,
 		env: {

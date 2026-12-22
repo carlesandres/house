@@ -146,7 +146,7 @@ const launch = async (
 	let output = ""
 	const shown = Promise.withResolvers<void>()
 	const started = performance.now()
-	const proc = Bun.spawn([build.path, "--no-update-check", "--root", root], {
+	const proc = Bun.spawn([build.path, "--no-update-check"], {
 		cwd: root,
 		env,
 		terminal: {

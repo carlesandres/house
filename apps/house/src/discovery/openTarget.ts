@@ -1,4 +1,4 @@
-import { lstat, realpath } from "node:fs/promises"
+import { lstat, readdir, realpath } from "node:fs/promises"
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { isIgnoredByGit } from "@house/ui/file-navigator"
 import { allowedExtensions, fileExclusion, HARD_SKIPS } from "./policy.ts"
@@ -10,31 +10,56 @@ const isBelow = (folder: string, path: string): boolean => {
 	return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
+/** How a disk that ignores case and Unicode normalization (macOS by default) compares names. */
+const folded = (name: string): string => name.normalize("NFC").toLowerCase()
+
+/**
+ * The name `folder` holds for `name`, which is what the scanner lists. On a disk that ignores case,
+ * `TODO.md` can name `todo.md`; the entry that is the same file is the one meant. A name the folder
+ * holds as typed, or one house can't check, stays as typed.
+ */
+const listedName = async (folder: string, name: string): Promise<string> => {
+	const names = await readdir(folder).catch((): string[] => [])
+	if (names.includes(name)) return name
+	const target = await lstat(join(folder, name))
+	for (const other of names.filter((other) => folded(other) === folded(name))) {
+		const entry = await lstat(join(folder, other)).catch(() => null)
+		if (entry?.dev === target.dev && entry.ino === target.ino) return other
+	}
+	return name
+}
+
+/** `rel`, a path of real folders below `folder`, with each name as the scanner lists it. */
+const listedRelative = async (folder: string, rel: string): Promise<string> => {
+	let listed = ""
+	for (const name of rel.split(sep)) {
+		listed = join(listed, await listedName(join(folder, listed), name))
+	}
+	return listed
+}
+
 /** `a, b and c`, or `a, b or c`. */
 const listOf = (items: readonly string[], last: "and" | "or"): string =>
 	items.length === 1 ? items[0]! : `${items.slice(0, -1).join(", ")} ${last} ${items.at(-1)!}`
 
 /**
  * Where `house open <file>` starts: the folder to browse and the file to select (DESIGN.md §7.4).
- * A file inside the discovery root keeps that root; one outside it browses its own folder, unless
- * `--root` was given, which is an error. So is a file the scanner would not list. Links are
- * followed to the real file, as the scanner lists real files and never a link, and "inside" is
- * decided on real paths. `file` exists and is not a folder: fast-exit checked it. Errors have no
- * `house:` prefix. The discovery root exists: `main` checks a `--root` first.
+ * A file inside the discovery root keeps that root; one outside it browses its own folder. A file
+ * the scanner would not list is an error. Links are followed to the real file, as the scanner lists
+ * real files and never a link, and "inside" is decided on real paths. Names below the root are
+ * the ones the folders hold, so `notes/TODO.md` selects `Notes/todo.md` on a disk that ignores case.
+ * `file` exists and is not a folder: fast-exit checked it. Errors have no `house:` prefix.
  */
 export const resolveOpenTarget = async ({
 	file,
 	cwd,
-	cliRoot,
 	discoveryRoot,
 	show,
 	extensions,
 }: {
 	readonly file: string
 	readonly cwd: string
-	/** `--root` as typed, or null. */
-	readonly cliRoot: string | null
-	/** The root `--root`, `defaultRoot` or the working directory gives. */
+	/** The root `defaultRoot` or the working directory gives. */
 	readonly discoveryRoot: string
 	readonly show: readonly ShowCategory[]
 	readonly extensions: readonly string[]
@@ -46,18 +71,16 @@ export const resolveOpenTarget = async ({
 	// `root` is what the navigator gets, and `path` the file as the scanner lists it: the root as
 	// given, then real folders below it, since the scanner follows no links.
 	let root = discoveryRoot
-	let path = join(discoveryRoot, relative(realDiscoveryRoot, realFile))
-	if (!isBelow(realDiscoveryRoot, realFile)) {
-		if (cliRoot !== null) {
-			const why = isBelow(discoveryRoot, typedPath)
-				? "a link on its path leads outside"
-				: "it is outside"
-			return { error: `${cannot}: ${why} --root "${cliRoot}"` }
-		}
-		// Browse the file's folder as typed, as `--root` would. Only a linked file itself, which
-		// the scanner never lists, is followed to the file it points to.
-		path = (await lstat(typedPath)).isSymbolicLink() ? realFile : typedPath
-		root = dirname(path)
+	let path: string
+	if (isBelow(realDiscoveryRoot, realFile)) {
+		const rel = await listedRelative(realDiscoveryRoot, relative(realDiscoveryRoot, realFile))
+		path = join(discoveryRoot, rel)
+	} else {
+		// Browse the file's folder as typed, as `house open <folder>` would. Only a linked file
+		// itself, which the scanner never lists, is followed to the file it points to.
+		const opened = (await lstat(typedPath)).isSymbolicLink() ? realFile : typedPath
+		root = dirname(opened)
+		path = join(root, await listedName(root, basename(opened)))
 	}
 	switch (fileExclusion({ show, extensions })(path)) {
 		case "skipped-folder":

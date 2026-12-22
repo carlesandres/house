@@ -48,7 +48,7 @@ function makeFixture(): string {
 async function launchHouse(cwd: string, extraArgs: readonly string[] = []): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, ...extraArgs, "--root", cwd],
+		args: ["run", HOUSE_ENTRY, ...extraArgs, "open", cwd],
 		cols: 80,
 		rows: 24,
 		env: {

@@ -9,6 +9,7 @@ import pkg from "../package.json" with { type: "json" }
 import { resolveBinaryPath } from "../src/cli/npm-bin.js"
 import { hostReleaseTarget } from "./release-targets.ts"
 import { checkCodeHighlighting } from "./smoke-code-highlighting.ts"
+import { checkOpenCommand } from "./smoke-open-command.ts"
 import { checkTempLibraries } from "./smoke-temp-library.ts"
 
 const mode = Bun.argv[2]
@@ -121,7 +122,7 @@ try {
 		// waitForText returns early with the exit code if the process exits first.
 		const session = await launchTerminal({
 			command: binary,
-			args: ["--no-update-check", "--root", startupRoot],
+			args: ["--no-update-check", "open", startupRoot],
 			cwd: startupRoot,
 			cols: 120,
 			rows: 24,
@@ -172,6 +173,7 @@ try {
 
 	await checkCodeHighlighting(mode, binary, artifactEnv)
 	await checkTempLibraries(mode, binary, artifactEnv)
+	await checkOpenCommand(mode, binary, artifactEnv)
 
 	const smoke = Bun.spawnSync({
 		cmd: [binary],

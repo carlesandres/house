@@ -12,7 +12,7 @@ export interface ParsedArgs {
 	readonly filter: string | null
 	/** Text starting with a dash that followed `--filter` as a separate word, or null. */
 	readonly dashFilter: string | null
-	/** Value of `--root <dir>`, or null. */
+	/** Value of `--root <dir>`, which only `house serve` takes, or null. */
 	readonly root: string | null
 	/** Value of `--theme <id>`, or null. Validated by the boot layer against the registry. */
 	readonly theme: string | null
@@ -215,10 +215,11 @@ options:
   --no-auto-hide-sidebar  keep the sidebar visible after opening a file
   --show <list>  reveal normally-skipped entries; comma-separated subset of:
                    hidden, gitignored. Use --show "" to clear.
-  --root <dir>   discovery root to walk (overrides defaultRoot config/env)
   --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)
   --order <mode> browse order: tree or recently-modified (default: recently-modified)
   --port <N>     port for house serve (default: OS-assigned)
+  --root <dir>   house serve only: folder the preview may load images and videos from
+                   (default: the file's folder)
   -h, --help     show this help and exit
   -v, --version  print version and exit
   --config-path  print path to the config file and exit
@@ -227,7 +228,8 @@ options:
 
 examples:
   house --filter README.md
-  house --root docs
+  house open docs
+  house open docs --filter guide
   house serve README.md
   house upgrade
 

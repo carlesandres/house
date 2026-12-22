@@ -36,9 +36,8 @@ describe("standalone entrypoint", () => {
 
 	test.each([
 		["alone", ["update"], "update"],
-		["naming a folder", ["src"], "src"],
 		["before a flag", ["docs", "--wrap"], "docs"],
-		["after a flag's value", ["--root", "src", "docs"], "docs"],
+		["after a flag's value", ["--theme", "nord", "docs"], "docs"],
 		["after a boolean flag", ["--wrap", "docs"], "docs"],
 		["after --filter's value", ["--filter", "a", "b"], "b"],
 		["after --", ["--", "docs"], "docs"],
@@ -65,6 +64,44 @@ describe("standalone entrypoint", () => {
 		expect(result.stdout).toBe("")
 		expect(result.stderr).toBe(
 			`house: unknown command "${file}"; to open that file, use house open "${file}"\n`,
+		)
+	})
+
+	test.each([
+		[["src"], "src"],
+		[["./src/"], "./src/"],
+		[["--wrap", "test"], "test"],
+	])("suggests house open for a bare word that names a folder: %j", (argv, folder) => {
+		const result = runStandalone(...argv)
+
+		expect(result.exitCode).toBe(2)
+		expect(result.stdout).toBe("")
+		expect(result.stderr).toBe(
+			`house: unknown command "${folder}"; to browse that folder, use house open "${folder}"\n`,
+		)
+	})
+
+	test.each([
+		[["--root", "docs"], 'house open "docs"'],
+		[["--root=docs"], 'house open "docs"'],
+		[["--root", "docs", "--filter", "a"], 'house open "docs"'],
+		[["--root"], "house open <folder>"],
+		[["--root="], "house open <folder>"],
+		[["--root", "--wrap"], "house open <folder>"],
+		[["--help", "--root", "src"], 'house open "src"'],
+		[["--version", "--root", "src"], 'house open "src"'],
+		[["open", "package.json", "--root", "src"], 'house open "src"'],
+		[["open", "src", "--root", "src"], 'house open "src"'],
+		[["--root", "src", "open"], 'house open "src"'],
+		[["upgrade", "--root", "src"], 'house open "src"'],
+		[["src", "--root", "src"], 'house open "src"'],
+	])("points the removed --root flag to house open: %j", (argv, command) => {
+		const result = runStandalone(...argv)
+
+		expect(result.exitCode).toBe(2)
+		expect(result.stdout).toBe("")
+		expect(result.stderr).toBe(
+			`house: --root was removed; to browse a folder, use ${command}\n`,
 		)
 	})
 
@@ -177,6 +214,18 @@ describe("standalone entrypoint", () => {
 		expect(result.stderr).toBe('house: cannot serve "missing.md": there is no such file\n')
 	})
 
+	test("serve still takes --root, before or after the command word", () => {
+		for (const argv of [
+			["serve", "missing.md", "--root", "src"],
+			["--root", "src", "serve", "missing.md"],
+		]) {
+			const result = runStandalone(...argv)
+
+			expect(result.exitCode).toBe(2)
+			expect(result.stderr).toBe('house: cannot serve "missing.md": there is no such file\n')
+		}
+	})
+
 	test("serve takes one file", () => {
 		const result = runStandalone("serve", "package.json", "README.md")
 
@@ -205,54 +254,92 @@ describe("standalone entrypoint", () => {
 		const result = runStandalone("--help")
 
 		expect(result.stdout).toContain(`  house upgrade\n  ${SERVE_USAGE}\n`)
-		expect(result.stdout).toContain("  serve <file>   preview a file as HTML in the browser")
+		expect(result.stdout).toContain("  serve <file>        preview a file as HTML in the browser")
 		expect(result.stdout).not.toContain("--serve")
 	})
 
-	const OPEN_USAGE = "house open <file> [options]"
+	const OPEN_USAGE = "house open <file|folder> [options]"
 
-	test.each([[["open"]], [["open", ""]], [["open", "--wrap"]], [["--root", "src", "open"]]])(
-		"open without a file says how to give one: %j",
+	test.each([[["open"]], [["open", ""]], [["open", "--wrap"]], [["--theme", "nord", "open"]]])(
+		"open without a file or folder says how to give one: %j",
 		(argv) => {
 			const result = runStandalone(...argv)
 
 			expect(result.exitCode).toBe(2)
 			expect(result.stdout).toBe("")
-			expect(result.stderr).toBe(`house: open needs a file: ${OPEN_USAGE}\n`)
+			expect(result.stderr).toBe(`house: open needs a file or folder: ${OPEN_USAGE}\n`)
 		},
 	)
 
-	test("open refuses a folder and points to --root", () => {
-		const result = runStandalone("open", "src")
+	test.each([["missing.md"], ["missing"], ["src/missing/"]])(
+		"open refuses a path that does not exist: %s",
+		(path) => {
+			const result = runStandalone("open", path)
+
+			expect(result.exitCode).toBe(2)
+			expect(result.stdout).toBe("")
+			expect(result.stderr).toBe(
+				`house: cannot open "${path}": there is no such file or folder\n`,
+			)
+		},
+	)
+
+	test.each([[["open", "CHANGELOG.md", "package.json"]], [["open", "src", "test"]]])(
+		"open takes one file or folder: %j",
+		(argv) => {
+			const result = runStandalone(...argv)
+
+			expect(result.exitCode).toBe(2)
+			expect(result.stdout).toBe("")
+			expect(result.stderr).toBe(
+				`house: open takes one file or folder, not also "${argv[2]}": ${OPEN_USAGE}\n`,
+			)
+		},
+	)
+
+	test.each([
+		[["open", "CHANGELOG.md", "--filter", "x"]],
+		[["open", "--filter=x", "CHANGELOG.md"]],
+		[["open", "CHANGELOG.md", "--filter"]],
+	])("open refuses --filter with a file: %j", (argv) => {
+		const result = runStandalone(...argv)
 
 		expect(result.exitCode).toBe(2)
 		expect(result.stdout).toBe("")
 		expect(result.stderr).toBe(
-			'house: cannot open "src": it is a folder, not a file; to browse it, use --root "src"\n',
+			'house: open takes --filter only with a folder, and "CHANGELOG.md" is a file\n',
 		)
 	})
 
-	test("open refuses a file that does not exist", () => {
-		const result = runStandalone("open", "missing.md")
+	test.each([[["open", "src", "--filter"]], [["open", "src", "--filter", "--wrap"]]])(
+		"open with a folder still needs text after --filter: %j",
+		(argv) => {
+			const result = runStandalone(...argv)
+
+			expect(result.exitCode).toBe(2)
+			expect(result.stdout).toBe("")
+			expect(result.stderr).toBe("house: --filter requires text to filter by\n")
+		},
+	)
+
+	test.each([
+		[["open", "CHANGELOG.md", "--wrap", "--no-wrap"], "--wrap and --no-wrap cannot be used together"],
+		[
+			["open", "src", "--auto-hide-sidebar", "--no-auto-hide-sidebar"],
+			"--auto-hide-sidebar and --no-auto-hide-sidebar cannot be used together",
+		],
+		[["open", "src", "--width"], "--width requires a positive integer"],
+	])("open checks the terminal interface's options as plain house does: %j", (argv, error) => {
+		const result = runStandalone(...argv)
 
 		expect(result.exitCode).toBe(2)
 		expect(result.stdout).toBe("")
-		expect(result.stderr).toBe('house: cannot open "missing.md": there is no such file\n')
-	})
-
-	test("open takes one file", () => {
-		const result = runStandalone("open", "CHANGELOG.md", "package.json")
-
-		expect(result.exitCode).toBe(2)
-		expect(result.stdout).toBe("")
-		expect(result.stderr).toBe(
-			`house: open takes one file, not also "package.json": ${OPEN_USAGE}\n`,
-		)
+		expect(result.stderr).toBe(`house: ${error}\n`)
 	})
 
 	test.each([
-		[["open", "CHANGELOG.md", "--filter", "x"], "--filter"],
 		[["open", "CHANGELOG.md", "--port", "0"], "--port"],
+		[["open", "src", "--port", "0"], "--port"],
 		[["open", "CHANGELOG.md", "--version"], "--version"],
 	])("open refuses options it does not take: %j", (argv, flag) => {
 		const result = runStandalone(...argv)
@@ -266,6 +353,13 @@ describe("standalone entrypoint", () => {
 		const result = runStandalone("--help")
 
 		expect(result.stdout).toContain(`  ${SERVE_USAGE}\n  ${OPEN_USAGE}\n`)
-		expect(result.stdout).toContain("  open <file>    open house with exactly this file shown")
+		expect(result.stdout).toContain(
+			"  open <file|folder>  open house with exactly this file in the reader, or browsing this folder\n",
+		)
+		expect(result.stdout).toContain("  house open docs --filter guide\n")
+		expect(result.stdout).toContain(
+			"  --root <dir>   house serve only: folder the preview may load images and videos from\n",
+		)
+		expect(result.stdout).not.toContain("discovery root to walk")
 	})
 })

@@ -17,8 +17,9 @@ type CommandSpec = {
 			readonly options: readonly { readonly flag: string; readonly value?: string }[]
 			/** How usage lines show the options, when listing each one would be too long. */
 			readonly optionsUsage?: string
-			/** Added to the error for a folder, to say what to do instead. */
-			readonly folderHint?: (folder: string) => string
+			/** Present when the command takes a folder instead of a file too, with the flags it
+			 *  accepts only then. */
+			readonly folder?: { readonly options: readonly { readonly flag: string }[] }
 	  }
 )
 
@@ -34,17 +35,17 @@ const commandSpecs = [
 		file: true,
 		options: [
 			{ flag: "--port", value: "N" },
+			// Not the reader's removed --root: here it sets which folder the preview may load from.
 			{ flag: "--root", value: "dir" },
 			{ flag: "--no-update-check" },
 		],
 	},
 	{
 		name: "open",
-		summary: "open house with exactly this file shown in the reader",
+		summary: "open house with exactly this file in the reader, or browsing this folder",
 		file: true,
-		// Every option of the terminal interface except --filter: open shows one exact file.
+		// Every option of the terminal interface. --filter only with a folder: a file is shown exactly.
 		options: [
-			{ flag: "--root", value: "dir" },
 			{ flag: "--theme", value: "id" },
 			{ flag: "--tone", value: "mode" },
 			{ flag: "--width", value: "N" },
@@ -60,27 +61,34 @@ const commandSpecs = [
 			{ flag: "--no-update-check" },
 		],
 		optionsUsage: "[options]",
-		folderHint: (folder: string) => `to browse it, use --root "${folder}"`,
+		folder: { options: [{ flag: "--filter" }] },
 	},
 ] as const satisfies readonly CommandSpec[]
 
-type InvocationOf<S> = S extends { readonly name: infer N; readonly file: true }
-	? { readonly name: N; readonly file: string }
-	: S extends { readonly name: infer N }
-		? { readonly name: N }
-		: never
+type InvocationOf<S> = S extends { readonly name: infer N; readonly folder: object }
+	? { readonly name: N; readonly file: string } | { readonly name: N; readonly folder: string }
+	: S extends { readonly name: infer N; readonly file: true }
+		? { readonly name: N; readonly file: string }
+		: S extends { readonly name: infer N }
+			? { readonly name: N }
+			: never
 
-/** A command line that names a command and gives it what it takes: its file, as typed, if any. */
+/** A command line that names a command and gives it what it takes: its file or folder, as typed,
+ *  if any. */
 export type CommandInvocation = InvocationOf<(typeof commandSpecs)[number]>
 
 const optionUsage = ({ flag, value }: { readonly flag: string; readonly value?: string }) =>
 	`[${value === undefined ? flag : `${flag} ${value}`}]`
 
+/** What a command takes, as usage lines show it: `<file>`, or `<file|folder>`. */
+const pathUsage = (spec: CommandSpec): string =>
+	!spec.file ? "" : spec.folder === undefined ? "<file>" : "<file|folder>"
+
 /** A command without a file takes nothing else. */
 const commandUsage = (spec: CommandSpec): string => {
 	if (!spec.file) return `house ${spec.name}`
 	const options = spec.optionsUsage ?? spec.options.map(optionUsage).join(" ")
-	return `house ${spec.name} <file> ${options}`
+	return `house ${spec.name} ${pathUsage(spec)} ${options}`
 }
 
 /** `--help`'s usage lines for the commands. */
@@ -88,7 +96,7 @@ export const commandUsageLines = commandSpecs.map(commandUsage)
 
 /** `--help`'s list of commands, one per line, with what each does. */
 export const commandSummaryLines = commandSpecs.map(
-	(spec) => `${spec.name}${spec.file ? " <file>" : ""}`.padEnd(15) + spec.summary,
+	(spec) => `${spec.name} ${pathUsage(spec)}`.trimEnd().padEnd(20) + spec.summary,
 )
 
 /** What is at `path`, or the error that stopped house from looking. */
@@ -101,8 +109,11 @@ const pathKind = (path: string): "file" | "folder" | "nothing" | Error => {
 	}
 }
 
-/** True when `path` names an existing file, for hints that suggest `house open`. */
-export const isExistingFile = (path: string): boolean => pathKind(path) === "file"
+/** What `path` names, for hints that suggest `house open`: a file, a folder, or neither. */
+export const existingKind = (path: string): "file" | "folder" | null => {
+	const kind = pathKind(path)
+	return kind === "file" || kind === "folder" ? kind : null
+}
 
 /**
  * Finds the command that `args` names and checks that the command line gives it exactly what it
@@ -123,21 +134,27 @@ export const findCommand = (args: {
 		}
 		return { error: `run "${usage}" on its own, without options or other words` }
 	}
-	const accepted = new Set(spec.options.map(({ flag }) => flag))
+	const folderOnly = new Set((spec.folder?.options ?? []).map(({ flag }) => flag))
+	const accepted = new Set([...spec.options.map(({ flag }) => flag), ...folderOnly])
 	const refused = args.flags.find((flag) => !accepted.has(flag))
 	if (refused !== undefined) return { error: `${spec.name} does not take ${refused}: ${usage}` }
-	const [file, extra] = rest
-	if (file === undefined || file === "") return { error: `${spec.name} needs a file: ${usage}` }
+	const what = spec.folder === undefined ? "file" : "file or folder"
+	const [path, extra] = rest
+	if (path === undefined || path === "") return { error: `${spec.name} needs a ${what}: ${usage}` }
 	if (extra !== undefined) {
-		return { error: `${spec.name} takes one file, not also "${extra}": ${usage}` }
+		return { error: `${spec.name} takes one ${what}, not also "${extra}": ${usage}` }
 	}
-	const kind = pathKind(file)
-	const cannot = `cannot ${spec.name} "${file}"`
-	if (kind === "folder") {
-		const hint = spec.folderHint === undefined ? "" : `; ${spec.folderHint(file)}`
-		return { error: `${cannot}: it is a folder, not a file${hint}` }
-	}
-	if (kind === "nothing") return { error: `${cannot}: there is no such file` }
+	const kind = pathKind(path)
+	const cannot = `cannot ${spec.name} "${path}"`
+	if (kind === "nothing") return { error: `${cannot}: there is no such ${what}` }
 	if (kind instanceof Error) return { error: `${cannot}: ${String(kind)}` }
-	return { name: spec.name, file } as CommandInvocation
+	if (kind === "folder") {
+		if (spec.folder === undefined) return { error: `${cannot}: it is a folder, not a file` }
+		return { name: spec.name, folder: path } as CommandInvocation
+	}
+	const folderFlag = args.flags.find((flag) => folderOnly.has(flag))
+	if (folderFlag !== undefined) {
+		return { error: `${spec.name} takes ${folderFlag} only with a folder, and "${path}" is a file` }
+	}
+	return { name: spec.name, file: path } as CommandInvocation
 }

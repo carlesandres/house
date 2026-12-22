@@ -109,7 +109,7 @@ async function launchHouse(
 ): Promise<Session> {
 	const house = await launch({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "--root", vault.dir],
+		args: ["run", HOUSE_ENTRY, "open", vault.dir],
 		cwd: vault.dir,
 		home: vault.home,
 		// Tree order lists note.md first, so it is the Reader File.
