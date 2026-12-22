@@ -297,15 +297,16 @@ describe("Browser — the reader's file changes on disk", () => {
 		}
 
 		test("if the text is up to date again when the palette closes, nothing shows", async () => {
-			const { aPath, watcher } = await openA()
+			// a.md has changed on disk; the check that will find it is waiting for its read.
+			const { aPath, watcher, reads } = await openWithHeldReads()
 			await act(async () => setup!.mockInput.pressKey("p", { ctrl: true }))
-			await waitForFrameContaining("Commands (ctrl+p)")
-			await writeFile(aPath, "SECOND TEXT OF A")
+			expect(await waitForFrameContaining("Commands (ctrl+p)")).toContain("Commands (ctrl+p)")
+			await act(async () => reads[1]!.resolve("VERSION 2"))
+			// The file goes back to the text on screen while the palette is still open.
 			watcher.emit([{ type: "update", path: aPath }])
-			await settleBrowser(300)
-			await writeFile(aPath, "FIRST TEXT OF A")
-			watcher.emit([{ type: "update", path: aPath }])
-			await settleBrowser(300)
+			await waitForCondition(() => reads.length === 3, "check after the second save")
+			await act(async () => reads[2]!.resolve("VERSION 1"))
+			expect(setup!.captureCharFrame()).toContain("Commands (ctrl+p)")
 
 			await act(async () => setup!.mockInput.pressEscape())
 			// Nothing to wait for: the Notice must not appear.
