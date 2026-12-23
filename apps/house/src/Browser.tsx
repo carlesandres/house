@@ -830,6 +830,7 @@ export const Browser = ({
 
 	// The update probe resolves whenever the network answers, so the nudge waits until no Notice is
 	// showing and never replaces feedback for a key the user just pressed; it also prints on quit.
+	// `noticeShowing` only runs the effect again when the Notice clears; it decides from `noticeRef`.
 	const noticeShowing = notice !== null
 	useEffect(() => {
 		if (!updateNotice) return
