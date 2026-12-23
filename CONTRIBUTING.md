@@ -2,11 +2,11 @@
 
 Thanks for considering a contribution. house is a small project; the bar for changes is "reads cleanly, fits the design, doesn't accidentally bind a reserved key." This doc covers the local loop and the rules that aren't obvious from the code.
 
-Read [`DESIGN.md`](./DESIGN.md) before opening a PR that adds a feature. §3 lists hard non-goals, §5.3 explains where deliberately deferred work is tracked, and §7.3 lists keys reserved for future features.
+Read [`DESIGN.md`](./DESIGN.md) before opening a PR that adds a feature. §3 lists hard non-goals, §5.3 explains where deliberately deferred work is tracked, and §7.3 lists keys reserved for future features. Don't start a deferred feature before its issue is scheduled (moved out of Backlog).
 
 Use **GitHub issues** for bugs, feature requests, design questions, and scope debates. They sync to the maintainer's Linear workspace, which tracks status and planning but isn't publicly browsable. There is no Discussions tab, no Discord, no chat. If you're not sure whether something is a bug or by design, open an issue.
 
-If you're an AI assistant pairing on this repo, also read [`AGENTS.md`](./AGENTS.md) — it's the cookbook for the moves (commands, release process, things-not-to-do).
+If you're an AI assistant pairing on this repo, also read [`AGENTS.md`](./AGENTS.md): where to read before a change, and the few rules an agent would otherwise get wrong. This file stays the reference for commands, tests and pull requests, and [`docs/releasing.md`](./docs/releasing.md) is the maintainer's release runbook.
 
 ## Local loop
 
@@ -15,6 +15,8 @@ Install [pnpm](https://pnpm.io/installation) 12 and Bun. Use the pnpm version in
 pnpm does not switch to the pinned version for you (`pmOnFail: ignore` in `pnpm-workspace.yaml`
 keeps the lockfile readable by GitHub's dependency graph), so check `pnpm --version` yourself.
 pnpm installs dependencies, and Bun runs the app, scripts and tests.
+
+Keep `pnpm-lock.yaml` a single YAML document: GitHub's dependency graph can't read pnpm 12's separate package-manager document, and Dependabot then raises no security alerts.
 
 ```bash
 pnpm install
@@ -31,13 +33,14 @@ bun run format          # write
 bun run format:check    # check (CI uses this)
 
 bun run --cwd apps/house bench:file-navigator
+bun run --cwd apps/house dev/bench-markdown.ts <dir> # Markdown rendering microbenchmark
 bun run --cwd apps/house bench:startup # time a built house to its first screen
 bun run build:standalone
 bun run --cwd apps/house smoke:preview:artifact standalone
 bun run --cwd apps/house smoke:file-navigator:standalone
 bun run --cwd apps/house smoke:file-navigator:installed # also runs the upgrade smoke test
 bun run --cwd apps/house smoke:upgrade # build house and test real npm and Bun upgrades of it
-bun run npm:pack        # stage the app package and show exactly what would ship to npm
+bun run npm:pack        # stage the app package and show exactly what would ship to npm; not root `npm pack`
 bun run verify:github   # exercise release APIs against vercel-labs/emulate
 ```
 
@@ -148,7 +151,11 @@ components live in the private `packages/ui` source package:
 
 ## Testing
 
-The headless test pattern is shown in the `apps/house/test/browser-*.test.tsx` files, which share their setup and helpers through `apps/house/test/helpers/browser.ts`. Use `testRender` + `captureCharFrame` + `mockInput`. When asserting on `<markdown>` body content, prefer asserting on stable surfaces (border titles, sidebar rows) — the markdown body has first-frame quirks in headless render.
+The headless test pattern is shown in the `apps/house/test/browser-*.test.tsx` files, which share their setup and helpers through `apps/house/test/helpers/browser.ts`. Use `testRender` + `captureCharFrame` + `mockInput`. When asserting on `<markdown>` body content, prefer asserting on stable surfaces (border titles, sidebar rows) — the markdown body has first-frame quirks in headless render. After `pressEscape()`, wait about 60 ms inside the same `act()` before asserting: OpenTUI's input parser waits that long to tell a lone Escape from the start of an escape sequence.
+
+OpenTUI sends a frame over several event-loop turns, and `captureCharFrame()` or `captureSpans()` throws `OutputBusy` in between. `act()` can return in the middle of a frame, so after `act()`, await `frameLanded(setup)` (`packages/ui/test/helpers/frame-landed.ts`) before you capture.
+
+Don't assume a scan, a timer or a render finishes within a set time: wait for the result you're about to assert with a polling wait, such as `waitForFrame` or `waitForCondition` in `apps/house/test/helpers/browser.ts`, and let the wait's limit only decide when to give up. When you review tests, treat a fixed sleep or `renderer.idle()` followed by an assertion on scanned or debounced results as a bug, even if the test passes.
 
 Direct `bun test` remains intentionally scoped to `apps/house/test` by the root `bunfig.toml`. Use
 `bun run test` for the CI-equivalent all-workspace test gate, or
@@ -192,7 +199,7 @@ Three other primitives from `@opentui/core/testing` are worth knowing:
 
 ### When you reach for a PTY, stop
 
-Spawning house under `script(1)` to capture real terminal output is slower, brittle, and gives you characters but not colors. The `captureSpans()` path above is strictly more powerful for everything we care about. Keep PTY-based testing in reserve for bugs that only manifest against a real terminal emulator (e.g. an OSC sequence the in-process renderer doesn't model) — and prefer adding a minimal reproducer to the opentui test suite over carrying a PTY harness here.
+Spawning house under `script(1)` to capture real terminal output is slower, brittle, and gives you characters but not colors. The `captureSpans()` path above is strictly more powerful for everything we care about. Keep PTY-based testing in reserve for bugs that only manifest against a real terminal emulator (e.g. an OSC sequence the in-process renderer doesn't model) — and prefer adding a minimal reproducer to the opentui test suite over carrying a PTY harness here. `apps/house/test/pty/markdown-links.test.ts` is such an exception: it reads the raw bytes of the OSC 8 hyperlinks house writes to the terminal.
 
 ### Before changing markdown rendering
 
@@ -222,7 +229,7 @@ Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ct
 
 ## Themes
 
-Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it. `bun run lint` fails on a colour written in the code, and `apps/house/test/theme-coverage.test.tsx` fails on one that OpenTUI falls back to.
+Every colour in the terminal interface comes from the active theme, through `colors` or `dialogColors()` in `apps/house/src/theme/colors.ts`. `colors` is a mutable singleton: don't add a React Context for the theme. Before using a token, check DESIGN.md §7.5's table and choose by meaning, not by the colour one theme happens to give it. Never read `hue` or `categorical`: they are raw palette steps with no meaning. `bun run lint` fails on a colour written in the code, and `apps/house/test/theme-coverage.test.tsx` fails on one that OpenTUI falls back to.
 
 House reads the themes in `apps/house/src/theme/themes-v2/`, which are in V2 of opencode's theme format. They are opencode's themes as opencode ships them, with no changes of house's: `apps/house/dev/opencode-themes/` keeps opencode's original files byte for byte (its `README.md` names the release), and `apps/house/dev/convert-themes.ts` makes `themes-v2/` from them. It converts a file in the old format (V1) with `migrateV1NewDesigns` from `@opencode/theme`, the converter opencode itself uses for its built-in themes, and copies a file already in V2, such as `opencode.json`, with the same content (the formatter only changes its spacing). Don't edit either folder by hand: `convert-themes.test.ts` fails when an original no longer matches its hash in `SHA256SUMS`, or when a file in `themes-v2/` differs from what the script makes.
 
@@ -261,6 +268,8 @@ DESIGN.md §12 records design choices we deferred and the trigger that should br
 - Branch off `main`. Force-pushes to `main` are not allowed.
 - Commit messages: imperative, lowercase prefix (`feat:`, `fix:`, `refactor:`, `docs:`, `ci:`, `chore:`, `build:`, `test:`). The one-line subject is the contract; bodies are encouraged when the _why_ isn't obvious.
 - PR titles match the same shape. Keep PRs small enough to review in one sitting.
+- `main` takes squash merges only, and GitHub signs the squash commit, so branch commits need no signature.
+- When the PR's House issue has a synced GitHub issue, cite its `#<n>` too: public readers can't open Linear. Imported issues kept their GitHub number (HOU-51 is #51); newer ones don't match, so look the number up.
 
 ### Pictures of what changed
 
@@ -315,9 +324,7 @@ The code is in `apps/house/src/update/`. The rules it follows:
 
 ## Release flow
 
-Releases use [Changesets](https://github.com/changesets/changesets). See `AGENTS.md` for the
-maintainer runbook, `.github/workflows/release.yml` for the version PR and release automation,
-and `.github/workflows/publish.yml` for publishing and verification.
+Releases use [Changesets](https://github.com/changesets/changesets). See [`docs/releasing.md`](./docs/releasing.md) for the maintainer runbook, `.github/workflows/release.yml` for the version PR and release automation, and `.github/workflows/publish.yml` for publishing and verification.
 
 1. In a PR that changes what users install, run `bun run changeset` or add
    `.changeset/<short-name>.md` by hand:
@@ -330,10 +337,9 @@ and `.github/workflows/publish.yml` for publishing and verification.
    <User or maintainer-visible thing> now <outcome>, so <why it matters>.
    ```
 
-   Use `minor` for a new feature, command, install path or platform, and `patch` otherwise.
-   Every changeset cuts a new npm release, so CI, workflow, docs, tooling, test-only, refactor
-   and typo changes need no changeset, even when maintainers notice them. A dependency update
-   that fixes a user-visible bug or vulnerability does.
+   Use `minor` for a new feature, command, install path or platform, `major` for removing supported behavior once house is past 1.0, and `patch` otherwise. Every changeset cuts a new npm release, so CI, workflow, docs, tooling, test-only, refactor and typo changes need no changeset, even when maintainers notice them. A dependency update that fixes a user-visible bug or vulnerability does, Dependabot's included: add it in a small follow-up PR if the update PR has none, or no version PR follows and the fix never ships. CI warns, without failing, when a PR changes shipped source and adds no changeset.
+
+   Write the outcome, not the code: "npm installs now use a native binary package, so Bun is no longer required at runtime", not "Added src/cli/npm-bin.js". Name only `@carlesandres/house` (a test fails otherwise): `@house/ui` and `@house/options` are bundled into it and never published, so a changeset naming only them would make an empty release. Never edit `apps/house/CHANGELOG.md` by hand. Older plans and ADRs that say to add notes under its `[Unreleased]` heading predate Changesets: add a changeset instead.
 2. After that PR merges, `release.yml` opens or updates the "chore: version packages" PR. It
    moves pending changesets into `apps/house/CHANGELOG.md` and bumps the version in
    `apps/house/package.json`.
