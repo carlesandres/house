@@ -12,6 +12,7 @@ import {
 	renderBrowser,
 	sidebarIsFocused,
 	sidebarIsVisible,
+	sidebarRows,
 	stepFrame,
 	waitForFrameContaining,
 } from "./helpers/browser.ts"
@@ -1184,7 +1185,7 @@ describe("Browser — filter modal", () => {
 		const frame = setup!.captureCharFrame()
 		// Sidebar still visible; `s` went into the query.
 		expect(frame).toContain("> s")
-		expect(frame).toContain("build.md scripts")
+		expect(sidebarRows(frame).some((row) => row.includes("build.md"))).toBe(true)
 		// The filter hasn't applied yet; this test only asserts that `s` was
 		// captured as input and did not toggle the sidebar binding.
 	})

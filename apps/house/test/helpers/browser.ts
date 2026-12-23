@@ -257,6 +257,18 @@ export const sidebarIsVisible = (frame: string, files?: readonly string[]): bool
 	return hits >= 2
 }
 
+/** The list rows of a wide Browser's Sidebar, below its filter row, without trailing blank rows. */
+export const sidebarRows = (frame: string): string[] => {
+	const lines = frame.split("\n")
+	const top = lines.findIndex((line) => line.includes("┬"))
+	const bottom = lines.findIndex((line) => line.includes("┴"))
+	const rows = lines
+		.slice(top + 2, bottom)
+		.map((line) => (line.split("│")[0] ?? "").slice(1).trimEnd())
+	while (rows.at(-1) === "") rows.pop()
+	return rows
+}
+
 export const settleBrowser = async (delay = 120) => {
 	await drainNavigatorIdle()
 	await act(async () => {
