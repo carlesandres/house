@@ -1444,6 +1444,8 @@ describe("release", () => {
 		}
 	})
 
+	// The stuck case runs about 26 polls of four packages, around 500 small programs, which can
+	// take over 5 seconds on a busy CI runner.
 	test("waits for npm to serve every platform package before publishing the main package", () => {
 		const wait = "Wait for npm to serve the platform packages"
 		const served = runPublishStep(wait, (state) => {
@@ -1487,7 +1489,7 @@ describe("release", () => {
 			`Dry run: publishing would wait up to 45 min for: ${platformPackages.join(" ")}`,
 		)
 		for (const pkg of platformPackages) expect(dryRun.views(pkg)).toBe(1)
-	})
+	}, 30_000)
 
 	test("lets a rerun pass a package npm accepted earlier but does not list yet", () => {
 		const republish = (state: string, pkg: string) =>
