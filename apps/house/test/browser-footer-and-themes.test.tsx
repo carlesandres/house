@@ -272,13 +272,15 @@ describe("Browser — footer", () => {
 				VIEWPORT,
 			)
 		})
-		await waitForFrame(
+		const start = await waitForFrame(
 			(frame) => inOrder(frame, "a.md", "b.md", "c.md") && readerTitleContains(frame, "a.md"),
 		)
+		expect(inOrder(start, "a.md", "b.md", "c.md")).toBe(true)
 		await act(async () => {
 			setup!.mockInput.pressKey("j")
 		})
-		await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
+		const selected = await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
+		expect(readerTitleContains(selected, "b.md")).toBe(true)
 		// Theme tests in this file may already have written it.
 		const configPath = join(process.env["XDG_CONFIG_HOME"]!, "house", "config.toml")
 		const readConfig = () => (existsSync(configPath) ? readFileSync(configPath, "utf8") : null)
