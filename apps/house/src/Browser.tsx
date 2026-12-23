@@ -690,7 +690,14 @@ export const Browser = ({
 		focusRef.current = "reader"
 		setFocus("reader")
 	}
-	const [notice, setNotice] = useState<Notice | null>(null)
+	const [notice, setNoticeState] = useState<Notice | null>(null)
+	// The newest Notice, which effects and timers decide from: one set after the last render (an
+	// editor closing, a copy finishing) may already have replaced the Notice that render showed.
+	const noticeRef = useRef(notice)
+	const setNotice = (next: Notice | null): void => {
+		noticeRef.current = next
+		setNoticeState(next)
+	}
 	const notify = createNotify(setNotice)
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
 	const previewRootRef = useRef<string | null>(null)
@@ -784,7 +791,9 @@ export const Browser = ({
 		if (notice === null) return
 		closeFloatingOverlay()
 		if (disableNoticeAutoClear) return
-		const timer = setTimeout(() => setNotice(null), notice.displayMs)
+		const timer = setTimeout(() => {
+			if (noticeRef.current === notice) setNotice(null)
+		}, notice.displayMs)
 		return () => clearTimeout(timer)
 	}, [disableNoticeAutoClear, notice])
 
@@ -821,11 +830,12 @@ export const Browser = ({
 
 	// The update probe resolves whenever the network answers, so the nudge waits until no Notice is
 	// showing and never replaces feedback for a key the user just pressed; it also prints on quit.
+	// `noticeShowing` only runs the effect again; the effect decides from `noticeRef`.
 	const noticeShowing = notice !== null
 	useEffect(() => {
 		if (!updateNotice) return
 		if (updateNoticeSeenRef.current === updateNotice) return
-		if (noticeShowing) return
+		if (noticeRef.current !== null) return
 		updateNoticeSeenRef.current = updateNotice
 		notify.info(updateNotice, { displayMs: updateNoticeDisplayMs })
 	}, [noticeShowing, updateNotice, updateNoticeDisplayMs])
@@ -839,14 +849,15 @@ export const Browser = ({
 	const overlayOrFilterOpen = floatingOverlay.kind !== "none" || (filterOpen && focus === "sidebar")
 	useEffect(() => {
 		const change = readerFileChange?.path === renderedPath ? readerFileChange : null
-		const ours = notice !== null && notice === readerFileNoticeRef.current
+		const current = noticeRef.current
+		const ours = current !== null && current === readerFileNoticeRef.current
 		if (change === null) {
 			readerFileNoticeShownRef.current = readerFileNoticeWanted
 			if (ours) setNotice(null)
 			return
 		}
 		if (readerFileNoticeShownRef.current === readerFileNoticeWanted) return
-		if (overlayOrFilterOpen || (notice !== null && !ours)) return
+		if (overlayOrFilterOpen || (current !== null && !ours)) return
 		readerFileNoticeShownRef.current = readerFileNoticeWanted
 		const show = createNotify((next) => {
 			readerFileNoticeRef.current = next
