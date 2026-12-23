@@ -120,7 +120,7 @@ resolveSidebarWidth(viewport, preferred) =
   clamp(preferred, SIDEBAR_MIN, viewport - DIVIDER - READER_MIN)
 ```
 
-No option sets the sidebar width yet (§12), so `preferred` is derived from viewport (`floor(width * 0.25)` clamped to `[28, 60]`).
+No option sets the sidebar width yet (§12), so `preferred` is derived from viewport (`floor(width * 0.16)` clamped to `[28, 60]`).
 
 Browser owns responsive visibility and the wide/narrow pane composition. Once it supplies the
 resolved variant, width, height, visibility, and active state, `@house/ui`'s `FileNavigator` owns the
@@ -529,7 +529,7 @@ Inline `// TODO(revisit: <topic>)` markers in the code point here from the relev
 
 - **User-configurable sidebar width**
   - What it is: a setting (CLI flag and/or config file) that overrides the sidebar width heuristic. Power users with strong layout preferences want this; the heuristic alone won't satisfy everyone.
-  - Why deferred: the in-code heuristic `clamp(28, floor(width * 0.25), 60)` is a sensible default and ships with zero ceremony.
+  - Why deferred: the in-code heuristic `clamp(28, floor(width * 0.16), 60)` is a sensible default and ships with zero ceremony.
   - Trigger status: the global config file has landed but has no `sidebarWidth` key; add one when the set of config options expands (#63). A standalone `--sidebar-width` flag is fine sooner if a real user asks.
 
 - **Sidebar truncation strategy**
