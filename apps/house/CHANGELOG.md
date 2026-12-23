@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- `house open <file>` starts house with exactly that file shown in the reader, even when other files match its name, so you no longer have to work out a folder and a `--filter` yourself. A file outside the folder house would browse opens with its own folder as the root. `--filter` stays a search, and `house README.md` still fails, now suggesting `house open README.md`.
+- `house open <folder>` now browses that folder, and the `--root` flag is gone from the terminal interface, so there is one way to say what to open. Replace `house --root docs` with `house open docs`, and `house --root docs --filter guide` with `house open docs --filter guide`. The old flag stops with exit code 2 and an error that shows the new command, and `house docs` now suggests `house open docs`. A file opens as before: house browses the usual folder when the file is inside it, and the file's own folder otherwise; opening a file while browsing a different, wider folder is no longer possible. `house serve <file> --root <folder>` is unchanged: there `--root` sets the folder the preview may load images and videos from.
+- Previewing a file in the browser is now a command, `house serve <file>`, and the `--serve` flag is gone: replace `house --serve README.md --port 3000` with `house serve README.md --port 3000`. The old flag now stops with an error that shows the new command. `house serve` takes only `--port`, `--root` and `--no-update-check`, stops with exit code 2 on any other option or on a file that doesn't exist (a missing file used to exit with code 1), and no longer reads the config file.
+
+### Patch Changes
+
+- The notice after an action, such as which editor opened, now stays up its full time instead of being cleared early or replaced by the update notice, so you can read what you just did.
+- The reader now keeps the text you are reading when another program changes, deletes or renames that file, so you no longer lose your place. A message in the footer says what happened and stays for 10 seconds. If you were away and the text is still old, it shows again when you come back to the terminal window (in terminals that report focus); otherwise nothing says the text is old until you open the file again to see the new text.
+
 ## 0.15.0
 
 ### Minor Changes
