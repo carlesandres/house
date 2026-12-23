@@ -2,7 +2,7 @@
 
 Start with the `release-house` skill (`.agents/skills/release-house/SKILL.md`): it has the procedure, the checks to run before merging the version pull request, and a table of common failures and what to do about each. `CONTRIBUTING.md` has the short flow ("Release flow"), the "Startup limit" and the "Dependency audit". This page holds the rest: what gates a release, the rules for editing the release workflows, recovery steps, and the Trusted Publisher setup.
 
-`.changeset/config.json`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` and `.github/workflows/publish.yml` are the executable sources of truth, and their comments explain each job. When this page and a workflow disagree, the workflow is right: fix this page.
+`.changeset/config.json`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` and `.github/workflows/publish.yml` are the executable sources of truth, and their comments explain most jobs. When this page and a workflow disagree, the workflow is right: fix this page.
 
 ## The version pull request
 
@@ -15,7 +15,7 @@ Start with the `release-house` skill (`.agents/skills/release-house/SKILL.md`): 
 CI on the merged version commit is the release gate: `release.yml`'s `release` job tags the version only if the `ci.yml` run of that push passed, `publish-dry-run` included. The checks that skip their work on the version pull request run here, and three things happen only on this commit:
 
 - The dependency audit fails the run instead of warning ("Dependency audit" in `CONTRIBUTING.md`).
-- `startup-timing` times house's first screen against the last release on npm, as the standalone binary and as the installed npm package, on a runner for each of the four release targets. It fails if house is clearly slower, or if either version can't be installed or timed ("Startup limit" in `CONTRIBUTING.md`). `publish-dry-run` needs it to pass, so if the timing fails, is cancelled or is skipped, nothing is tagged and the version number is lost. Run the same comparison before you merge: `gh workflow run startup-timing.yml --ref main -f compare-with=last-release`.
+- `startup-timing` times house's first screen against the last release on npm, on a runner for each of the four release targets, and fails if house is clearly slower or either version can't be installed or timed ("Startup limit" in `CONTRIBUTING.md`). `publish-dry-run` needs it to pass, so if the timing fails, is cancelled or is skipped, nothing is tagged. A rerun that passes releases the same version; a real slowdown costs the version number.
 - `publish-dry-run` runs `publish.yml`'s `npm publish` steps as a dry run on the packages this run built, so a broken publish command stops the release before the tag exists.
 
 ## Rules for editing the release workflows
@@ -24,7 +24,7 @@ CI on the merged version commit is the release gate: `release.yml`'s `release` j
 - When `main`'s required checks change, update `RELEASE_REQUIRED_CHECKS` in `ci.yml` too, or version pull requests stay blocked.
 - In `release.yml`, only the `version` job installs dependencies and runs the Changesets CLI, and its token has no `actions` permission, so dependency code there can't dispatch `publish.yml`. No `release.yml` job has `id-token`, so none can publish to npm.
 - The `release` job refuses a version set by any commit other than the version pull request's ("chore: version packages"). That subject check catches an accidental version bump, not a determined committer.
-- In `publish.yml`, only the `publish` job has `id-token: write`. Keep build steps in `verify` or `build-binary`, never in `publish`.
+- In `publish.yml`, only the `publish` job has `id-token: write`. Keep build steps in `verify` or `build-binary`, never in `publish`: it builds `SHA256SUMS` with shell and coreutils only and attests with the official `actions/attest-build-provenance`, which is why it alone also has `attestations: write`.
 
 ## Recovery
 
