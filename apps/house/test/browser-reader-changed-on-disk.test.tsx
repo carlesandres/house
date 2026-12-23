@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import { rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type React from "react"
-import { act } from "react"
+import { act, useState } from "react"
 import { TestRecorder } from "@opentui/core/testing"
 import { Browser } from "../src/Browser.tsx"
 import {
@@ -330,6 +330,57 @@ describe("Browser — the reader's file changes on disk", () => {
 		const frame = await waitForNotice(CHANGED, 10_000)
 		expect(footerRow(frame)).toBe(CHANGED)
 	}, 20_000)
+
+	// Another Notice can be set after a render and before the Notice's effect runs, as when an editor
+	// closes just as the watcher reports its save. An update that arrives in the same render as the
+	// change does the same thing every time: its Notice is set first, by an earlier effect.
+	test("the Notice waits for a Notice set since the last render instead of replacing it", async () => {
+		const UPDATE = "update available: 0.5.0 (current 0.4.0)"
+		const root = makeFiles(["a.md", "b.md"])
+		const aPath = join(root, "a.md")
+		const watcher = installFakeWatcher()
+		const reads: Array<ReturnType<typeof deferred<string>>> = []
+		let deliverUpdate!: (text: string) => void
+		const UpdateArrivesLater = () => {
+			const [updateNotice, setUpdateNotice] = useState<string | null>(null)
+			deliverUpdate = setUpdateNotice
+			return (
+				<Browser
+					root={root}
+					watch
+					order="tree"
+					renderedPathDebounceMs={0}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					updateNotice={updateNotice}
+					readFile={() => {
+						const read = deferred<string>()
+						reads.push(read)
+						return read.promise
+					}}
+				/>
+			)
+		}
+		await act(async () => {
+			setup = await renderBrowser(<UpdateArrivesLater />, VIEWPORT)
+		})
+		await waitForCondition(() => reads.length === 1 && watcher.callbacks.size === 1, "first read")
+		await act(async () => reads[0]!.resolve("VERSION 1"))
+		await waitForCondition(() => setup!.captureCharFrame().includes("VERSION 1"), "first text")
+		watcher.emit([{ type: "update", path: aPath }])
+		await waitForCondition(() => reads.length === 2, "check after the change")
+
+		await act(async () => {
+			reads[1]!.resolve("VERSION 2")
+			await reads[1]!.promise
+			deliverUpdate(UPDATE)
+		})
+		await waitForCondition(() => {
+			const footer = footerRow(setup!.captureCharFrame())
+			return footer.includes(UPDATE) || footer.includes(CHANGED)
+		}, "a Notice")
+		expect(footerRow(setup!.captureCharFrame())).toBe(UPDATE)
+	})
 
 	test("selecting the file again loads the new text and clears the Notice", async () => {
 		const { aPath, watcher } = await openA()
