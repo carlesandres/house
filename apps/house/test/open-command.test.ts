@@ -53,19 +53,6 @@ const runHouse = async (...args: string[]) => {
 
 describe("house open errors after the config loads", () => {
 	test(
-		"a file outside --root",
-		async () => {
-			const result = await runHouse("open", "notes/b.md", "--root", "docs")
-			expect(result).toEqual({
-				exitCode: 2,
-				stdout: "",
-				stderr: 'house: cannot open "notes/b.md": it is outside --root "docs"\n',
-			})
-		},
-		TEST_TIMEOUT_MS,
-	)
-
-	test(
 		"a file house can't list",
 		async () => {
 			const result = await runHouse("open", "notes/c.txt")

@@ -60,15 +60,16 @@ const findGitRoot = async (cwd: string): Promise<string> => {
 }
 
 export const resolveDiscoveryRoot = async ({
-	cliRoot,
+	folder,
 	defaultRoot,
 	cwd,
 }: {
-	readonly cliRoot: string | null
+	/** The folder `house open <folder>` names, as typed, or null. */
+	readonly folder: string | null
 	readonly defaultRoot: "cwd" | "git"
 	readonly cwd: string
 }): Promise<string> => {
-	if (cliRoot !== null) return resolve(cwd, cliRoot)
+	if (folder !== null) return resolve(cwd, folder)
 	if (defaultRoot === "git") return findGitRoot(cwd)
 	return cwd
 }
@@ -273,16 +274,16 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 	setActiveTheme(themeDef, tone)
 
 	const cwd = process.cwd()
-	let discoveryRoot = await resolveDiscoveryRoot({ cliRoot: args.root, defaultRoot, cwd })
+	// Every other command has run and exited by now.
+	const open = command !== null && !isProgramCommand(command) ? command : null
+	const folder = open !== null && "folder" in open ? open.folder : null
+	let discoveryRoot = await resolveDiscoveryRoot({ folder, defaultRoot, cwd })
 	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
 	let initialSelectedPath: string | null = null
-	if (command?.name === "open") {
-		// A missing --root gets the same error as without a command, before it decides anything.
-		if (args.root !== null) await validateRootOrExit(discoveryRoot)
+	if (open !== null && "file" in open) {
 		const target = await resolveOpenTarget({
-			file: command.file,
+			file: open.file,
 			cwd,
-			cliRoot: args.root,
 			discoveryRoot,
 			show,
 			extensions,

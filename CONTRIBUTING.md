@@ -18,7 +18,7 @@ pnpm installs dependencies, and Bun runs the app, scripts and tests.
 
 ```bash
 pnpm install
-bun run dev             # watch + run from source; add --filter <text> or --root <dir> as needed
+bun run dev             # watch + run from source; add open <folder>, --filter <text> or both as needed
 bun test                # House app tests, one file after another (root bunfig.toml scope)
 bun run test            # all workspace tests through Turbo; House's run eight files at a time
 bun run test:preview    # Chromium smoke for static fallback, contents, Mermaid, and responsive layout

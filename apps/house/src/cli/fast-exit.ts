@@ -1,7 +1,8 @@
 import pkg from "../../package.json" with { type: "json" }
 import { defaultConfigPath } from "../config/load.ts"
 import { parseArgv, type ParsedArgs, usage } from "./argv.ts"
-import { type CommandInvocation, findCommand, isExistingFile } from "./commands.ts"
+import { type CommandInvocation, existingKind, findCommand, isCommandName } from "./commands.ts"
+import { isProgramCommand } from "./run-command.ts"
 
 /** Parse argv and handle CLI exits that do not need to import the TUI app graph. Returns the
  *  command the command line names, or null to open the TUI. */
@@ -14,6 +15,16 @@ export const parseAndHandleFastExit = (
 	if (args.flags.includes("--serve")) {
 		const file = args.serve === null || args.serve === "" ? "<file>" : `"${args.serve}"`
 		console.error(`house: --serve is now a command: house serve ${file}`)
+		process.exit(2)
+	}
+	// The reader's --root was removed: house open <folder> replaces it. That applies to the command
+	// lines that start the reader: no command (a bare word fails later), or open. Other commands
+	// check their own options from the table, so serve keeps its --root and upgrade words its error.
+	const [first] = args.words
+	const startsReader = first === "open" || !isCommandName(first)
+	if (args.flags.includes("--root") && startsReader) {
+		const folder = args.root === null || args.root === "" ? "<folder>" : `"${args.root}"`
+		console.error(`house: --root was removed; to browse a folder, use house open ${folder}`)
 		process.exit(2)
 	}
 
@@ -33,12 +44,16 @@ export const parseAndHandleFastExit = (
 		console.error(`house: ${command.error}`)
 		process.exit(2)
 	}
-	if (command !== null) return { args, command }
+	// Other commands are programs of their own; open starts the terminal interface, as house does.
+	if (command !== null && isProgramCommand(command)) return { args, command }
 	const [word] = args.words
-	if (word !== undefined) {
-		const hint = isExistingFile(word)
-			? `to open that file, use house open "${word}"`
-			: `to filter files, use --filter="${word}"`
+	if (command === null && word !== undefined) {
+		const hints = {
+			file: `to open that file, use house open "${word}"`,
+			folder: `to browse that folder, use house open "${word}"`,
+		}
+		const kind = existingKind(word)
+		const hint = kind === null ? `to filter files, use --filter="${word}"` : hints[kind]
 		console.error(`house: unknown command "${word}"; ${hint}`)
 		process.exit(2)
 	}
@@ -67,5 +82,5 @@ export const parseAndHandleFastExit = (
 		process.exit(0)
 	}
 
-	return { args, command: null }
+	return { args, command }
 }

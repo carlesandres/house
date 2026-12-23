@@ -152,7 +152,7 @@ export const checkCodeHighlighting = async (
 			if (treeSitterWorker) caseEnv.OTUI_TREE_SITTER_WORKER_PATH = treeSitterWorker
 			const session = await launchTerminal({
 				command: binary,
-				args: ["--no-update-check", "--root", root],
+				args: ["--no-update-check"],
 				cwd: root,
 				cols: 100,
 				rows: 20,

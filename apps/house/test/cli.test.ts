@@ -6,7 +6,7 @@ import {
 	type ParsedArgs,
 	VALUE_FLAGS,
 } from "../src/cli/argv.ts"
-import { findCommand } from "../src/cli/commands.ts"
+import { findCommand, isCommandName } from "../src/cli/commands.ts"
 
 /** `flags` is checked on its own, below. */
 const parseArgv = (argv: readonly string[]): Omit<ParsedArgs, "flags"> => {
@@ -290,22 +290,42 @@ describe("parseArgv — combined", () => {
 	})
 })
 
+describe("isCommandName", () => {
+	test("knows the commands", () => {
+		expect(["upgrade", "serve", "open"].every(isCommandName)).toBe(true)
+		expect(isCommandName("docs")).toBe(false)
+		expect(isCommandName(undefined)).toBe(false)
+	})
+})
+
 describe("house open's options", () => {
-	test("are every option of the terminal interface except --filter", () => {
-		const notForOpen = new Set(["--filter", "--serve", "--port", "--config-path"])
+	const file = import.meta.path
+	const folder = import.meta.dir
+
+	test("are every option of the terminal interface, and --filter only with a folder", () => {
+		const notForOpen = new Set(["--serve", "--root", "--port", "--config-path"])
 		const notOptions = new Set(["--help", "-h", "--version", "-v"])
 		const expected = [...VALUE_FLAGS, ...BOOLEAN_FLAGS].filter(
 			(flag) => !notForOpen.has(flag) && !notOptions.has(flag),
 		)
 		for (const flag of expected) {
-			expect(findCommand({ words: ["open", "README.md"], flags: [flag] })).not.toMatchObject({
-				error: expect.stringContaining("does not take"),
+			expect(findCommand({ words: ["open", folder], flags: [flag] })).toEqual({
+				name: "open",
+				folder,
 			})
 		}
+		for (const flag of expected.filter((flag) => flag !== "--filter")) {
+			expect(findCommand({ words: ["open", file], flags: [flag] })).toEqual({ name: "open", file })
+		}
+		expect(findCommand({ words: ["open", file], flags: ["--filter"] })).toEqual({
+			error: `open takes --filter only with a folder, and "${file}" is a file`,
+		})
 		for (const flag of notForOpen) {
-			expect(findCommand({ words: ["open", "README.md"], flags: [flag] })).toEqual({
-				error: `open does not take ${flag}: house open <file> [options]`,
-			})
+			for (const path of [file, folder]) {
+				expect(findCommand({ words: ["open", path], flags: [flag] })).toEqual({
+					error: `open does not take ${flag}: house open <file|folder> [options]`,
+				})
+			}
 		}
 	})
 })

@@ -33,7 +33,7 @@ export interface HouseConfig {
 	readonly wrap: boolean
 	/** Where the reader column sits in its pane when wrapping is enabled. */
 	readonly align: ReaderAlign
-	/** Default discovery-root strategy when no explicit `--root` flag is passed. */
+	/** Default discovery-root strategy when `house open` names no folder. */
 	readonly defaultRoot: "cwd" | "git"
 	/** Categories of normally-skipped entries to opt into. See
 	 *  `src/discovery/show.ts` for the vocabulary. Empty array (the
