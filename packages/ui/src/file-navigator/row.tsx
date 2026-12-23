@@ -1,17 +1,8 @@
 import type { SidebarAppearance } from "../sidebar/index.ts"
+import { middleTruncate } from "../sidebar/Sidebar.tsx"
 
 const SEPARATOR = " "
 const MIN_PARENT_BUDGET = 3
-
-const middleTruncate = (value: string, width: number): string => {
-	if (width <= 0) return ""
-	if (value.length <= width) return value
-	if (width <= 1) return value.slice(0, width)
-	const available = width - 1
-	const left = Math.ceil(available / 2)
-	const right = Math.floor(available / 2)
-	return value.slice(0, left) + "…" + value.slice(value.length - right)
-}
 
 const fitTail = (value: string, width: number): string => {
 	if (value.length <= width) return value
