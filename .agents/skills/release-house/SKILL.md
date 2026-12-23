@@ -42,8 +42,8 @@ git log --first-parent --oneline "$(git tag --sort=-v:refname | head -1)..origin
 
 Every user- or maintainer-visible change since the latest tag should have a
 changeset file, including dependency updates that fix a bug or vulnerability. If one is
-missing, add it in a PR to `main` (see `AGENTS.md`,
-"Add a changeset to each notable PR"). A `minor` changeset raises the release to
+missing, add it in a PR to `main` (see `CONTRIBUTING.md`,
+"Release flow"). A `minor` changeset raises the release to
 minor; the highest pending bump wins.
 
 ### 2. Find the version PR
