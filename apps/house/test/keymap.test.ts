@@ -292,9 +292,21 @@ describe("browserBindings — discovery.toggleAll", () => {
 		expect(ids).toContain("reader.wrap.toggle")
 		expect(ids).toContain("theme.next")
 		const order = commands.find((c) => c.id === "order.cycle")
-		expect(order).toMatchObject({ title: "Toggle file order (recent / tree)", category: "View" })
+		expect(order).toMatchObject({
+			title: "Toggle file order (recent / tree)",
+			category: "View",
+			shortcut: "o",
+		})
 		order?.run()
 		expect(cycled).toBe(1)
+	})
+
+	test("o toggles the file order from the sidebar and from the reader", () => {
+		let cycled = 0
+		for (const focus of ["sidebar", "reader"] as const) {
+			dispatch(browserBindings, stubCtx({ focus, cycleOrder: () => (cycled += 1) }), k("o"))
+		}
+		expect(cycled).toBe(2)
 	})
 
 	test("a and its palette command step the reader alignment; shift+a only toggles files", async () => {

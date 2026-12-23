@@ -60,6 +60,7 @@ const annotations: Record<string, Annotation> = {
 		category: "View",
 		keywords: ["align", "centre", "column", "margins"],
 	},
+	"order.cycle": { category: "View", keywords: ["sort", "modified"] },
 	"reader.prevFile": { title: "Previous file", category: "Navigation" },
 	"reader.nextFile": { title: "Next file", category: "Navigation" },
 	"serve.current": { title: "Open in browser", category: "File" },

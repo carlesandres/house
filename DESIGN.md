@@ -139,7 +139,7 @@ and only focuses the Reader. Selection movement and automatic selection never ch
 
 **Filter discoverability** — the active query stays visible in the sidebar filter row. Filter actions that are not in the footer (`/`, `ctrl+\`) remain available through the command palette rather than adding contextual footer hints.
 
-**Footer vs. reader tips** — these surfaces do different jobs. The footer is operational chrome: two shortcuts, `? help` and `q quit`, plus Notices, scan progress and the `!` scan warning. `?` opens the command palette, which lists every other action, so wrap, alignment, theme, tone and browse order are all changed there (browse order has no key, and changing it is session-only: the config file is not rewritten). When space runs out, scan progress shortens first, then `q quit` drops, then `!`, and `? help` goes last. While the filter, the palette or a name prompt is open, `?` and `q` are typed characters, so the footer shows no shortcuts.
+**Footer vs. reader tips** — these surfaces do different jobs. The footer is operational chrome: two shortcuts, `? help` and `q quit`, plus Notices, scan progress and the `!` scan warning. `?` opens the command palette, which lists every other action with its key, including wrap, alignment, theme, tone and browse order (changing browse order, with `o` or the palette, is session-only: the config file is not rewritten). When space runs out, scan progress shortens first, then `q quit` drops, then `!`, and `? help` goes last. While the filter, the palette or a name prompt is open, `?` and `q` are typed characters, so the footer shows no shortcuts.
 
 **Header and footer cells share one background.** No cell in the first or last row may have a different background from the rest of its row: some terminals extend the colour of the edge cells into the window margin, so a badge there spills out of its line. Show state with text colour or weight instead. Nothing in either row is clickable unless it plainly looks it.
 
@@ -175,6 +175,7 @@ Conventions follow `ghui` (escape-to-back, return-to-confirm, vim letters as arr
 | `s`                                                       | Toggle sidebar visibility                              |
 | `w`                                                       | Toggle reader wrap                                     |
 | `a`                                                       | Toggle reader alignment (left / center); with wrap off, choosing center shows a Notice and leaves wrap off |
+| `o`                                                       | Toggle browse order (`recently-modified` / `tree`) for the session; keeps the selection |
 | `N`                                                       | Prompt for a name, create an empty `.md` at the discovery root, select it, open in the editor `E` uses |
 | `R`                                                       | Prompt to rename the selected file's basename (same parent; no Move) |
 | `/`                                                       | Open filter input (basename-first fuzzy match on path) |

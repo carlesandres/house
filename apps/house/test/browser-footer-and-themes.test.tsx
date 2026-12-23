@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { existsSync, readFileSync } from "node:fs"
 import { utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { act } from "react"
@@ -17,11 +18,13 @@ import {
 	initialColors,
 	makeFiles,
 	makeReader,
+	readerTitleContains,
 	registerBrowserTestHooks,
 	renderBrowser,
 	renderBrowserFast,
 	runPaletteCommand,
 	settleBrowser,
+	sidebarIsFocused,
 	stepFrame,
 	waitForCondition,
 	waitForFrame,
@@ -242,6 +245,117 @@ describe("Browser — footer", () => {
 			return candidate.includes("order: recently-modified") && z >= 0 && mid > z && a > mid
 		})
 		expect(recentFrame).toContain("order: recently-modified")
+	})
+
+	test("o toggles the file order from the sidebar and the reader, keeps the selection and leaves the config file alone", async () => {
+		const root = makeFiles(["a.md", "b.md", "c.md"])
+		const now = Math.floor(Date.now() / 1000)
+		await utimes(join(root, "b.md"), now - 30, now - 30)
+		await utimes(join(root, "a.md"), now - 20, now - 20)
+		await utimes(join(root, "c.md"), now - 10, now - 10)
+		// Sidebar row of each file, skipping the header, which names the selected file.
+		const inOrder = (frame: string, ...names: readonly string[]) => {
+			const rows = frame.split("\n").map((line, i) => (i === 0 ? "" : (line.split("│")[0] ?? "")))
+			const at = names.map((name) => rows.findIndex((line) => line.includes(name)))
+			return at.every((row, i) => row > (i === 0 ? 0 : at[i - 1]!))
+		}
+
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					order="tree"
+					readFile={makeReader({})}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrame(
+			(frame) => inOrder(frame, "a.md", "b.md", "c.md") && readerTitleContains(frame, "a.md"),
+		)
+		await act(async () => {
+			setup!.mockInput.pressKey("j")
+		})
+		await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
+		// Theme tests in this file may already have written it.
+		const configPath = join(process.env["XDG_CONFIG_HOME"]!, "house", "config.toml")
+		const readConfig = () => (existsSync(configPath) ? readFileSync(configPath, "utf8") : null)
+		const configBefore = readConfig()
+
+		// From the sidebar: tree (a, b, c) → recently modified (c, a, b).
+		await act(async () => {
+			setup!.mockInput.pressKey("o")
+		})
+		const recent = await waitForFrame(
+			(frame) =>
+				frame.includes("order: recently-modified") && inOrder(frame, "c.md", "a.md", "b.md"),
+		)
+		expect(inOrder(recent, "c.md", "a.md", "b.md")).toBe(true)
+		expect(readerTitleContains(recent, "b.md")).toBe(true)
+
+		// From the reader: back to tree.
+		await act(async () => {
+			setup!.mockInput.pressTab()
+		})
+		await waitForCondition(
+			() => !sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame()),
+			"reader focus",
+		)
+		await act(async () => {
+			setup!.mockInput.pressKey("o")
+		})
+		const tree = await waitForFrame(
+			(frame) => frame.includes("order: tree") && inOrder(frame, "a.md", "b.md", "c.md"),
+		)
+		expect(inOrder(tree, "a.md", "b.md", "c.md")).toBe(true)
+		expect(readerTitleContains(tree, "b.md")).toBe(true)
+		expect(readConfig()).toBe(configBefore)
+	})
+
+	test("o is typed into the filter and does not change the file order", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["one.md", "two.md"])}
+					readFile={makeReader({})}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrameContaining("two.md")
+		await act(async () => {
+			setup!.mockInput.pressKey("/")
+			setup!.mockInput.pressKey("o")
+		})
+		const frame = await waitForFrameContaining("> o")
+		expect(frame).toContain("> o")
+		expect(frame).not.toContain("order:")
+	})
+
+	test("the palette shows o next to the file order command", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={makeFiles(["one.md"])} readFile={makeReader({})} onQuit={() => {}} />,
+				VIEWPORT,
+			)
+		})
+		await waitForFrameContaining("one.md")
+		await act(async () => {
+			setup!.mockInput.pressKey("p", { ctrl: true })
+		})
+		await waitForFrameContaining(" Commands ")
+		await act(async () => {
+			for (const character of "file order") setup!.mockInput.pressKey(character)
+		})
+		const frame = await waitForFrameContaining("> file order")
+		// The query's own `o`s are typed, not run.
+		expect(frame).not.toContain("order:")
+		const row = frame.split("\n").find((line) => line.includes("Toggle file order"))
+		expect(row).toMatch(/Toggle file order \(recent \/ tree\)\s+o\s/)
 	})
 
 	test.each([
