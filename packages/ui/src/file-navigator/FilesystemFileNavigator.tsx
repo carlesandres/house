@@ -19,7 +19,7 @@ import type {
 	ParcelEvent,
 	SearchStrategy,
 } from "./core/types.ts"
-import { DefaultFileRow } from "./row.tsx"
+import { DefaultFileRow, fileHeadings } from "./row.tsx"
 import { normalizeRoot } from "./core/scanner.ts"
 import { getFileNavigatorWatcher } from "./watcher.ts"
 
@@ -434,9 +434,24 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 			: snapshot.appliedQuery
 				? "no-results"
 				: "no-files"
+	// The engine's order, not the prop: after a change the prop leads by one render, and headings
+	// for one order over a list sorted in the other would repeat.
+	const shownOrder = currentEngineForRoot(normalizedRoot)?.order
+	const headingOf =
+		snapshot.appliedQuery === "" && shownOrder !== undefined
+			? fileHeadings(shownOrder, new Date())
+			: undefined
+	const names = new Set<string>()
+	const repeatedNames = new Set<string>()
+	if (headingOf && shownOrder === "recently-modified")
+		for (const { basename } of snapshot.filteredFiles) {
+			if (names.has(basename)) repeatedNames.add(basename)
+			names.add(basename)
+		}
 	return (
 		<Sidebar
 			items={snapshot.filteredFiles}
+			{...(headingOf === undefined ? {} : { getHeading: headingOf })}
 			selectedId={snapshot.selectedFile?.absolutePath ?? null}
 			getId={(file) => file.absolutePath}
 			width={width}
@@ -466,7 +481,11 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 					renderFile({ file: item, index, selected, width: rowWidth, appearance: resolved })
 				) : (
 					<DefaultFileRow
-						path={item.relativePath}
+						path={
+							headingOf === undefined || repeatedNames.has(item.basename)
+								? item.relativePath
+								: item.basename
+						}
 						selected={selected}
 						width={rowWidth}
 						appearance={resolved}
