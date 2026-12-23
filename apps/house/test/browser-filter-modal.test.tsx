@@ -14,6 +14,7 @@ import {
 	sidebarIsVisible,
 	sidebarRows,
 	stepFrame,
+	waitForFrame,
 	waitForFrameContaining,
 } from "./helpers/browser.ts"
 
@@ -1181,12 +1182,14 @@ describe("Browser — filter modal", () => {
 			setup!.mockInput.pressKey("/")
 			setup!.mockInput.pressKey("s")
 		})
-		await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		// Sidebar still visible; `s` went into the query.
+		// Sidebar still visible; `s` went into the query. Before the filter applies, build.md sits
+		// under its folder's heading; after, its row names the folder.
+		const inSidebar = (candidate: string) =>
+			sidebarRows(candidate).some((row) => row.includes("build.md"))
+		const frame = await waitForFrame(
+			(candidate) => candidate.includes("> s") && inSidebar(candidate),
+		)
 		expect(frame).toContain("> s")
-		expect(sidebarRows(frame).some((row) => row.includes("build.md"))).toBe(true)
-		// The filter hasn't applied yet; this test only asserts that `s` was
-		// captured as input and did not toggle the sidebar binding.
+		expect(inSidebar(frame)).toBe(true)
 	})
 })
