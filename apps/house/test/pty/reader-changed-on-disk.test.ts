@@ -17,7 +17,6 @@
  * Skipped unless `HOUSE_PTY=1` (or `bun run test:pty`). CI runs that suite.
  */
 
-import { execFileSync } from "node:child_process"
 import {
 	linkSync,
 	mkdtempSync,
@@ -30,124 +29,28 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { launchTerminal, type Session } from "tuistory"
+import type { Session } from "tuistory"
+import {
+	cleanUp,
+	launchEditor,
+	launchHouse,
+	makeVault,
+	tempDirs,
+	waitForFile,
+	withEditor,
+} from "./helpers.ts"
 
-const HOUSE_ENTRY = new URL("../../src/index.tsx", import.meta.url).pathname
 const RUN = process.env.HOUSE_PTY === "1"
-const IN_CI = (process.env.CI ?? "") !== ""
 
 setDefaultTimeout(60_000)
 
-const tempDirs: string[] = []
-const sessions: Session[] = []
-
-afterEach(() => {
-	for (const session of sessions.splice(0)) session.close()
-	for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
-})
-
-const onPath = (name: string): boolean => {
-	try {
-		execFileSync("sh", ["-c", `command -v "$0"`, name], { stdio: "ignore" })
-		return true
-	} catch {
-		return false
-	}
-}
-
-/** Run `body` only when `editor` is installed. CI has every editor these tests use. */
-const withEditor = (editor: string) => {
-	if (onPath(editor) || IN_CI) return test
-	console.warn(`[reader-changed-on-disk] ${editor} is not installed: skipping its tests`)
-	return test.skip
-}
+afterEach(cleanUp)
 
 const ORIGINAL = "ORIGINAL LINE"
+const ORIGINAL_SHOWN = new RegExp(ORIGINAL)
+const NOTE = `# Note\n\n${ORIGINAL}`
 const CHANGED = /note\.md changed on disk/
 const GONE = /note\.md was deleted or moved/
-
-function makeVault(): { dir: string; note: string; home: string } {
-	const dir = mkdtempSync(join(tmpdir(), "house-pty-disk-"))
-	const home = mkdtempSync(join(tmpdir(), "house-pty-home-"))
-	tempDirs.push(dir, home)
-	const note = join(dir, "note.md")
-	writeFileSync(note, `# Note\n\n${ORIGINAL}\n`)
-	writeFileSync(join(dir, "other.md"), "# Other\n\nOTHER FILE\n")
-	return { dir, note, home }
-}
-
-async function launch(opts: {
-	command: string
-	args: string[]
-	cwd: string
-	home: string
-	env?: Record<string, string>
-	cols?: number
-}): Promise<Session> {
-	const session = await launchTerminal({
-		command: opts.command,
-		args: opts.args,
-		cwd: opts.cwd,
-		cols: opts.cols ?? 100,
-		rows: 24,
-		env: {
-			...process.env,
-			HOME: opts.home,
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
-			...opts.env,
-		},
-	})
-	sessions.push(session)
-	return session
-}
-
-/** House, open on `note.md`, with `ORIGINAL LINE` on screen. */
-async function launchHouse(
-	vault: { dir: string; home: string },
-	env: Record<string, string> = {},
-): Promise<Session> {
-	const house = await launch({
-		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "open", vault.dir],
-		cwd: vault.dir,
-		home: vault.home,
-		// Tree order lists note.md first, so it is the Reader File.
-		env: { HOUSE_ORDER: "tree", ...env },
-	})
-	await house.waitForText(new RegExp(ORIGINAL), { timeout: 15_000 })
-	return house
-}
-
-/**
- * An editor in its own terminal. tuistory sets TERM=xterm-truecolor, which ncurses (nano) has no
- * entry for, so the editor gets a TERM every terminfo knows.
- */
-async function launchEditor(
-	command: string,
-	args: string[],
-	vault: { dir: string; home: string },
-): Promise<Session> {
-	const editor = await launch({
-		command: "env",
-		args: ["TERM=xterm-256color", command, ...args],
-		cwd: vault.dir,
-		home: vault.home,
-	})
-	await editor.waitForText(new RegExp(ORIGINAL), { timeout: 15_000 })
-	return editor
-}
-
-async function waitForFile(path: string, marker: string, timeoutMs = 15_000): Promise<void> {
-	const deadline = Date.now() + timeoutMs
-	while (Date.now() < deadline) {
-		try {
-			if (readFileSync(path, "utf8").includes(marker)) return
-		} catch {}
-		await new Promise((resolve) => setTimeout(resolve, 20))
-	}
-	throw new Error(`${path} never contained ${marker}`)
-}
 
 /** The screen as rows, and its last row, where the footer and its Notices are. */
 async function screenRows(house: Session): Promise<{ above: string; footer: string }> {
@@ -234,11 +137,16 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		withEditor(editorCase.command)(
 			`${editorCase.name}: the reader keeps its text and a Notice says the file changed`,
 			async () => {
-				const vault = makeVault()
-				const house = await launchHouse(vault)
+				const vault = makeVault(NOTE)
+				const house = await launchHouse(vault, ORIGINAL_SHOWN)
 				const before = (await screenRows(house)).above
 				const inodeBefore = statSync(vault.note).ino
-				const editor = await launchEditor(editorCase.command, editorCase.args(vault.note), vault)
+				const editor = await launchEditor(
+					editorCase.command,
+					editorCase.args(vault.note),
+					vault,
+					ORIGINAL_SHOWN,
+				)
 
 				const marker = "ADDED BY THE EDITOR"
 				await editorCase.save(editor, marker)
@@ -252,14 +160,14 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 	}
 
 	test("a temporary file renamed over the Reader File: the reader keeps its text and a Notice says the file changed", async () => {
-		const vault = makeVault()
-		const house = await launchHouse(vault)
+		const vault = makeVault(NOTE)
+		const house = await launchHouse(vault, ORIGINAL_SHOWN)
 		const before = (await screenRows(house)).above
 		const inodeBefore = statSync(vault.note).ino
 
 		const marker = "ADDED BY A RENAME"
 		const temporary = join(vault.dir, ".note.md.save-tmp")
-		writeFileSync(temporary, `# Note\n\n${ORIGINAL}\n${marker}\n`)
+		writeFileSync(temporary, `${NOTE}\n${marker}\n`)
 		renameSync(temporary, vault.note)
 		expect(readFileSync(vault.note, "utf8")).toContain(marker)
 		expect(statSync(vault.note).ino).not.toBe(inodeBefore)
@@ -269,9 +177,14 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 	})
 
 	withEditor("vim")("rapid saves in vim draw the Notice once", async () => {
-		const vault = makeVault()
-		const house = await launchHouse(vault)
-		const vim = await launchEditor("vim", ["--clean", "-c", "set backupskip=", vault.note], vault)
+		const vault = makeVault(NOTE)
+		const house = await launchHouse(vault, ORIGINAL_SHOWN)
+		const vim = await launchEditor(
+			"vim",
+			["--clean", "-c", "set backupskip=", vault.note],
+			vault,
+			ORIGINAL_SHOWN,
+		)
 		house.read()
 
 		for (let save = 1; save <= 5; save++) await vimSave(vim, `RAPID SAVE ${save}`)
@@ -289,8 +202,8 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 	withEditor("vim")(
 		"E opens vim in house and reloads straight away, with no Notice about the change",
 		async () => {
-			const vault = makeVault()
-			const house = await launchHouse(vault, {
+			const vault = makeVault(NOTE)
+			const house = await launchHouse(vault, ORIGINAL_SHOWN, {
 				VISUAL: "",
 				EDITOR: "env TERM=xterm-256color vim --clean",
 			})
@@ -313,8 +226,8 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 	)
 
 	test("a deleted Reader File keeps its text and says it was deleted or moved", async () => {
-		const vault = makeVault()
-		const house = await launchHouse(vault)
+		const vault = makeVault(NOTE)
+		const house = await launchHouse(vault, ORIGINAL_SHOWN)
 		rmSync(vault.note)
 
 		await house.waitForText(GONE, { timeout: 15_000 })
@@ -326,8 +239,8 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 	})
 
 	test("a renamed Reader File keeps its text and says it was deleted or moved", async () => {
-		const vault = makeVault()
-		const house = await launchHouse(vault)
+		const vault = makeVault(NOTE)
+		const house = await launchHouse(vault, ORIGINAL_SHOWN)
 		renameSync(vault.note, join(vault.dir, "renamed.md"))
 
 		await house.waitForText(GONE, { timeout: 15_000 })
@@ -339,16 +252,16 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 	})
 
 	test("a change the watcher missed shows when the terminal regains focus", async () => {
-		const vault = makeVault()
+		const vault = makeVault(NOTE)
 		// A hard link outside the folder house watches: writing through it changes the Reader File
 		// without an event in that folder, so the watcher misses it.
 		const elsewhere = mkdtempSync(join(tmpdir(), "house-pty-link-"))
 		tempDirs.push(elsewhere)
 		const link = join(elsewhere, "same-file.md")
 		linkSync(vault.note, link)
-		const house = await launchHouse(vault)
+		const house = await launchHouse(vault, ORIGINAL_SHOWN)
 
-		writeFileSync(link, `# Note\n\n${ORIGINAL}\n\nWRITTEN THROUGH A LINK\n`)
+		writeFileSync(link, `${NOTE}\n\nWRITTEN THROUGH A LINK\n`)
 		expect(readFileSync(vault.note, "utf8")).toContain("WRITTEN THROUGH A LINK")
 		// Showing that something does not happen needs a wait.
 		await new Promise((resolve) => setTimeout(resolve, 1_500))
