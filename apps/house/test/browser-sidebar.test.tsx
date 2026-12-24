@@ -319,7 +319,7 @@ describe("Browser — selection", () => {
 		])
 	})
 
-	test("preserves the selected file when a streamed match ranks ahead of it", async () => {
+	test("preserves the selected file when a policy change adds a higher-ranked match", async () => {
 		let appendHigherRankedMatch: (() => void) | null = null
 		const StreamedFiles = () => {
 			const [root] = React.useState(() => makeFiles(["readme.md", "docs/readme.md"]))
@@ -367,9 +367,9 @@ describe("Browser — selection", () => {
 		expect(readerTitleContains(frame, "docs/readme.md")).toBe(true)
 	})
 
-	test("selects and shows the first row of a large root once every batch is in", async () => {
-		// 150 older notes in `a/` stream in several scanner batches before the newest file,
-		// `z/latest.md`, which "recently modified" puts on the first row.
+	test("selects and shows the first row of a large root once the first scan finishes", async () => {
+		// 150 older notes in `a/` are found before the newest file, `z/latest.md`, which "recently
+		// modified" puts on the first row.
 		const notes = Array.from(
 			{ length: 150 },
 			(_, index) => `a/note-${String(index).padStart(3, "0")}.md`,
