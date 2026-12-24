@@ -148,6 +148,7 @@ describe("browserBindings — discovery.toggleAll", () => {
 	const stubCtx = (overrides: Partial<BrowserCtx> = {}): BrowserCtx => ({
 		files: [],
 		hasSelected: false,
+		hasReaderFile: false,
 		focus: "sidebar",
 		sidebarShown: true,
 		filterOpen: false,
@@ -174,6 +175,7 @@ describe("browserBindings — discovery.toggleAll", () => {
 		quit: noop,
 		serveCurrent: noop,
 		editCurrent: noop,
+		reloadReaderFile: noop,
 		openNewFilePrompt: noop,
 		openRenamePrompt: noop,
 		copyCurrentContents: noop,
@@ -386,6 +388,24 @@ describe("browserBindings — discovery.toggleAll", () => {
 			shortcut: "shift+r",
 		})
 		const binding = browserBindings.find((b) => b.id === "file.rename")
+		expect(binding?.hint).toBeUndefined()
+	})
+
+	test("file.reload is in the palette only while the reader shows a file, with key r", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		expect(
+			buildCommands(stubCtx({ hasSelected: true, hasReaderFile: false })).find(
+				(c) => c.id === "file.reload",
+			),
+		).toBeUndefined()
+		const cmd = buildCommands(stubCtx({ hasReaderFile: true })).find((c) => c.id === "file.reload")
+		expect(cmd).toMatchObject({
+			id: "file.reload",
+			title: "Reload file",
+			category: "File",
+			shortcut: "r",
+		})
+		const binding = browserBindings.find((b) => b.id === "file.reload")
 		expect(binding?.hint).toBeUndefined()
 	})
 

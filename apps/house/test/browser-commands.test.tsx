@@ -513,8 +513,8 @@ describe("Browser — command palette", () => {
 			setup = await renderBrowser(
 				<Browser root={files} readFile={makeReader({ "README.md": "x" })} onQuit={() => {}} />,
 				// Height must fit every empty-query row (commands + category
-				// headers + spacers), including Rename… in the File group.
-				{ width: 120, height: 43 },
+				// headers + spacers), including Reload file and Rename… in the File group.
+				{ width: 120, height: 44 },
 			)
 		})
 		await stepFrame(setup!.renderOnce)

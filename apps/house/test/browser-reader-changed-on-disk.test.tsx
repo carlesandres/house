@@ -29,7 +29,7 @@ registerBrowserTestHooks(
 	},
 )
 
-const CHANGED = "a.md changed on disk · open it again for the new text"
+const CHANGED = "a.md changed on disk · press r for the new text"
 const GONE = "a.md was deleted or moved · showing the text it had"
 const UNREADABLE = "a.md changed on disk and can't be read"
 

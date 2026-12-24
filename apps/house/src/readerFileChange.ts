@@ -17,7 +17,7 @@ export type ReaderFileChange = {
 export const readerFileChangeText = (name: string, kind: ReaderFileChange["kind"]): string => {
 	switch (kind) {
 		case "changed":
-			return `${name} changed on disk · open it again for the new text`
+			return `${name} changed on disk · press r for the new text`
 		case "missing":
 			return `${name} was deleted or moved · showing the text it had`
 		case "unreadable":
