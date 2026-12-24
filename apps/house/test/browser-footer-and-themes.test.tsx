@@ -316,7 +316,7 @@ describe("Browser — footer", () => {
 		expect(readConfig()).toBe(configBefore)
 	})
 
-	test("o is typed into the filter and does not change the file order", async () => {
+	test("o is typed into the filter instead of switching the file order", async () => {
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
