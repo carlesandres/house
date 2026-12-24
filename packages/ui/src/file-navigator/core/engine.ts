@@ -21,10 +21,8 @@ export interface NavigatorOptions {
 	readonly order?: BrowseOrder
 	readonly search?: SearchStrategy
 	readonly consistencyIntervalMs?: number | null
-	readonly batchSize?: number
 	readonly metadata?: ScanOptions["metadata"]
 	readonly barrier?: ScanOptions["barrier"]
-	readonly onBatch?: ScanOptions["onBatch"]
 	readonly onSnapshot?: (files: readonly FileRecord[]) => void
 	readonly onPublication?: (publication: Publication) => void
 	readonly onComplete?: () => void
@@ -46,8 +44,6 @@ interface Generation {
 	readonly subscriptionTasks: Set<Promise<void>>
 	readonly subscribed: Set<string>
 	readonly buffers: ParcelEvent[]
-	readonly batches: { files: readonly FileRecord[]; complete: boolean }[]
-	readonly streamed: FileRecord[]
 	readonly events: ParcelEvent[]
 	ready: boolean
 	invalidated: boolean
@@ -57,11 +53,8 @@ interface Generation {
 	watchRoots: readonly string[]
 }
 
-const STREAM_SNAPSHOT = 256
 const errorValue = (value: unknown): Error =>
 	value instanceof Error ? value : new Error(String(value))
-const afterPaint = (value: void | Promise<void>): Promise<void> =>
-	Promise.resolve(value).then(() => new Promise<void>((resolve) => setImmediate(resolve)))
 const byPath = (files: readonly FileRecord[]): Map<string, FileRecord> =>
 	new Map(files.map((file) => [file.relativePath, file]))
 const publication = (
@@ -97,8 +90,8 @@ export class FileNavigatorCore {
 	#selectedPath: string | null = null
 	#selectionReady = false
 	// False until the user picks a file or the first scan announces the selection. Until then the
-	// selection follows the initial file once listed, else the first row, because streamed batches
-	// can add files that sort before it.
+	// selection follows the initial file once listed, else the first row, because the list can be
+	// reprojected (a query or order change) before the first scan lists the initial file.
 	#selectionChosen = false
 	#initialPath: string | null = null
 	#generation = 0
@@ -241,13 +234,12 @@ export class FileNavigatorCore {
 		if (watch) await this.#replaceGeneration(false)
 		else {
 			const old = this.#active
-			const candidate = this.#invalidateCandidate()
 			this.#active = null
 			if (old) void this.#closeGeneration(old)
-			if (candidate) await this.#closeGeneration(candidate)
 		}
 		this.#startConsistencyTimer(consistencyIntervalMs)
-		if (!watch) {
+		// A scan still running finishes without live updates and announces the selection itself.
+		if (!watch && !this.#candidate) {
 			this.#selectionReady = true
 			this.#announceSelection()
 		}
@@ -267,25 +259,15 @@ export class FileNavigatorCore {
 		const previous = byPath(this.#files)
 		this.#clearPhase("scan")
 		try {
-			const streamed: FileRecord[] = []
 			const result = await scanFiles(this.#root, this.#policy, {
-				...(this.#options.batchSize === undefined ? {} : { batchSize: this.#options.batchSize }),
 				...(this.#options.metadata === undefined ? {} : { metadata: this.#options.metadata }),
 				...(this.#options.barrier === undefined ? {} : { barrier: this.#options.barrier }),
 				onDiagnostic: (error) => this.#diagnose("scan", error),
-				onBatch: async (files, complete) => {
-					if (initial && !complete) {
-						streamed.push(...files)
-						this.#publishFiles(streamed, true)
-					}
-					await this.#options.onBatch?.(files, complete)
-				},
 			})
 			this.#commit(result.files, previous, !initial)
 			this.#options.onComplete?.()
 		} catch (error) {
 			if (initial) {
-				await this.#options.onBatch?.([], true, true)
 				this.#files = Object.freeze([])
 				this.#projection = Object.freeze([])
 				this.#selectedPath = null
@@ -315,8 +297,6 @@ export class FileNavigatorCore {
 			subscriptionTasks: new Set(),
 			subscribed: new Set(),
 			buffers: [],
-			batches: [],
-			streamed: [],
 			events: [],
 			ready: false,
 			invalidated: false,
@@ -330,6 +310,8 @@ export class FileNavigatorCore {
 		// "watch". Diagnostics report it so the UI can name what failed.
 		let phase: Diagnostic["phase"] = "scan"
 		const subscribe = async (): Promise<void> => {
+			// Live updates were turned off during the scan, which now finishes without them.
+			if (!this.#watch) return
 			phase = "watch"
 			await this.#subscribe(generation, generation.watchRoots)
 			phase = "scan"
@@ -342,15 +324,7 @@ export class FileNavigatorCore {
 			let finalFiles: readonly FileRecord[] = []
 			for (;;) {
 				generation.invalidated = false
-				generation.batches.length = 0
-				if (initial && generation.streamed.length) {
-					generation.streamed.length = 0
-					this.#publishFiles([], true)
-				}
 				const result = await scanFiles(generation.root, generation.policy, {
-					...(initial && this.#options.batchSize !== undefined
-						? { batchSize: this.#options.batchSize }
-						: {}),
 					...(this.#options.metadata === undefined ? {} : { metadata: this.#options.metadata }),
 					...(this.#options.barrier === undefined ? {} : { barrier: this.#options.barrier }),
 					onDiagnostic: (error) => this.#diagnose("scan", error),
@@ -362,19 +336,6 @@ export class FileNavigatorCore {
 							),
 						)
 						await subscribe()
-					},
-					onBatch: (files, complete) => {
-						if (!(initial && this.#isCurrentCandidate(generation))) {
-							generation.batches.push({ files: Object.freeze([...files]), complete })
-							return
-						}
-						if (files.length) generation.streamed.push(...files)
-						const count = generation.streamed.length
-						const snapshot =
-							files.length > 0 && (count === files.length || count % STREAM_SNAPSHOT < files.length)
-						if (snapshot) this.#publishFiles(generation.streamed, true)
-						const callback = this.#options.onBatch?.(files, complete)
-						return snapshot ? afterPaint(callback) : callback
 					},
 				})
 				finalFiles = result.files
@@ -393,26 +354,23 @@ export class FileNavigatorCore {
 				break
 			}
 			if (!this.#isCurrentCandidate(generation)) throw new Error("stale generation")
-			generation.ready = true
-			this.#active = generation
 			this.#candidate = null
-			if (!this.#isCurrentGeneration(generation)) throw new Error("stale generation")
-			this.#clearPhase("watch")
-			this.#commit(
-				finalFiles,
-				byPath(this.#active === null ? [] : this.#files),
-				!initial || Boolean(old),
-				generation,
-			)
-			await this.#deliverBatches(generation)
+			const watching = this.#watch
+			if (watching) {
+				generation.ready = true
+				this.#active = generation
+				if (!this.#isCurrentGeneration(generation)) throw new Error("stale generation")
+				this.#clearPhase("watch")
+			}
+			this.#commit(finalFiles, byPath(this.#files), !initial || Boolean(old), generation)
 			this.#options.onComplete?.()
 			this.#selectionReady = true
 			this.#announceSelection()
 			if (old && old !== generation) void this.#closeGeneration(old)
+			if (!watching) await this.#closeGeneration(generation)
 		} catch (error) {
 			const current = this.#isCurrentGeneration(generation)
 			if (initial) {
-				await this.#options.onBatch?.([], true, true)
 				if (current && !this.#active) {
 					this.#files = Object.freeze([])
 					this.#projection = Object.freeze([])
@@ -460,13 +418,6 @@ export class FileNavigatorCore {
 			throw new Error("FileNavigatorCore requires an InternalWatcher when watch is enabled")
 		}
 		return this.#watcher
-	}
-	async #deliverBatches(generation: Generation): Promise<void> {
-		for (const batch of generation.batches) {
-			if (!this.#isCurrentGeneration(generation)) throw new Error("stale generation")
-			await this.#options.onBatch?.(batch.files, batch.complete)
-		}
-		generation.batches.length = 0
 	}
 
 	async #reconcile(generation: Generation): Promise<void> {
@@ -517,21 +468,12 @@ export class FileNavigatorCore {
 		void this.refresh().catch(() => {})
 	}
 
-	#publishFiles(files: readonly FileRecord[], streaming: boolean): void {
-		this.#files = Object.freeze(files.slice())
-		if (streaming && this.#query === "" && this.#order === "tree") {
-			this.#projection = this.#files
-			this.#syncSelection()
-		} else this.#reproject()
-		if (streaming) this.#options.onSnapshot?.(this.#files)
-	}
 	#isCurrentCandidate(generation: Generation): boolean {
 		return (
 			!this.#closed &&
 			!generation.closed &&
 			this.#candidate === generation &&
 			generation.token === this.#generation &&
-			this.#watch &&
 			this.#root === generation.root &&
 			this.#policy.revision === generation.policy.revision
 		)
@@ -617,7 +559,7 @@ export class FileNavigatorCore {
 	}
 	#setSelected(path: string | null): void {
 		// Re-selecting the current file is not a choice: the filter re-selects the first row on
-		// every keystroke, and that must not pin a default selection while files stream in.
+		// every keystroke, and that must not pin a default selection before the first scan ends.
 		if (path === this.#selectedPath) return
 		this.#selectionChosen = true
 		this.#selectedPath = path

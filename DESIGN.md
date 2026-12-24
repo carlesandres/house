@@ -94,7 +94,7 @@ Everything else in the backlog is an idea with no commitment to ship. Issues are
 
 Discovery is a **non-trivial product decision** — users notice when their mental model of "what shows up" doesn't match. Changing these rules is a versioned change.
 
-**Streaming.** The File Navigator scanner (`scanFiles` in `@house/ui/file-navigator`) publishes files in batches of up to 64 as it walks the tree, files before subdirectories within each directory, so the sidebar mounts immediately and grows live while the footer shows discovery progress. Cancellation is best-effort: the scan checks its `AbortSignal` between entries, but a single in-flight `readdir` on a slow filesystem still runs to completion. Per-walk traversal caps are tracked in #80/#81.
+**First scan.** The File Navigator scanner (`scanFiles` in `@house/ui/file-navigator`) walks the whole tree before the sidebar lists anything: the sidebar shows its loading state while the footer shows that discovery is running, and the complete, ordered list then appears at once (Invariant 9). Cancellation is best-effort: the scan checks its `AbortSignal` between entries, but a single in-flight `readdir` on a slow filesystem still runs to completion. Per-walk traversal caps are tracked in #80/#81.
 
 ## 7. UX Architecture
 
@@ -240,9 +240,11 @@ the debounced applied query, fuzzy filtering, filtered snapshot, and ID-based se
 a seeded query synchronously; `Esc` flushes the latest input and closes without reverting; `Return`
 flushes and opens the post-flush selection; `Ctrl+\` flushes an empty query and stays in editing mode.
 
-**Invariant 7 — sticky first-match auto-select.** Once the applied query produces its first non-empty result, selection snaps to the first file and stays by stable file-path ID. Later-streamed entries with higher scores may change its derived index but never reseat selection under the user. The gate re-arms when the applied query changes.
+**Invariant 7 — sticky first-match auto-select.** Once the applied query produces its first non-empty result, selection snaps to the first file and stays by stable file-path ID. Files that arrive later through live updates may rank higher and change its derived index but never reseat selection under the user. The gate re-arms when the applied query changes.
 
 **Invariant 8 — the reader pane holds only the content of the Reader File.** The reader shows the Reader File's text (its front matter and Markdown body) and nothing about its state. A message about an event or a state, including a change to the Reader File on disk, goes through a Notice in the footer (§7.6, §7.7) and never takes a row in the reader or covers it. Two states show something else because there is no content to show: with no file selected, the reader shows its empty state (the brand mark, or `No files match: <query>`, with a tip; §7.1); when the Reader File can't be loaded, the reader shows why in place of the text (`<file> was deleted or moved`, or `Cannot read <path>: <error>`). Overlays the user opens (the command palette, the name prompts, the scan warning's details) float over the reader; they are not messages.
+
+**Invariant 9 — the first scan shows its list once, complete.** No row, selection or Reader File comes from a scan of a discovery root that has not finished. Until the first scan ends, the sidebar shows its loading state, never the message for a folder with no files, and the header and reader show no file. Then the complete list appears in one update, already in its order, with the Initial Selection or else the first row selected, so `house open <file>` never shows another file first. The same holds for the first scan of a new root, and when live updates turn off during a scan: the scan finishes without them. A slow disk or a very large folder makes the list wait for the whole scan; showing part of it early is a separate decision.
 
 **Empty states.** Post-discovery, with nothing to select, the sidebar shows a single dim row in place of the file list: `no markdown files in <rootDir>` (empty pool) or `no matches for "<query>"` (pool non-empty, zero matches). The reader stays blank. The footer keeps its two shortcuts.
 

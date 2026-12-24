@@ -185,6 +185,116 @@ describe("public FileNavigator", () => {
 		expect(after).not.toContain("Scanning…")
 	})
 
+	// `a/` holds enough files for several scanner batches and is read before `z/`, so a scan held
+	// at `z/` has found most files but not all.
+	const createLargeRoot = async (directory: string): Promise<void> => {
+		await mkdir(join(directory, "a"), { recursive: true })
+		await mkdir(join(directory, "z"))
+		for (let index = 0; index < 150; index++)
+			await writeFile(join(directory, "a", `note-${String(index).padStart(3, "0")}.md`), "")
+		await writeFile(join(directory, "z", "latest.md"), "")
+	}
+
+	test("shows no rows or selection from a partial first scan and selects only the initial file", async () => {
+		installFakeWatcher()
+		root = await realpath(await mkdtemp(join(tmpdir(), "house-file-navigator-ui-large-")))
+		await createLargeRoot(root)
+		const initial = join(root, "z", "latest.md")
+		const handle = createRef<FileNavigatorHandle>()
+		const selections: (string | null)[] = []
+		const held = holdReaddir(join(root, "z"))
+		releaseReaddir = held.release
+		await act(async () => {
+			setup = await testRender(
+				<FileNavigator
+					ref={handle}
+					root={root!}
+					query=""
+					order="tree"
+					initialSelectedPath={initial}
+					width={32}
+					height={8}
+					active
+					visible
+					onSelectionChange={(file) => selections.push(file?.relativePath ?? null)}
+					appearance={appearance}
+				/>,
+				{ width: 32, height: 8 },
+			)
+		})
+		await held.entered
+		await act(async () => setup!.renderOnce())
+		const during = handle.current!.getSnapshot()
+		expect(during.scanning).toBe(true)
+		expect(during.files).toEqual([])
+		expect(during.filteredFiles).toEqual([])
+		expect(during.selectedFile).toBeNull()
+		expect(selections).toEqual([])
+		await frameLanded(setup!)
+		const frame = setup!.captureCharFrame()
+		expect(frame).toContain("Scanning…")
+		expect(frame).not.toContain("No files found.")
+		expect(frame).not.toContain("note-")
+
+		held.release()
+		await waitFor(() => !handle.current!.getSnapshot().scanning, "the first scan to finish")
+		expect(handle.current!.getSnapshot().files).toHaveLength(151)
+		expect(handle.current!.getSnapshot().selectedFile?.absolutePath).toBe(initial)
+		expect(selections).toEqual(["z/latest.md"])
+	})
+
+	test("shows no rows from a partial first scan of a new root", async () => {
+		installFakeWatcher()
+		root = await realpath(await mkdtemp(join(tmpdir(), "house-file-navigator-ui-new-root-")))
+		const first = join(root, "first")
+		const second = join(root, "second")
+		await mkdir(first)
+		await writeFile(join(first, "old.md"), "old")
+		await createLargeRoot(second)
+		const handle = createRef<FileNavigatorHandle>()
+		const selections: (string | null)[] = []
+		let setRoot: ((root: string) => void) | null = null
+		const Harness = () => {
+			const [directory, updateRoot] = useState(first)
+			setRoot = updateRoot
+			return (
+				<FileNavigator
+					ref={handle}
+					root={directory}
+					query=""
+					order="tree"
+					width={32}
+					height={8}
+					active
+					visible
+					onSelectionChange={(file) => selections.push(file?.relativePath ?? null)}
+					appearance={appearance}
+				/>
+			)
+		}
+		await act(async () => {
+			setup = await testRender(<Harness />, { width: 32, height: 8 })
+		})
+		await waitFor(() => !handle.current!.getSnapshot().scanning, "the first root's scan")
+		selections.length = 0
+		const held = holdReaddir(join(second, "z"))
+		releaseReaddir = held.release
+		await act(async () => setRoot!(second))
+		await held.entered
+		await act(async () => setup!.renderOnce())
+		const during = handle.current!.getSnapshot()
+		expect(during.files).toEqual([])
+		expect(during.selectedFile).toBeNull()
+		expect(selections).toEqual([])
+		await frameLanded(setup!)
+		expect(setup!.captureCharFrame()).toContain("Scanning…")
+
+		held.release()
+		await waitFor(() => !handle.current!.getSnapshot().scanning, "the new root's scan")
+		expect(handle.current!.getSnapshot().files).toHaveLength(151)
+		expect(selections).toEqual(["a/note-000.md"])
+	})
+
 	// Root can read a mode-0 directory, so the scanner would not skip it.
 	test.skipIf(process.getuid?.() === 0)(
 		"keeps reporting scanning after a skipped directory until the scan finishes",

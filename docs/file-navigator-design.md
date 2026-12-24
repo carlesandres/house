@@ -74,7 +74,7 @@ to the caller.
 
 Selection reconciliation follows these generic rules:
 
-- Initial discovery selects the first eligible file once; later batches retain its identity.
+- Initial discovery selects the first eligible file once, when the scan has finished.
 - A new nonempty applied query selects its first result once, then retains that identity while the
   query remains active.
 - Clearing a query retains the selected file if it still exists.
@@ -220,11 +220,11 @@ starts a new scan in either mode.
 House uses live synchronization. Static-snapshot mode exists for immutable trees, constrained
 filesystems, deterministic tests, and callers that arrange refresh externally.
 
-### Initial streaming and generation changes
+### Initial discovery and generation changes
 
-Initial discovery streams files into immutable, ordered snapshots before the scan reaches readiness.
-Updates are batched so large trees do not require one render per file. Later batches may move rows but
-do not replace a retained selected identity merely because a newly discovered file ranks earlier.
+Initial discovery publishes nothing until the scan has finished: then the complete, ordered snapshot
+commits once and the selection is chosen from it. Rows never move or change selection while the first
+scan runs (HOU-323). Turning watching off during the scan lets it finish as a static scan.
 
 Changing root, recursion, or Discovery Policy cancels and awaits the previous watcher generation,
 clears files and selection immediately, and starts a new scanning generation. Late events from a
@@ -234,7 +234,7 @@ new scope is scanning.
 Changing root starts with fresh selection. For a recursion or Discovery Policy change on the same
 root, File Navigator provisionally remembers the prior selected identity: it restores that file if it
 remains eligible, otherwise it selects the first file after the scan establishes that restoration is
-impossible. It does not temporarily select another streamed row while waiting for the prior identity.
+impossible. It does not temporarily select another row while waiting for the prior identity.
 
 This is deliberately easy to revise after field use. If restoration feels surprising, same-root
 setting changes may later adopt the simpler rule of always selecting the first result; no persistence
@@ -252,10 +252,10 @@ collection, clears `scanning`, exposes and diagnoses the refresh error, and reje
 
 ### Discovery and watcher dependencies
 
-No mature npm package combines deterministic streaming, arbitrary directory policy, nested ignore
+No mature npm package combines deterministic ordering, arbitrary directory policy, nested ignore
 files, depth control, metadata, cancellation, and a reusable live matcher. The implementation
 therefore owns a small generic cascade scanner built on Node-compatible directory reads and the
-established `ignore` parser. The scanner reads each directory, loads any present policy files from that listing, then streams
+established `ignore` parser. The scanner reads each directory, loads any present policy files from that listing, then returns
 deterministic structural entries. It is authoritative for initial discovery, static mode, explicit
 refresh, and subtree reconciliation.
 

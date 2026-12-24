@@ -8,7 +8,8 @@ interface Topology {
 	readonly directories: Map<string, Set<string>>
 }
 
-const DEFAULT_BATCH_SIZE = 64
+// How many files' metadata the scanner reads at once.
+const METADATA_BATCH_SIZE = 64
 const slash = (value: string): string => value.split(sep).join("/")
 const compare = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0)
 const missing = (error: unknown): boolean =>
@@ -71,17 +72,10 @@ export const scanFiles = async (
 		includeFile: policyInput.includeFile ?? (() => true),
 		includeDirectory: policyInput.includeDirectory ?? (() => true),
 	}
-	const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE
 	const physicalRoot = await physicalWatchRoot(input)
 	const topology: Topology = { files: new Map(), directories: new Map() }
 	const extraRoots: string[] = []
 	const metadata = options.metadata ?? readStat
-	const batches: FileRecord[] = []
-	const publish = (complete: boolean, withdrawn = false): void | Promise<void> => {
-		if (batches.length === 0 && !complete && !withdrawn) return
-		const next = batches.splice(0, batches.length)
-		return options.onBatch?.(Object.freeze(next), complete, withdrawn)
-	}
 	const skipped = (lexicalPath: string): void =>
 		options.onDiagnostic?.(new Error(`skipped directory: ${basename(lexicalPath)}`))
 	const register = (physical: string, lexical: string): void => {
@@ -97,11 +91,8 @@ export const scanFiles = async (
 		const next = frozenRecord(lexical, root, thenable(value) ? await value : value)
 		return inside(root, next.absolutePath) ? next : null
 	}
-	const add = (next: FileRecord | null): void | Promise<void> => {
-		if (!next) return
-		topology.files.set(next.relativePath, next)
-		batches.push(next)
-		if (batches.length >= batchSize) return publish(false)
+	const add = (next: FileRecord | null): void => {
+		if (next) topology.files.set(next.relativePath, next)
 	}
 	// `verify`: the path came from git, whose index may be out of date (a tracked file replaced by
 	// a symbolic link or a folder), so check on disk that it is still a regular file.
@@ -140,21 +131,13 @@ export const scanFiles = async (
 			else apply(value)
 		}
 		if (pendingMetadata.length) await Promise.all(pendingMetadata)
-		for (const next of records) {
-			const value = add(next)
-			if (thenable(value)) await value
-		}
+		for (const next of records) add(next)
 	}
-	/** Queues a regular file if the policy includes it, publishing a batch when one is full. */
+	/** Queues a regular file if the policy includes it, reading a batch's metadata when one is full. */
 	const offerFile = async (path: string, lexical: string, verify = false): Promise<void> => {
-		try {
-			const allowed = policy.includeFile(lexical)
-			if (thenable(allowed) ? await allowed : allowed) eligible.push({ path, lexical, verify })
-		} catch (error) {
-			await flushEligible()
-			throw error
-		}
-		if (eligible.length >= batchSize) await flushEligible()
+		const allowed = policy.includeFile(lexical)
+		if (thenable(allowed) ? await allowed : allowed) eligible.push({ path, lexical, verify })
+		if (eligible.length >= METADATA_BATCH_SIZE) await flushEligible()
 	}
 	const watchExternal = async (target: string): Promise<void> => {
 		if (inside(physicalRoot, target) || extraRoots.some((path) => inside(path, target))) return
@@ -192,10 +175,7 @@ export const scanFiles = async (
 					abort(options.signal)
 					skipped(lexicalPath)
 				}
-			} else if (targetStat.isFile() && isSymlink) {
-				const value = add(await record(target, lexicalPath))
-				if (thenable(value)) await value
-			}
+			} else if (targetStat.isFile() && isSymlink) add(await record(target, lexicalPath))
 		} catch (error) {
 			if (missing(error)) return
 			abort(options.signal)
@@ -374,21 +354,14 @@ export const scanFiles = async (
 			)
 		}
 	}
-	try {
-		const includeRoot = policy.includeDirectory(root)
-		if (thenable(includeRoot) ? await includeRoot : includeRoot) {
-			const ancestry = new Set([physicalRoot])
-			// The root may sit anywhere inside a repo, so ask git before looking for `.git`.
-			const listed = policy.respectGitignore && (await listWithGit(physicalRoot, root, ancestry))
-			if (!listed) await walk(physicalRoot, root, ancestry, true, policy.respectGitignore)
-		}
-		await flushEligible()
-		const complete = publish(true)
-		if (thenable(complete)) await complete
-	} catch (error) {
-		if (batches.length) batches.splice(0, batches.length)
-		throw error
+	const includeRoot = policy.includeDirectory(root)
+	if (thenable(includeRoot) ? await includeRoot : includeRoot) {
+		const ancestry = new Set([physicalRoot])
+		// The root may sit anywhere inside a repo, so ask git before looking for `.git`.
+		const listed = policy.respectGitignore && (await listWithGit(physicalRoot, root, ancestry))
+		if (!listed) await walk(physicalRoot, root, ancestry, true, policy.respectGitignore)
 	}
+	await flushEligible()
 	return {
 		root,
 		files: Object.freeze(

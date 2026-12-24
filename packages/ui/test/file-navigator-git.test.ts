@@ -325,11 +325,17 @@ describe("File Navigator scanner inside git", () => {
 		const root = await makeRepo()
 		const controller = new AbortController()
 		await expect(
-			scanFiles(root, markdown, {
-				batchSize: 1,
-				signal: controller.signal,
-				onBatch: () => controller.abort(),
-			}),
+			scanFiles(
+				root,
+				{
+					...markdown,
+					includeFile: (path) => {
+						controller.abort()
+						return path.endsWith(".md")
+					},
+				},
+				{ signal: controller.signal },
+			),
 		).rejects.toMatchObject({ name: "AbortError" })
 	})
 })
