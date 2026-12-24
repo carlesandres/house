@@ -25,6 +25,7 @@ import {
 	runPaletteCommand,
 	settleBrowser,
 	sidebarIsFocused,
+	sidebarRows,
 	stepFrame,
 	waitForCondition,
 	waitForFrame,
@@ -199,19 +200,16 @@ describe("Browser — footer", () => {
 
 	test("the palette changes file order and reorders the sidebar", async () => {
 		const root = makeFiles(["a.md", "z.md", "nested/mid.md"])
+		// In the future, so the files stay under Today even when the test runs at midnight.
 		const now = Math.floor(Date.now() / 1000)
-		await utimes(join(root, "a.md"), now - 30, now - 30)
-		await utimes(join(root, "nested/mid.md"), now - 20, now - 20)
-		await utimes(join(root, "z.md"), now - 10, now - 10)
+		await utimes(join(root, "a.md"), now + 10, now + 10)
+		await utimes(join(root, "nested/mid.md"), now + 20, now + 20)
+		await utimes(join(root, "z.md"), now + 30, now + 30)
 
-		const sidebarIndexes = (frame: string) => {
-			const rows = frame.split("\n").map((line) => line.split("│")[0] ?? line)
-			return {
-				z: rows.findIndex((line) => line.includes("z.md") && !line.includes("nested")),
-				mid: rows.findIndex((line) => line.includes("mid.md nested")),
-				a: rows.findIndex((line) => line.includes("a.md") && !line.includes("nested")),
-			}
-		}
+		const tree = ["a.md", "z.md", "nested", "  mid.md"]
+		const recent = ["Today", "  z.md", "  mid.md", "  a.md"]
+		const rowsAre = (expected: readonly string[]) => (frame: string) =>
+			JSON.stringify(sidebarRows(frame)) === JSON.stringify(expected)
 
 		await act(async () => {
 			setup = await renderBrowser(
@@ -226,25 +224,19 @@ describe("Browser — footer", () => {
 			)
 		})
 
-		await waitForFrame((candidate) => {
-			const { z, mid, a } = sidebarIndexes(candidate)
-			return z >= 0 && mid > z && a > mid
-		})
-
-		await runPaletteCommand("toggle file order")
-		const treeFrame = await waitForFrame((candidate) => {
-			const { a, z, mid } = sidebarIndexes(candidate)
-			// Tree: root files before nested paths, then path order → a, z, nested/mid.
-			return candidate.includes("order: tree") && a >= 0 && z > a && mid > z
-		})
-		expect(treeFrame).toContain("order: tree")
-
-		await runPaletteCommand("toggle file order")
-		const recentFrame = await waitForFrame((candidate) => {
-			const { z, mid, a } = sidebarIndexes(candidate)
-			return candidate.includes("order: recently-modified") && z >= 0 && mid > z && a > mid
-		})
-		expect(recentFrame).toContain("order: recently-modified")
+		await waitForFrame(rowsAre(recent))
+		for (const [order, rows] of [
+			["tree", tree],
+			["recently-modified", recent],
+			["tree", tree],
+			["recently-modified", recent],
+		] as const) {
+			await runPaletteCommand("toggle file order")
+			const frame = await waitForFrame(
+				(candidate) => candidate.includes(`order: ${order}`) && rowsAre(rows)(candidate),
+			)
+			expect(sidebarRows(frame)).toEqual([...rows])
+		}
 	})
 
 	test("o toggles the file order from the sidebar and the reader, keeps the selection and leaves the config file alone", async () => {

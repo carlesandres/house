@@ -49,9 +49,12 @@ describe("canFitInline", () => {
 })
 
 describe("defaultPreferredWidth", () => {
-	test("25% of viewport, clamped to [SIDEBAR_MIN, SIDEBAR_MAX]", () => {
-		expect(defaultPreferredWidth(40)).toBe(SIDEBAR_MIN_WIDTH) // 10 floored, clamped up
-		expect(defaultPreferredWidth(160)).toBe(40)
-		expect(defaultPreferredWidth(400)).toBe(SIDEBAR_MAX_WIDTH) // 100 clamped down
+	test("16% of viewport, clamped to [SIDEBAR_MIN, SIDEBAR_MAX]", () => {
+		expect(defaultPreferredWidth(40)).toBe(SIDEBAR_MIN_WIDTH) // 6 floored, clamped up
+		expect(defaultPreferredWidth(80)).toBe(SIDEBAR_MIN_WIDTH) // 12 floored, clamped up
+		expect(defaultPreferredWidth(160)).toBe(SIDEBAR_MIN_WIDTH) // 25 floored, clamped up
+		expect(defaultPreferredWidth(200)).toBe(32)
+		expect(defaultPreferredWidth(240)).toBe(38) // 38.4 floored
+		expect(defaultPreferredWidth(400)).toBe(SIDEBAR_MAX_WIDTH) // 64 clamped down
 	})
 })

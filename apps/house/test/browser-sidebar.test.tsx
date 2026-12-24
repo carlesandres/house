@@ -21,6 +21,7 @@ import {
 	renderBrowser,
 	settleBrowser,
 	sidebarIsFocused,
+	sidebarRows,
 	sidebarIsVisible,
 	stepFrame,
 	waitForFrame,
@@ -36,23 +37,19 @@ registerBrowserTestHooks(
 )
 
 describe("Browser — sidebar", () => {
-	test("renders all file relative paths", async () => {
-		const files = makeFiles(["README.md", "docs/intro.md", "docs/api.md"])
+	test("tree order shows each file under its folder's path, root files first", async () => {
+		const files = makeFiles(["README.md", "docs/intro.md", "docs/api.md", "docs/api/ref.md"])
 		await act(async () => {
 			setup = await renderBrowser(
-				<Browser root={files} readFile={makeReader({})} onQuit={() => {}} />,
+				<Browser root={files} order="tree" readFile={makeReader({})} onQuit={() => {}} />,
 				VIEWPORT,
 			)
 		})
-		await stepFrame(setup!.renderOnce)
-		const frame = setup!.captureCharFrame()
-		// Sidebar rows render basename-first with the parent path as a dim suffix
-		// (e.g. "intro.md docs"). Match the full shape so a regression that
-		// drops the parent suffix — or renders it without the separator — fails
-		// here instead of silently passing on a basename-only frame.
-		expect(frame).toContain("README.md")
-		expect(frame).toContain("intro.md docs")
-		expect(frame).toContain("api.md docs")
+		const expected = ["README.md", "docs", "  api.md", "  intro.md", "docs/api", "  ref.md"]
+		const frame = await waitForFrame(
+			(candidate) => JSON.stringify(sidebarRows(candidate)) === JSON.stringify(expected),
+		)
+		expect(sidebarRows(frame)).toEqual(expected)
 	})
 
 	test("does not warn about missing act after the initial scan", async () => {
@@ -80,12 +77,13 @@ describe("Browser — sidebar", () => {
 		expect(warnings.join("\n")).not.toContain("not wrapped in act")
 	})
 
-	test("recently-modified order lists newest files first", async () => {
+	test("recently-modified order lists newest files first under a day heading", async () => {
 		const root = makeFiles(["a.md", "z.md", "nested/mid.md"])
+		// In the future, so the files stay under Today even when the test runs at midnight.
 		const now = Math.floor(Date.now() / 1000)
-		await utimes(join(root, "a.md"), now - 30, now - 30)
-		await utimes(join(root, "nested/mid.md"), now - 20, now - 20)
-		await utimes(join(root, "z.md"), now - 10, now - 10)
+		await utimes(join(root, "a.md"), now + 10, now + 10)
+		await utimes(join(root, "nested/mid.md"), now + 20, now + 20)
+		await utimes(join(root, "z.md"), now + 30, now + 30)
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
@@ -97,25 +95,11 @@ describe("Browser — sidebar", () => {
 				VIEWPORT,
 			)
 		})
-		const frame = await waitForFrame((candidate) => {
-			const rows = candidate.split("\n").map((line) => line.split("│")[0] ?? line)
-			return (
-				rows.some((line) => line.includes("z.md") && !line.includes("nested")) &&
-				rows.some((line) => line.includes("mid.md nested")) &&
-				rows.some((line) => line.includes("a.md") && !line.includes("nested"))
-			)
-		})
-		const sidebarRows = frame.split("\n").map((line) => line.split("│")[0] ?? line)
-		const zIndex = sidebarRows.findIndex(
-			(line) => line.includes("z.md") && !line.includes("nested"),
+		const expected = ["Today", "  z.md", "  mid.md", "  a.md"]
+		const frame = await waitForFrame(
+			(candidate) => JSON.stringify(sidebarRows(candidate)) === JSON.stringify(expected),
 		)
-		const midIndex = sidebarRows.findIndex((line) => line.includes("mid.md nested"))
-		const aIndex = sidebarRows.findIndex(
-			(line) => line.includes("a.md") && !line.includes("nested"),
-		)
-		expect(zIndex).toBeGreaterThanOrEqual(0)
-		expect(midIndex).toBeGreaterThan(zIndex)
-		expect(aIndex).toBeGreaterThan(midIndex)
+		expect(sidebarRows(frame)).toEqual(expected)
 	})
 
 	test("shows the discovery root when files are empty after discovery", async () => {
@@ -237,6 +221,104 @@ const expectSidebarMessageCentered = (frame: string, label: string, value: strin
 }
 
 describe("Browser — selection", () => {
+	test("movement and paging skip headings and keep the selection and its heading in view", async () => {
+		const folders = ["one", "two", "three", "four"]
+		const root = makeFiles(
+			folders.flatMap((folder) => [0, 1, 2, 3, 4].map((n) => `${folder}/${folder}-${n}.md`)),
+		)
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={root} order="tree" readFile={makeReader({})} onQuit={() => {}} />,
+				// Seven list rows.
+				{ width: 120, height: 12 },
+			)
+		})
+		const press = async (key: string, modifiers?: { shift: boolean }) => {
+			await act(async () => {
+				setup!.mockInput.pressKey(key, modifiers)
+			})
+		}
+		const expectView = async (selected: string, rows: readonly string[]) => {
+			const frame = await waitForFrame(
+				(candidate) =>
+					readerTitleContains(candidate, selected) &&
+					JSON.stringify(sidebarRows(candidate)) === JSON.stringify(rows),
+			)
+			expect(sidebarRows(frame)).toEqual([...rows])
+		}
+		// Tree order sorts folders by name: four, one, three, two.
+		await expectView("four/four-0.md", [
+			"four",
+			"  four-0.md",
+			"  four-1.md",
+			"  four-2.md",
+			"  four-3.md",
+			"  four-4.md",
+			"one",
+		])
+		for (let step = 0; step < 5; step++) await press("j")
+		await expectView("one/one-0.md", [
+			"  four-0.md",
+			"  four-1.md",
+			"  four-2.md",
+			"  four-3.md",
+			"  four-4.md",
+			"one",
+			"  one-0.md",
+		])
+		await press("k")
+		await expectView("four/four-4.md", [
+			"  four-0.md",
+			"  four-1.md",
+			"  four-2.md",
+			"  four-3.md",
+			"  four-4.md",
+			"one",
+			"  one-0.md",
+		])
+		// A page is eight files, not counting headings: from the fifth file to the thirteenth.
+		await press(" ")
+		await expectView("three/three-2.md", [
+			"  one-2.md",
+			"  one-3.md",
+			"  one-4.md",
+			"three",
+			"  three-0.md",
+			"  three-1.md",
+			"  three-2.md",
+		])
+		await press("b")
+		await expectView("four/four-4.md", [
+			"  four-4.md",
+			"one",
+			"  one-0.md",
+			"  one-1.md",
+			"  one-2.md",
+			"  one-3.md",
+			"  one-4.md",
+		])
+		await press("g", { shift: true })
+		await expectView("two/two-4.md", [
+			"  three-4.md",
+			"two",
+			"  two-0.md",
+			"  two-1.md",
+			"  two-2.md",
+			"  two-3.md",
+			"  two-4.md",
+		])
+		await press("g")
+		await expectView("four/four-0.md", [
+			"four",
+			"  four-0.md",
+			"  four-1.md",
+			"  four-2.md",
+			"  four-3.md",
+			"  four-4.md",
+			"one",
+		])
+	})
+
 	test("preserves the selected file when a streamed match ranks ahead of it", async () => {
 		let appendHigherRankedMatch: (() => void) | null = null
 		const StreamedFiles = () => {
@@ -314,11 +396,12 @@ describe("Browser — selection", () => {
 		)
 		expect(readerTitleContains(frame, "z/latest.md")).toBe(true)
 		const lines = sidebarText(frame).split("\n")
-		// The list is scrolled to the top: the selected first row sits right under the filter.
+		// The list is scrolled to the top: the selected first row sits under the filter and its heading.
 		const filterRow = lines.findIndex((line) => line.includes("type / to filter"))
-		const firstRow = filterRow + 1
+		const firstRow = filterRow + 2
 		const nextRow = firstRow + 1
 		expect(filterRow).toBeGreaterThan(0)
+		expect(lines[filterRow + 1]?.trim()).toBe("Older")
 		expect(lines[firstRow]).toContain("latest.md")
 		expect(lines[nextRow]).toContain("note-149.md")
 		const spans = setup!.captureSpans()
@@ -927,14 +1010,14 @@ describe("Browser — sidebar filter row", () => {
 		})
 		await settleBrowser()
 		// Not the first row in either order: "a.md" or "docs/" comes before it.
-		const frame = await waitForFrame((candidate) => readerTitleContains(candidate, "readme.md"))
-		expect(readerTitleContains(frame, "readme.md")).toBe(true)
-		const sidebarRows = frame.split("\n").map((line) => line.split("│")[0] ?? line)
-		expect(sidebarRows.some((line) => line.includes("a.md"))).toBe(true)
-		expect(sidebarRows.some((line) => line.includes("readme.md") && !line.includes("docs"))).toBe(
-			true,
+		const expected = ["a.md", "readme.md", "docs", "  readme.md"]
+		const frame = await waitForFrame(
+			(candidate) =>
+				readerTitleContains(candidate, "readme.md") &&
+				JSON.stringify(sidebarRows(candidate)) === JSON.stringify(expected),
 		)
-		expect(sidebarRows.some((line) => line.includes("readme.md docs"))).toBe(true)
+		expect(readerTitleContains(frame, "readme.md")).toBe(true)
+		expect(sidebarRows(frame)).toEqual(expected)
 	})
 
 	test("initialQuery seeds the applied filter on launch", async () => {
