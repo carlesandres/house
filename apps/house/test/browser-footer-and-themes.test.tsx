@@ -241,16 +241,16 @@ describe("Browser — footer", () => {
 
 	test("o toggles the file order from the sidebar and the reader, keeps the selection and leaves the config file alone", async () => {
 		const root = makeFiles(["a.md", "b.md", "c.md"])
+		// In the future, so the files stay under Today even when the test runs at midnight.
 		const now = Math.floor(Date.now() / 1000)
-		await utimes(join(root, "b.md"), now - 30, now - 30)
-		await utimes(join(root, "a.md"), now - 20, now - 20)
-		await utimes(join(root, "c.md"), now - 10, now - 10)
-		// Sidebar row of each file, skipping the header, which names the selected file.
-		const inOrder = (frame: string, ...names: readonly string[]) => {
-			const rows = frame.split("\n").map((line, i) => (i === 0 ? "" : (line.split("│")[0] ?? "")))
-			const at = names.map((name) => rows.findIndex((line) => line.includes(name)))
-			return at.every((row, i) => row > (i === 0 ? 0 : at[i - 1]!))
-		}
+		await utimes(join(root, "b.md"), now + 10, now + 10)
+		await utimes(join(root, "a.md"), now + 20, now + 20)
+		await utimes(join(root, "c.md"), now + 30, now + 30)
+
+		const tree = ["a.md", "b.md", "c.md"]
+		const recent = ["Today", "  c.md", "  a.md", "  b.md"]
+		const rowsAre = (expected: readonly string[]) => (frame: string) =>
+			JSON.stringify(sidebarRows(frame)) === JSON.stringify(expected)
 
 		await act(async () => {
 			setup = await renderBrowser(
@@ -265,9 +265,9 @@ describe("Browser — footer", () => {
 			)
 		})
 		const start = await waitForFrame(
-			(frame) => inOrder(frame, "a.md", "b.md", "c.md") && readerTitleContains(frame, "a.md"),
+			(frame) => rowsAre(tree)(frame) && readerTitleContains(frame, "a.md"),
 		)
-		expect(inOrder(start, "a.md", "b.md", "c.md")).toBe(true)
+		expect(sidebarRows(start)).toEqual(tree)
 		await act(async () => {
 			setup!.mockInput.pressKey("j")
 		})
@@ -282,12 +282,11 @@ describe("Browser — footer", () => {
 		await act(async () => {
 			setup!.mockInput.pressKey("o")
 		})
-		const recent = await waitForFrame(
-			(frame) =>
-				frame.includes("order: recently-modified") && inOrder(frame, "c.md", "a.md", "b.md"),
+		const recentFrame = await waitForFrame(
+			(frame) => frame.includes("order: recently-modified") && rowsAre(recent)(frame),
 		)
-		expect(inOrder(recent, "c.md", "a.md", "b.md")).toBe(true)
-		expect(readerTitleContains(recent, "b.md")).toBe(true)
+		expect(sidebarRows(recentFrame)).toEqual(recent)
+		expect(readerTitleContains(recentFrame, "b.md")).toBe(true)
 
 		// From the reader: back to tree.
 		await act(async () => {
@@ -300,11 +299,11 @@ describe("Browser — footer", () => {
 		await act(async () => {
 			setup!.mockInput.pressKey("o")
 		})
-		const tree = await waitForFrame(
-			(frame) => frame.includes("order: tree") && inOrder(frame, "a.md", "b.md", "c.md"),
+		const treeFrame = await waitForFrame(
+			(frame) => frame.includes("order: tree") && rowsAre(tree)(frame),
 		)
-		expect(inOrder(tree, "a.md", "b.md", "c.md")).toBe(true)
-		expect(readerTitleContains(tree, "b.md")).toBe(true)
+		expect(sidebarRows(treeFrame)).toEqual(tree)
+		expect(readerTitleContains(treeFrame, "b.md")).toBe(true)
 		expect(readConfig()).toBe(configBefore)
 	})
 
