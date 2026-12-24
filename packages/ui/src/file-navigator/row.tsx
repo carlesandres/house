@@ -1,17 +1,9 @@
 import type { SidebarAppearance } from "../sidebar/index.ts"
+import { middleTruncate } from "../sidebar/Sidebar.tsx"
+import type { BrowseOrder, FileRecord } from "./core/types.ts"
 
 const SEPARATOR = " "
 const MIN_PARENT_BUDGET = 3
-
-const middleTruncate = (value: string, width: number): string => {
-	if (width <= 0) return ""
-	if (value.length <= width) return value
-	if (width <= 1) return value.slice(0, width)
-	const available = width - 1
-	const left = Math.ceil(available / 2)
-	const right = Math.floor(available / 2)
-	return value.slice(0, left) + "…" + value.slice(value.length - right)
-}
 
 const fitTail = (value: string, width: number): string => {
 	if (value.length <= width) return value
@@ -41,6 +33,36 @@ export const formatFileRow = (
 		parent: middleTruncate(parent, remaining),
 		separator: SEPARATOR,
 	}
+}
+
+/**
+ * The heading of each file in a list sorted by `order`, or `undefined` when that order has none:
+ * the folder path in tree order (none for the root), and the local calendar day of the last change
+ * in recently-modified order.
+ */
+export const fileHeadings = (
+	order: BrowseOrder,
+	now: Date,
+): ((file: FileRecord) => string | null) | undefined => {
+	if (order === "tree")
+		return (file) => {
+			const slash = file.relativePath.lastIndexOf("/")
+			return slash < 0 ? null : file.relativePath.slice(0, slash)
+		}
+	if (order !== "recently-modified") return undefined
+	const daysAgo = (days: number) =>
+		new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).getTime()
+	const today = daysAgo(0)
+	const yesterday = daysAgo(1)
+	const thisWeek = daysAgo(6)
+	return ({ mtimeMs }) =>
+		mtimeMs >= today
+			? "Today"
+			: mtimeMs >= yesterday
+				? "Yesterday"
+				: mtimeMs >= thisWeek
+					? "This week"
+					: "Older"
 }
 
 /** Renders the navigator's basename-first default row. */

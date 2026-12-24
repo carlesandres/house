@@ -135,6 +135,9 @@ export class FileNavigatorCore {
 	get projection(): readonly FileRecord[] {
 		return this.#projection
 	}
+	get order(): BrowseOrder {
+		return this.#order
+	}
 	get selected(): FileRecord | null {
 		return this.#files.find((file) => file.absolutePath === this.#selectedPath) ?? null
 	}

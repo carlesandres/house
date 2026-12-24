@@ -43,4 +43,9 @@ export interface SidebarProps<TItem, TId extends string | number> {
 	readonly header?: ReactNode
 	readonly emptyState?: ReactNode
 	readonly appearance: SidebarAppearance
+	/**
+	 * A muted heading row goes above each run of items with the same heading; `null` for none.
+	 * Items under a heading are indented by two columns, and `renderItem` gets the narrower width.
+	 */
+	readonly getHeading?: (item: TItem) => string | null
 }

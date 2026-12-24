@@ -90,7 +90,7 @@ Everything else in the backlog is an idea with no commitment to ship. Issues are
 | Hard skips   | `node_modules`, `.git`, `.venv` (always, even with `--show`).                                                                             |
 | Hidden files | Skipped by default; `--show hidden` to include.                                                                                           |
 | Symlinks     | Not followed (loop hazard). `house open` resolves a link it is given to the file it points to (§7.4).                                                                                                               |
-| Order        | `recently-modified` (default): filesystem `mtime` descending, then tree order, then relative path. Nested files may precede root files when they were modified more recently. `tree`: files before directories, alphabetical within each group, so current-directory files appear before nested subtrees. Selected via `--order`, `HOUSE_ORDER`, or `order` in the config file. |
+| Order        | `recently-modified` (default): filesystem `mtime` descending, then tree order, then relative path. Nested files may precede root files when they were modified more recently. `tree`: files before directories, alphabetical within each group, so current-directory files appear before nested subtrees. Selected via `--order`, `HOUSE_ORDER`, or `order` in the config file. The Sidebar shows headings for each order (§7.1). |
 
 Discovery is a **non-trivial product decision** — users notice when their mental model of "what shows up" doesn't match. Changing these rules is a versioned change.
 
@@ -120,7 +120,9 @@ resolveSidebarWidth(viewport, preferred) =
   clamp(preferred, SIDEBAR_MIN, viewport - DIVIDER - READER_MIN)
 ```
 
-No option sets the sidebar width yet (§12), so `preferred` is derived from viewport (`floor(width * 0.25)` clamped to `[28, 60]`).
+No option sets the sidebar width yet (§12), so `preferred` is derived from viewport (`floor(width * 0.16)` clamped to `[28, 60]`).
+
+**File list headings.** With no filter applied, the Sidebar groups files under muted headings. In `tree` order a heading is the path of the files' folder, and files directly in the discovery root come first with no heading. In `recently-modified` order the headings are Today, Yesterday, This week (2 to 6 days ago) and Older, by the local calendar day of the last change, not by 24-hour periods; a time in the future counts as Today. A row under a heading is indented and shows only the file name; in `recently-modified` order the folder follows in the muted colour when two or more listed files share a name. A long heading is shortened in the middle. While a filter is applied there are no headings, and each row is the file name followed by its folder. Headings are presentation only (Invariant 1): moving, jumping and paging skip them (§7.2), and the selected file stays in view, together with its heading when it is the first file under it and the pane has room for both. The generic Sidebar draws the heading its caller gives each item and knows nothing about files; the File Navigator decides it from the order its list was really sorted in, so changing the order never puts one order's headings over a list sorted the other way.
 
 Browser owns responsive visibility and the wide/narrow pane composition. Once it supplies the
 resolved variant, width, height, visibility, and active state, `@house/ui`'s `FileNavigator` owns the
@@ -148,11 +150,11 @@ and only focuses the Reader. Selection movement and automatic selection never ch
 **Reader tips.** The reader empty state is product guidance: one short natural-language sentence about a capability or workflow, usually naming the relevant key (`/`, `ctrl+\`, `tab`, `ctrl+p`) but not trying to mirror the footer one-for-one. Tips are ordered by relevance and rotate one-at-a-time each time the reader empty state appears; clarity of feature guidance wins over strict derivation.
 
 ```
-wide, shown=true, inline           narrow, focus=sidebar
+wide, shown=true, inline           narrow, focus=sidebar, tree order
 ┌────┬─────────────────┐           ┌──────────────────────┐
 │ ▸R │ # Title         │           │ ▸ README.md          │
-│  d │                 │           │   notes.md           │
-│  x │ Body...         │           │   …                  │
+│ do │                 │           │   docs               │
+│   g│ Body...         │           │     guide.md         │
 └────┴─────────────────┘           └──────────────────────┘
 ```
 
@@ -186,6 +188,8 @@ Conventions follow `ghui` (escape-to-back, return-to-confirm, vim letters as arr
 | `ctrl+\`                                                  | Clear the filter and edit a new query                  |
 | `?`, `ctrl+p`                                             | Command palette (`?` only when no text field is focused; while typing in filter / palette / prompts, `?` inserts a literal `?`) |
 | `q`, `ctrl+c`                                             | Quit                                                   |
+
+In the Sidebar, moving, jumping and paging count files, never headings: a page moves the selection eight files, whatever the headings between them.
 
 The filter is a modal-edit input rendered as a row inside the sidebar (above the file list, suppressed on an empty vault). Three reachable states: **idle** (`/ filter…` placeholder), **editing** (`/<query>▏` while the modal is open), and **applied** (`/<query>` after `Return` commits; the list stays narrowed and Reader navigation keys operate on the filtered set). Empty query preserves the selected browse order (`tree` or `recently-modified`). Non-empty query ranking is relevance-first on the relative path, then the selected browse order, then relative path. `Esc` closes the modal without reverting — the typed query is kept as the applied filter, so re-opening with `/` resumes editing it. `Ctrl+\` is the single "clear filter" chord, deliberately a chord (not a bare key) so it works _inside_ the filter input without colliding with typed characters: from outside the modal it clears the applied filter and reopens for editing; from inside the modal it clears the current input and stays in editing mode. `Ctrl+U` is _not_ overloaded for this — it stays reserved for sidebar/reader half-page-up to avoid mental overload. The footer stays fixed; clear/filter affordances are exposed by the sidebar filter row and command palette. `Return` on a real match is an **Open file** action and applies `autoHideSidebar`; `Return` on a zero-match list is treated as `Esc` (close, keep the query applied). `Backspace`/`Delete` while the query is empty closes the modal — the slash _is_ the prompt, so deleting it dismisses the prompt. Pattern adapted from ghui's PR list (a filter row that lives inside the list it filters), not from hunk's StatusBar.
 
@@ -529,13 +533,13 @@ Inline `// TODO(revisit: <topic>)` markers in the code point here from the relev
 
 - **User-configurable sidebar width**
   - What it is: a setting (CLI flag and/or config file) that overrides the sidebar width heuristic. Power users with strong layout preferences want this; the heuristic alone won't satisfy everyone.
-  - Why deferred: the in-code heuristic `clamp(28, floor(width * 0.25), 60)` is a sensible default and ships with zero ceremony.
+  - Why deferred: the in-code heuristic `clamp(28, floor(width * 0.16), 60)` is a sensible default and ships with zero ceremony.
   - Trigger status: the global config file has landed but has no `sidebarWidth` key; add one when the set of config options expands (#63). A standalone `--sidebar-width` flag is fine sooner if a real user asks.
 
 - **Sidebar truncation strategy**
-  - What it is: how long file paths are shortened when they exceed the sidebar's width. Today: leading ellipsis, keeping the filename visible (`…l/job_search/cv.md`). Plausible alternatives: middle-truncation (`Personal/…/cv.md`), filename-first with dimmed parent dir, or a two-line entry that shows both.
-  - Why deferred: the leading-ellipsis form is fine for a first pass; we don't yet know which case is actually annoying in real use.
-  - Trigger: real-use friction with the leading-ellipsis form, OR feedback that filename context is being lost.
+  - What it is: how long names and paths are shortened when they exceed the sidebar's width. Today: a file name is cut at its end (`a-very-long-n…`); a folder heading, and the muted folder after a file name while a filter is applied or when names repeat, is shortened in the middle (`projects/…or-notes`). Plausible alternatives: dropping whole folders from the left (`…/notes`), or a two-line entry.
+  - Why deferred: the current forms are fine for a first pass; we don't yet know which case is actually annoying in real use.
+  - Trigger: real-use friction with the current forms, OR feedback that filename context is being lost.
 
 - **Custom remark/mdast renderer (replacing opentui's `<markdown>`)**
   - What it is: parse with `remark` + `remark-gfm`, walk the mdast, emit opentui boxes/text directly. Already noted in §3 non-goals as a reserved-right swap.
