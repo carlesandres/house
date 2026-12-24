@@ -1,7 +1,8 @@
 /**
  * PTY-backed regression: the sidebar's selection background must extend
  * across the full row, covering both the basename span and the dim parent
- * span introduced in the basename-first layout. Two-span rendering raises
+ * span. A row shows its parent while a filter is applied (and in
+ * recently-modified order when names repeat). Two-span rendering raises
  * the risk that the row-level bg fails to propagate to one of the children;
  * this test catches that by filtering the terminal output by SGR background
  * color and asserting both pieces of the row are painted.
@@ -65,11 +66,12 @@ async function waitForSnapshot(
 	session: Session,
 	predicate: (text: string) => boolean,
 	timeoutMs = 5_000,
+	only?: { background: string },
 ): Promise<string> {
 	const deadline = Date.now() + timeoutMs
 	let text = ""
 	while (Date.now() < deadline) {
-		text = await session.text({ immediate: true, trimEnd: true })
+		text = await session.text({ immediate: true, trimEnd: true, ...(only ? { only } : {}) })
 		if (predicate(text)) return text
 		await new Promise<void>((resolve) => setTimeout(resolve, 50))
 	}
@@ -78,28 +80,21 @@ async function waitForSnapshot(
 
 describe.skipIf(!RUN)("sidebar selection background (PTY)", () => {
 	test("selection bg covers both basename and dim parent on the selected row", async () => {
-		const dir = makeFixture()
-		// Tree order selects README.md first (files before dirs). Move once
-		// onto docs/api.md so the selected row has a parent segment.
-		const session = await launchHouse(dir, ["--focus=sidebar", "--order", "tree"])
+		// Without a filter, docs/api.md sits under a "docs" heading and its row is
+		// just the file name. The filter keeps it as the only, selected match and
+		// gives the row its parent.
+		const session = await launchHouse(makeFixture(), ["--focus=sidebar", "--filter", "api"])
 
-		await session.waitForText(/api\.md/, { timeout: 5_000 })
-		await session.waitIdle({ timeout: 500 }).catch(() => {})
-		await session.press("j")
-		await session.waitIdle({ timeout: 500 }).catch(() => {})
-
-		const onlySelectedBg = await session.text({
-			immediate: true,
-			only: { background: selectedRowBg },
-			trimEnd: true,
-		})
-
-		const collapsed = onlySelectedBg.replace(/\s+/g, " ").trim()
 		// The selected sidebar row should appear in full: basename + parent.
 		// If only the basename is painted with the selection bg, the parent
 		// span would be missing here. Separator is a plain space today.
-		expect(collapsed).toContain("api.md")
-		expect(collapsed).toContain("docs")
+		const onlySelectedBg = await waitForSnapshot(
+			session,
+			(text) => /api\.md\s+docs/.test(text),
+			5_000,
+			{ background: selectedRowBg },
+		)
+		const collapsed = onlySelectedBg.replace(/\s+/g, " ").trim()
 		expect(collapsed).toMatch(/api\.md\s+docs/)
 	})
 
