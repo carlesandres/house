@@ -94,8 +94,7 @@ describe.skipIf(!RUN)("sidebar selection background (PTY)", () => {
 			5_000,
 			{ background: selectedRowBg },
 		)
-		const collapsed = onlySelectedBg.replace(/\s+/g, " ").trim()
-		expect(collapsed).toMatch(/api\.md\s+docs/)
+		expect(onlySelectedBg).toMatch(/api\.md\s+docs/)
 	})
 
 	test("--filter starts with the sidebar filtered", async () => {

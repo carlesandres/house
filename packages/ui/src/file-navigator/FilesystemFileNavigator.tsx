@@ -65,8 +65,9 @@ export interface FileNavigatorHandle {
 }
 
 /**
- * Passed to `renderFile` for each visible row. With no filter applied, rows sit under folder or day
- * headings and `width` is already reduced by their indent.
+ * Passed to `renderFile` for each visible row. In `tree` and `recently-modified` order with no filter
+ * applied, rows can sit under folder or day headings; a row under a heading gets a `width` already
+ * reduced by its indent.
  */
 export interface FileNavigatorRowContext {
 	readonly file: FileRecord
