@@ -223,7 +223,9 @@ const expectSidebarMessageCentered = (frame: string, label: string, value: strin
 describe("Browser — selection", () => {
 	test("movement and paging skip headings and keep the selection and its heading in view", async () => {
 		const folders = ["one", "two", "three", "four"]
-		const root = makeFiles(folders.flatMap((folder) => [0, 1, 2, 3, 4].map((n) => `${folder}/${folder}-${n}.md`)))
+		const root = makeFiles(
+			folders.flatMap((folder) => [0, 1, 2, 3, 4].map((n) => `${folder}/${folder}-${n}.md`)),
+		)
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser root={root} order="tree" readFile={makeReader({})} onQuit={() => {}} />,

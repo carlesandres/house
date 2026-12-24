@@ -64,7 +64,10 @@ export interface FileNavigatorHandle {
 	readonly refresh: () => Promise<void>
 }
 
-/** Passed to `renderFile` for each visible row. */
+/**
+ * Passed to `renderFile` for each visible row. With no filter applied, rows sit under folder or day
+ * headings and `width` is already reduced by their indent.
+ */
 export interface FileNavigatorRowContext {
 	readonly file: FileRecord
 	readonly index: number
