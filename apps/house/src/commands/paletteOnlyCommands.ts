@@ -12,13 +12,6 @@ import type { BrowserCtx } from "../keymap/browser.ts"
 import type { AppCommand } from "./types.ts"
 
 export const paletteOnlyCommands = (ctx: BrowserCtx): readonly AppCommand[] => [
-	{
-		id: "order.cycle",
-		title: "Toggle file order (recent / tree)",
-		category: "View",
-		keywords: ["sort", "modified"],
-		run: () => ctx.cycleOrder(),
-	},
 	...(ctx.hasScanWarning
 		? [
 				{

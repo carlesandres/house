@@ -189,6 +189,13 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		run: (c) => c.cycleAlign(),
 	},
 	{
+		id: "order.cycle",
+		group: "Global",
+		description: "Toggle file order (recent / tree)",
+		keys: ["o"],
+		run: (c) => c.cycleOrder(),
+	},
+	{
 		id: "theme.next",
 		group: "Global",
 		description: "Next theme",

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { existsSync, readFileSync } from "node:fs"
 import { utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { act } from "react"
@@ -17,11 +18,13 @@ import {
 	initialColors,
 	makeFiles,
 	makeReader,
+	readerTitleContains,
 	registerBrowserTestHooks,
 	renderBrowser,
 	renderBrowserFast,
 	runPaletteCommand,
 	settleBrowser,
+	sidebarIsFocused,
 	sidebarRows,
 	stepFrame,
 	waitForCondition,
@@ -234,6 +237,118 @@ describe("Browser — footer", () => {
 			)
 			expect(sidebarRows(frame)).toEqual([...rows])
 		}
+	})
+
+	test("o toggles the file order from the sidebar and the reader, keeps the selection and leaves the config file alone", async () => {
+		const root = makeFiles(["a.md", "b.md", "c.md"])
+		// In the future, so the files stay under Today even when the test runs at midnight.
+		const now = Math.floor(Date.now() / 1000)
+		await utimes(join(root, "b.md"), now + 10, now + 10)
+		await utimes(join(root, "a.md"), now + 20, now + 20)
+		await utimes(join(root, "c.md"), now + 30, now + 30)
+
+		const tree = ["a.md", "b.md", "c.md"]
+		const recent = ["Today", "  c.md", "  a.md", "  b.md"]
+		const rowsAre = (expected: readonly string[]) => (frame: string) =>
+			JSON.stringify(sidebarRows(frame)) === JSON.stringify(expected)
+
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					order="tree"
+					readFile={makeReader({})}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+				/>,
+				VIEWPORT,
+			)
+		})
+		const start = await waitForFrame(
+			(frame) => rowsAre(tree)(frame) && readerTitleContains(frame, "a.md"),
+		)
+		expect(sidebarRows(start)).toEqual(tree)
+		await act(async () => {
+			setup!.mockInput.pressKey("j")
+		})
+		const selected = await waitForFrame((frame) => readerTitleContains(frame, "b.md"))
+		expect(readerTitleContains(selected, "b.md")).toBe(true)
+		// Theme tests in this file may already have written it.
+		const configPath = join(process.env["XDG_CONFIG_HOME"]!, "house", "config.toml")
+		const readConfig = () => (existsSync(configPath) ? readFileSync(configPath, "utf8") : null)
+		const configBefore = readConfig()
+
+		// From the sidebar: tree (a, b, c) → recently modified (c, a, b).
+		await act(async () => {
+			setup!.mockInput.pressKey("o")
+		})
+		const recentFrame = await waitForFrame(
+			(frame) => frame.includes("order: recently-modified") && rowsAre(recent)(frame),
+		)
+		expect(sidebarRows(recentFrame)).toEqual(recent)
+		expect(readerTitleContains(recentFrame, "b.md")).toBe(true)
+
+		// From the reader: back to tree.
+		await act(async () => {
+			setup!.mockInput.pressTab()
+		})
+		await waitForCondition(
+			() => !sidebarIsFocused(setup!.captureSpans(), setup!.captureCharFrame()),
+			"reader focus",
+		)
+		await act(async () => {
+			setup!.mockInput.pressKey("o")
+		})
+		const treeFrame = await waitForFrame(
+			(frame) => frame.includes("order: tree") && rowsAre(tree)(frame),
+		)
+		expect(sidebarRows(treeFrame)).toEqual(tree)
+		expect(readerTitleContains(treeFrame, "b.md")).toBe(true)
+		expect(readConfig()).toBe(configBefore)
+	})
+
+	test("o is typed into the filter instead of switching the file order", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={makeFiles(["one.md", "two.md"])}
+					readFile={makeReader({})}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+				/>,
+				VIEWPORT,
+			)
+		})
+		await waitForFrameContaining("two.md")
+		await act(async () => {
+			setup!.mockInput.pressKey("/")
+			setup!.mockInput.pressKey("o")
+		})
+		const frame = await waitForFrameContaining("> o")
+		expect(frame).toContain("> o")
+		expect(frame).not.toContain("order:")
+	})
+
+	test("the palette shows o next to the file order command", async () => {
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={makeFiles(["one.md"])} readFile={makeReader({})} onQuit={() => {}} />,
+				VIEWPORT,
+			)
+		})
+		await waitForFrameContaining("one.md")
+		await act(async () => {
+			setup!.mockInput.pressKey("p", { ctrl: true })
+		})
+		await waitForFrameContaining(" Commands ")
+		await act(async () => {
+			for (const character of "file order") setup!.mockInput.pressKey(character)
+		})
+		const frame = await waitForFrameContaining("> file order")
+		// The query's own `o`s are typed, not run.
+		expect(frame).not.toContain("order:")
+		const row = frame.split("\n").find((line) => line.includes("Toggle file order"))
+		expect(row).toMatch(/Toggle file order \(recent \/ tree\)\s+o\s/)
 	})
 
 	test.each([

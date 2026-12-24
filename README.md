@@ -158,7 +158,7 @@ the command palette, or a matching filter Return. Selection movement still previ
 hiding it. Press `s` or `/` to bring the sidebar back. Set the option to `false` to retain the
 two-pane view after Open file.
 
-`order` is the File Navigator browse order when no filter query is active. `recently-modified` (default) lists the most recently updated files first, using filesystem modification time, then tree order for ties. `tree` lists files before directories, alphabetically within each group, so current-directory files appear before nested subtrees. An active filter still ranks by relevance first.
+`order` is the File Navigator browse order when no filter query is active. `recently-modified` (default) lists the most recently updated files first, using filesystem modification time, then tree order for ties. `tree` lists files before directories, alphabetically within each group, so current-directory files appear before nested subtrees. An active filter still ranks by relevance first. Press `o` in the TUI to switch the order for the current session without editing config; the selected file stays selected.
 
 The file is optional — a missing file is fine. Invalid keys, unknown themes, invalid `defaultRoot`, or malformed TOML fail loudly with a one-line error. Per-project config (`.house/config.toml`) and additional keys are deferred.
 
@@ -172,7 +172,7 @@ The watcher can miss a change, for example on some network drives. In a terminal
 
 ## Keys
 
-The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. File order has no key: change it there with **Toggle file order**. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
+The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
 
 ### Global
 
@@ -184,6 +184,7 @@ The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command pal
 | `?` / `ctrl+p` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
 | `w`            | Toggle reader wrap                                          |
 | `a`            | Toggle reader alignment (left / center); shows when wrap is on |
+| `o`            | Toggle file order (recent / tree) for the session            |
 | `O`            | Open current file in browser as HTML                        |
 | `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence; if neither is set or both are empty, the first of `vim`, `nano`, `vi` that is installed) |
 | `N`            | Prompt for a name, create an empty markdown file at the discovery root, then open it in your editor (same choice as `E`) |
