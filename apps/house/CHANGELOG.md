@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0
+
+### Minor Changes
+
+- The file list now groups files under headings, so you can see where each one lives without reading a path on every row. In tree order each folder's files sit under its path, and files directly in the folder you opened come first. In recently-modified order, the default, they sit under Today, Yesterday, This week and Older. A row shows just the file name; in recently-modified order it also shows its folder when two files share a name. While a filter is applied the list looks as before. The sidebar is also narrower on wide terminals, taking 16% of the width instead of 25%, still between 28 and 60 columns.
+- Press `o` to switch the file list between recently modified and tree order, from the sidebar or the reader, instead of opening the command palette. The selected file stays selected, the change lasts until you quit, and your config file is not rewritten. In the filter, the palette and name prompts, `o` is still typed as a letter.
+- Press `r` to load the new text of the file you are reading after another program changes it. The text at the top of the reader stays there, even if lines were added or removed above it, and if the file was deleted or can't be read, the reader keeps the old text and the footer says why.
+
+### Patch Changes
+
+- The file list no longer reshuffles while house scans a folder for the first time. The sidebar shows Scanning until the scan finishes, then the whole list appears at once, in order, with the right file selected. `house open <file>` now goes straight to that file instead of briefly showing another one. In a very large folder or on a slow disk, the list appears when the whole scan is done.
+
 ## 0.16.0
 
 ### Minor Changes
