@@ -190,7 +190,7 @@ The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command pal
 | `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence; if neither is set or both are empty, the first of `vim`, `nano`, `vi` that is installed) |
 | `N`            | Prompt for a name, create an empty markdown file at the discovery root, then open it in your editor (same choice as `E`) |
 | `R`            | Rename the selected file's basename (same folder; does not move) |
-| `D`            | Move a file to the trash, after a confirmation: the selected file from the sidebar, the file you are reading from the reader. Only `y` confirms; house never deletes a file |
+| `D`            | Move a file to the trash, after a confirmation: the selected file from the sidebar, the file you are reading from the reader. Only `y` confirms; house only ever moves files to the trash |
 | `t`            | Next theme                                                  |
 | `T`            | Previous theme                                              |
 | `L`            | Toggle dark / light tone                                    |

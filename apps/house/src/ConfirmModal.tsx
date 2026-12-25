@@ -40,6 +40,19 @@ export const wrapToWidth = (text: string, width: number): string[] => {
 	return lines
 }
 
+/** Wrap at spaces where it can, so the hints stay readable in a narrow terminal. */
+const wrapWords = (text: string, width: number): string[] =>
+	text
+		.split(" ")
+		.reduce<string[]>((lines, word) => {
+			const last = lines.at(-1)
+			if (last !== undefined && stringWidth(`${last} ${word}`) <= width)
+				lines[lines.length - 1] = `${last} ${word}`
+			else lines.push(word)
+			return lines
+		}, [])
+		.flatMap((line) => wrapToWidth(line, width))
+
 export const ConfirmModal = ({
 	title,
 	context,
@@ -51,22 +64,39 @@ export const ConfirmModal = ({
 	const theme = dialogColors()
 	const width = Math.min(viewportWidth - 4, 64)
 	const rowWidth = Math.max(4, width - 4)
-	const fit = (s: string): string => (s.length <= rowWidth ? s : s.slice(0, rowWidth - 1) + "…")
-	const pathLines = wrapToWidth(visible(context), rowWidth)
+	const messageLines = wrapWords(message, rowWidth)
+	const hintLines = wrapWords(hints, rowWidth)
+	// Borders, the blank row and the hints always fit, so the keys stay on screen; a path too long
+	// for the rest ends in `…`.
+	const room = Math.max(1, viewportHeight - 3 - messageLines.length - hintLines.length)
+	const allPathLines = wrapToWidth(visible(context), rowWidth)
+	const pathLines =
+		allPathLines.length <= room
+			? allPathLines
+			: [
+					...allPathLines.slice(0, room - 1),
+					`${Array.from(allPathLines[room - 1]!)
+						.slice(0, -1)
+						.join("")}…`,
+				]
 	return (
 		<ModalFrame
 			title={title}
 			width={width}
-			height={pathLines.length + 5}
+			height={pathLines.length + messageLines.length + hintLines.length + 3}
 			viewportWidth={viewportWidth}
 			viewportHeight={viewportHeight}
 		>
 			{pathLines.map((line, i) => (
-				<text key={i} wrapMode="none" content={line} style={{ fg: theme.text.base }} />
+				<text key={`p${i}`} wrapMode="none" content={line} style={{ fg: theme.text.base }} />
 			))}
-			<text wrapMode="none" content={fit(message)} style={{ fg: theme.text.muted }} />
+			{messageLines.map((line, i) => (
+				<text key={`m${i}`} wrapMode="none" content={line} style={{ fg: theme.text.muted }} />
+			))}
 			<text content=" " />
-			<text wrapMode="none" content={fit(hints)} style={{ fg: theme.text.muted }} />
+			{hintLines.map((line, i) => (
+				<text key={`h${i}`} wrapMode="none" content={line} style={{ fg: theme.text.muted }} />
+			))}
 		</ModalFrame>
 	)
 }

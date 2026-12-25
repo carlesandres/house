@@ -9,6 +9,7 @@ import type { TrashFile, TrashResult } from "../src/io/trash.ts"
 import {
 	type BrowserTestSetup,
 	VIEWPORT,
+	deferred,
 	footerText,
 	installFakeWatcher,
 	makeFiles,
@@ -175,6 +176,13 @@ describe("Browser — move to trash", () => {
 					header: true,
 				})
 			}
+			// A paste that ends in `Dy`, in a terminal without bracketed paste: one read.
+			await act(async () => {
+				setup!.mockInput.pressKey("d", { shift: true })
+				setup!.mockInput.pressKey("y")
+			})
+			await waitForFrame((f) => !f.includes(PROMPT))
+			expect(setup!.captureCharFrame()).not.toContain(PROMPT)
 			expect(trash.calls).toEqual([])
 			expect(quits).toBe(0)
 			expect(rowsNow()).toEqual(["a.md", "b.md"])
@@ -231,6 +239,35 @@ describe("Browser — move to trash", () => {
 		})
 	}
 
+	test("in a small terminal a long path is cut but the keys stay on screen", async () => {
+		const name = `${"very-long-folder-name/".repeat(12)}note.md`
+		const root = makeFiles([name])
+		const calls: string[] = []
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser
+					root={root}
+					onQuit={() => {}}
+					disableNoticeAutoClear
+					trashFile={async (path) => {
+						calls.push(path)
+						return { ok: false, reason: "failed" }
+					}}
+				/>,
+				{ width: 40, height: 12 },
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await press("d", { shift: true })
+		const frame = setup!.captureCharFrame()
+		expect(frame).toContain("Move to trash")
+		expect(frame).toContain("…")
+		expect(frame).toMatch(/y move to trash\s+any other key/)
+		expect(frame).toMatch(/│\s*cancels\s/)
+		await press("n")
+		expect(calls).toEqual([])
+	})
+
 	test("from the palette, which also lists it for the word delete", async () => {
 		const root = makeFiles(["a.md"])
 		const trash = fakeTrash()
@@ -263,14 +300,10 @@ describe("Browser — move to trash from the Reader", () => {
 		writeFileSync(join(root, "c.md"), "TEXT OF C")
 		const watcher = installFakeWatcher()
 		// The list drops the file before the trash call returns, as it may on a fast disk.
-		let duringTrash = ""
+		const gate = deferred<void>()
 		const trash = fakeTrash(async (path) => {
 			watcher.emit([{ type: "delete", path }])
-			await new Promise<void>((resolve) => setTimeout(resolve, 300))
-			await act(async () => {
-				await setup!.renderOnce()
-			})
-			duringTrash = setup!.captureCharFrame()
+			await gate.promise
 		})
 		try {
 			await render(root, { trashFile: trash.trashFile, watch: true })
@@ -281,15 +314,19 @@ describe("Browser — move to trash from the Reader", () => {
 			await press("d", { shift: true })
 			expect(setup!.captureCharFrame()).toMatch(/│ b\.md\s/)
 			await press("y")
+			// The trash call has not returned, but the list has already dropped the file.
+			const duringTrash = await waitForFrame(
+				(f) => trash.calls.length === 1 && !sidebarRows(f).some((row) => row.includes("b.md")),
+			)
+			expect(sidebarRows(duringTrash).some((row) => row.includes("b.md"))).toBe(false)
+			// A bounded wait: long enough for the Notice to show if one were coming.
+			const later = await waitForFrame((f) => f.includes("was deleted or moved"))
+			expect(later).not.toContain("was deleted or moved")
+			gate.resolve()
 			await waitForFrame((f) => f.includes("TEXT OF C") && footerText().includes("trash"))
 			expect(trash.calls).toEqual([join(root, "b.md")])
-			// The list had already dropped the file, and still nothing said it was deleted.
-			expect(sidebarRows(duringTrash).some((row) => row.includes("b.md"))).toBe(false)
-			expect(duringTrash).not.toContain("was deleted or moved")
 			expect(readerTitleContains(header(), "c.md")).toBe(true)
 			expect(footerText()).toContain("moved b.md to the trash")
-			// Long enough for a deleted-file Notice to show if one were coming.
-			await stepFrame(setup!.renderOnce)
 			expect(setup!.captureCharFrame()).not.toContain("was deleted or moved")
 		} finally {
 			trash.cleanup()

@@ -769,6 +769,10 @@ export const Browser = ({
 	const trashSelectionRef = useRef<string | null>(null)
 	// Set by a `y` until the next turn of the event loop (see the confirmation's key branch).
 	const trashConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	// True from the moment the confirmation opens until the event loop turns: a `y` in the same read
+	// as the `D` was pasted, not typed in answer to the dialog.
+	const trashConfirmFreshRef = useRef(false)
+	const trashPendingRef = useRef(false)
 
 	const promptTaskGenRef = useRef(0)
 	const mountedRef = useRef(true)
@@ -1468,11 +1472,15 @@ export const Browser = ({
 			focusRef.current === "reader"
 				? activeReaderPathRef.current
 				: (navigator.getSnapshot().selectedFile?.absolutePath ?? null)
-		if (path === null) return
+		if (path === null || trashPendingRef.current) return
 		dispatchFloatingOverlay({
 			type: "open-confirm-trash",
 			target: { absolutePath: path, relativePath: relative(root, path) },
 		})
+		trashConfirmFreshRef.current = true
+		setTimeout(() => {
+			trashConfirmFreshRef.current = false
+		}, 0)
 	}
 
 	const cancelTrashConfirm = (): void => {
@@ -1487,7 +1495,13 @@ export const Browser = ({
 		const listedBefore = before.filteredFiles.map((file) => file.absolutePath)
 		trashSelectionRef.current = before.selectedFile?.absolutePath === path ? path : null
 		ownMoveSourceRef.current = path
-		const result = await trashFile(path)
+		trashPendingRef.current = true
+		let result
+		try {
+			result = await trashFile(path)
+		} finally {
+			trashPendingRef.current = false
+		}
 		if (!mountedRef.current) return
 		if (!result.ok) {
 			trashSelectionRef.current = null
@@ -1519,6 +1533,12 @@ export const Browser = ({
 		if (activeReaderPathRef.current === path) clearReaderFileChange()
 		notify.success(`moved ${target.relativePath} to the trash`)
 		await navigator.refresh()
+		// A Reader File that had already left the list never leaves it again to clear the mark.
+		if (
+			ownMoveSourceRef.current === path &&
+			!navigator.getSnapshot().files.some((file) => file.absolutePath === path)
+		)
+			ownMoveSourceRef.current = null
 	}
 
 	// One BrowserCtx per render, reused by the keyboard handler and the
@@ -1727,11 +1747,17 @@ export const Browser = ({
 	useKeyboard((key) => {
 		// Trash confirmation: only y or Y confirms; every other key cancels and changes nothing.
 		// A terminal without bracketed paste sends pasted text as keys, all in one read, so a `y`
-		// confirms only once the event loop turns with no key after it.
+		// confirms only if it came in a later read than the `D` and no key follows it in its own.
 		const overlay = floatingOverlayRef.current
 		if (overlay.kind === "confirm-trash") {
 			key.preventDefault()
-			if (trashConfirmTimerRef.current !== null || key.name !== "y" || key.ctrl || key.meta) {
+			if (
+				trashConfirmFreshRef.current ||
+				trashConfirmTimerRef.current !== null ||
+				key.name !== "y" ||
+				key.ctrl ||
+				key.meta
+			) {
 				cancelTrashConfirm()
 				return
 			}

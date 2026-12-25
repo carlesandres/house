@@ -120,7 +120,9 @@ const trashOnLinux = async (path: string, env: NodeJS.ProcessEnv): Promise<Trash
 				await handle.close()
 			}
 			// A file left in the trash without its info file still owns its name: `rename` would
-			// replace it.
+			// replace it. A program that ignores the specification could still create this name
+			// between the check and the rename; Node has no rename that refuses to replace, and
+			// link-then-unlink could unlink a different file swapped in at the source path.
 			if (await exists(destination)) {
 				await unlink(infoPath)
 				continue
