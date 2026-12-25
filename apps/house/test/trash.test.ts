@@ -229,6 +229,34 @@ describe("moveToTrash on macOS (/usr/bin/trash)", () => {
 		})
 	})
 
+	test("a trash program that hangs times out, and the file stays", async () => {
+		await withDirs(async (dir) => {
+			const { command } = fakeTrash(dir, "exec sleep 30")
+			const file = join(dir, "stay.md")
+			writeFileSync(file, "keep")
+			expect(
+				await moveToTrash(file, { platform: "darwin", trashCommand: command, trashTimeoutMs: 200 }),
+			).toEqual({ ok: false, reason: "failed", detail: "the trash command timed out" })
+			expect(readFileSync(file, "utf8")).toBe("keep")
+		})
+	})
+
+	test("a failure after the file went says to look in the trash", async () => {
+		await withDirs(async (dir) => {
+			const bin = join(dir, "..", "bin")
+			mkdirSync(bin)
+			const { command } = fakeTrash(dir, `mv -- "$1" '${bin}/'; exit 1`)
+			const file = join(dir, "moved.md")
+			writeFileSync(file, "body")
+			expect(await moveToTrash(file, { platform: "darwin", trashCommand: command })).toMatchObject({
+				ok: false,
+				reason: "failed",
+				detail: expect.stringContaining("look for it in the trash"),
+			})
+			expect(readFileSync(join(bin, "moved.md"), "utf8")).toBe("body")
+		})
+	})
+
 	test("success that leaves the file in place is still an error", async () => {
 		await withDirs(async (dir) => {
 			const { command } = fakeTrash(dir, "exit 0")

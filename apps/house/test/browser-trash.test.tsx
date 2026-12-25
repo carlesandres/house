@@ -263,10 +263,28 @@ describe("Browser — move to trash", () => {
 		expect(frame).toContain("Move to trash")
 		expect(frame).toContain("…")
 		expect(frame).toContain("note.md")
-		expect(frame).toMatch(/y move to trash\s+any other key/)
-		expect(frame).toMatch(/│\s*cancels\s/)
+		expect(frame).toContain("y move to trash")
+		expect(frame).toContain("any other key cancels")
 		await press("n")
 		expect(calls).toEqual([])
+	})
+
+	test("a path one character too long for a row keeps its file name when one row is left", async () => {
+		// 40 columns give the path rows of 32 characters; this one has 33.
+		const root = makeFiles(["folder-name-that-is-long/notes.md"])
+		await act(async () => {
+			setup = await renderBrowser(
+				<Browser root={root} onQuit={() => {}} trashFile={async () => ({ ok: false, reason: "failed" })} />,
+				{ width: 40, height: 5 },
+			)
+		})
+		await stepFrame(setup!.renderOnce)
+		await press("d", { shift: true })
+		const frame = setup!.captureCharFrame()
+		expect(frame).toMatch(/│ …[^│]*notes\.md/)
+		expect(frame).toContain("y move to trash")
+		expect(frame).toContain("any other key cancels")
+		await press("n")
 	})
 
 	test("from the palette, which also lists it for the word delete", async () => {

@@ -26,8 +26,9 @@ export type TrashFile = (absolutePath: string) => Promise<TrashResult>
 export interface TrashOptions {
 	readonly platform?: NodeJS.Platform
 	readonly env?: NodeJS.ProcessEnv
-	/** macOS: the trash program. */
+	/** macOS: the trash program, and how long it may run. */
 	readonly trashCommand?: string
+	readonly trashTimeoutMs?: number
 }
 
 const MACOS_TRASH = "/usr/bin/trash"
@@ -137,7 +138,11 @@ const trashOnLinux = async (path: string, env: NodeJS.ProcessEnv): Promise<Trash
 	return { ok: false, reason: "failed", detail: "too many files with that name in the trash" }
 }
 
-const trashOnMacos = async (path: string, command: string): Promise<TrashResult> => {
+const trashOnMacos = async (
+	path: string,
+	command: string,
+	timeoutMs: number,
+): Promise<TrashResult> => {
 	try {
 		await access(command, constants.X_OK)
 	} catch {
@@ -150,15 +155,19 @@ const trashOnMacos = async (path: string, command: string): Promise<TrashResult>
 	}
 	// The path is absolute, so it starts with `/` and can't be read as an option.
 	const run = await new Promise<{ error: Error | null; stderr: string }>((resolve) => {
-		// A trash that never answers would leave `D` waiting forever; after the timeout the file is
-		// checked like after any failure.
-		execFile(command, [path], { shell: false, timeout: 60_000 }, (error, _stdout, stderr) =>
+		// A trash that never answers would keep `D` waiting forever.
+		execFile(command, [path], { shell: false, timeout: timeoutMs }, (error, _stdout, stderr) =>
 			resolve({ error, stderr: String(stderr).trim() }),
 		)
 	})
 	const left = await exists(path).catch(() => true)
-	if (run.error !== null)
-		return { ok: false, reason: "failed", detail: run.stderr || run.error.message }
+	if (run.error !== null) {
+		const why = (run.error as { killed?: boolean }).killed
+			? "the trash command timed out"
+			: run.stderr || run.error.message
+		// It failed, yet the file may have gone: never claim it is still in place.
+		return { ok: false, reason: "failed", detail: left ? why : `${why}; look for it in the trash` }
+	}
 	if (left) return { ok: false, reason: "failed", detail: "the file is still there" }
 	return { ok: true }
 }
@@ -176,7 +185,12 @@ export const moveToTrash = async (
 		return failureFromError(err)
 	}
 	const platform = options.platform ?? process.platform
-	if (platform === "darwin") return trashOnMacos(absolutePath, options.trashCommand ?? MACOS_TRASH)
+	if (platform === "darwin")
+		return trashOnMacos(
+			absolutePath,
+			options.trashCommand ?? MACOS_TRASH,
+			options.trashTimeoutMs ?? 60_000,
+		)
 	if (platform === "linux") return trashOnLinux(absolutePath, options.env ?? process.env)
 	return { ok: false, reason: "no-trash" }
 }

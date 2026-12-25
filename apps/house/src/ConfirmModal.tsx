@@ -25,11 +25,14 @@ const visible = (text: string): string =>
 			: character
 	}).join("")
 
+const graphemes = (text: string): string[] =>
+	Array.from(new Intl.Segmenter().segment(text), (part) => part.segment)
+
 /** The path is the one thing the user confirms, so it wraps instead of being shortened. */
 export const wrapToWidth = (text: string, width: number): string[] => {
 	const lines: string[] = []
 	let line = ""
-	for (const character of text) {
+	for (const character of graphemes(text)) {
 		if (line !== "" && stringWidth(line + character) > width) {
 			lines.push(line)
 			line = ""
@@ -40,20 +43,34 @@ export const wrapToWidth = (text: string, width: number): string[] => {
 	return lines
 }
 
-/** Wrap at spaces where it can, so the hints stay readable in a narrow terminal. */
+/** Wrap at spaces where it can; a double space separates hints, so it is the first place to wrap. */
 const wrapWords = (text: string, width: number): string[] =>
-	stringWidth(text) <= width
-		? [text]
-		: text
-				.split(/ +/)
-				.reduce<string[]>((lines, word) => {
-					const last = lines.at(-1)
-					if (last !== undefined && stringWidth(`${last} ${word}`) <= width)
-						lines[lines.length - 1] = `${last} ${word}`
-					else lines.push(word)
-					return lines
-				}, [])
-				.flatMap((line) => wrapToWidth(line, width))
+	(stringWidth(text) <= width ? [text] : text.split("  ")).flatMap((part) =>
+		stringWidth(part) <= width
+			? [part]
+			: part
+					.split(" ")
+					.reduce<string[]>((lines, word) => {
+						const last = lines.at(-1)
+						if (last !== undefined && stringWidth(`${last} ${word}`) <= width)
+							lines[lines.length - 1] = `${last} ${word}`
+						else lines.push(word)
+						return lines
+					}, [])
+					.flatMap((line) => wrapToWidth(line, width)),
+	)
+
+/** The end of `text`, after `…`, in at most `rows` wrapped lines: the end of a path is its name. */
+const wrapTail = (text: string, width: number, rows: number): string[] => {
+	const lines = wrapToWidth(text, width)
+	if (lines.length <= rows) return lines
+	const characters = graphemes(text)
+	for (let start = 1; start < characters.length; start++) {
+		const tail = wrapToWidth(`…${characters.slice(start).join("")}`, width)
+		if (tail.length <= rows) return tail
+	}
+	return ["…"]
+}
 
 export const ConfirmModal = ({
 	title,
@@ -64,33 +81,23 @@ export const ConfirmModal = ({
 	viewportHeight,
 }: ConfirmModalProps) => {
 	const theme = dialogColors()
-	const width = Math.min(viewportWidth - 4, 64)
-	const rowWidth = Math.max(4, width - 4)
-	const hintLines = wrapWords(hints, rowWidth)
-	const allPathLines = wrapToWidth(visible(context), rowWidth)
-	// The keys and the end of the path, which holds the file name, always show. When rows run
-	// short, the message goes first, then the start of the path, which then begins with `…`.
-	const rows = viewportHeight - 2
+	const width = Math.max(8, Math.min(viewportWidth - 4, 64))
+	const rowWidth = width - 4
+	// Rows go to the keys first, then the path, then the message with its blank row. A path that
+	// doesn't fit keeps its end, the file name.
+	const rows = Math.max(2, viewportHeight - 2)
+	const hintLines = wrapWords(hints, rowWidth).slice(0, rows - 1)
+	const pathRows = rows - hintLines.length
+	const fullPath = wrapToWidth(visible(context), rowWidth)
 	const wrappedMessage = wrapWords(message, rowWidth)
-	const messageLines =
-		rows >= hintLines.length + 1 + wrappedMessage.length + 1 ? wrappedMessage : []
-	const room = Math.max(
-		1,
-		rows - hintLines.length - (messageLines.length > 0 ? messageLines.length + 1 : 0),
-	)
+	const messageLines = fullPath.length + wrappedMessage.length + 1 <= pathRows ? wrappedMessage : []
 	const pathLines =
-		allPathLines.length <= room
-			? allPathLines
-			: allPathLines
-					.slice(-room)
-					.map((line, i) => (i === 0 ? `…${Array.from(line).slice(1).join("")}` : line))
-	const height = Math.min(
-		viewportHeight,
+		messageLines.length > 0 ? fullPath : wrapTail(visible(context), rowWidth, pathRows)
+	const height =
 		2 +
-			pathLines.length +
-			(messageLines.length > 0 ? messageLines.length + 1 : 0) +
-			hintLines.length,
-	)
+		pathLines.length +
+		(messageLines.length > 0 ? messageLines.length + 1 : 0) +
+		hintLines.length
 	return (
 		<ModalFrame
 			title={title}
