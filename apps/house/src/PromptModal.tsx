@@ -9,7 +9,8 @@
  * See: docs/adr/0003-rename-basename-prompt.md
  */
 
-import { dialogColors, scrimColor } from "./theme/colors.ts"
+import { ModalFrame } from "./ModalFrame.tsx"
+import { dialogColors } from "./theme/colors.ts"
 import { middleTruncate } from "./ui/middleTruncate.ts"
 import { PromptRow } from "./PromptRow.tsx"
 
@@ -73,8 +74,6 @@ export const PromptModal = ({
 	const statusHeight = Math.max(1, statusLines.length)
 	const contextHeight = context !== undefined && context.length > 0 ? 1 : 0
 	const overlayHeight = 2 + contextHeight + 1 + statusHeight + 1
-	const left = Math.max(0, Math.floor((viewportWidth - overlayWidth) / 2))
-	const top = Math.max(0, Math.floor((viewportHeight - overlayHeight) / 2))
 	const rowWidth = Math.max(4, overlayWidth - 4)
 
 	const fit = (s: string, width: number): string =>
@@ -85,59 +84,38 @@ export const PromptModal = ({
 				: s + " ".repeat(width - s.length)
 
 	return (
-		<box
-			position="absolute"
-			left={0}
-			top={0}
-			width={viewportWidth}
-			height={viewportHeight}
-			zIndex={20}
-			style={{ backgroundColor: scrimColor() }}
+		<ModalFrame
+			title={title}
+			width={overlayWidth}
+			height={overlayHeight}
+			viewportWidth={viewportWidth}
+			viewportHeight={viewportHeight}
 		>
-			<box
-				position="absolute"
-				left={left}
-				top={top}
-				width={overlayWidth}
-				height={overlayHeight}
-				title={` ${title} `}
-				titleAlignment="left"
-				titleColor={theme.text.base}
-				paddingLeft={1}
-				paddingRight={1}
-				style={{
-					border: true,
-					borderColor: theme.border.base,
-					flexDirection: "column",
-					backgroundColor: theme.background.base,
-				}}
-			>
-				{context !== undefined && context.length > 0 && (
-					<text
-						wrapMode="none"
-						content={middleTruncate(context, rowWidth)}
-						style={{ fg: theme.text.muted }}
-					/>
-				)}
-				<PromptRow
-					theme={theme}
-					query={query}
-					editing={inputEnabled}
-					placeholder={placeholder}
-					showPlaceholderWhileEditing
-					width={rowWidth}
-					onInput={onQueryChange}
-					{...(onInputReady === undefined ? {} : { onEditingReady: onInputReady })}
+			{context !== undefined && context.length > 0 && (
+				<text
+					wrapMode="none"
+					content={middleTruncate(context, rowWidth)}
+					style={{ fg: theme.text.muted }}
 				/>
-				{status === null || statusLines.length === 0 ? (
-					<text content=" " />
-				) : (
-					statusLines.map((line, i) => (
-						<PromptStatusLine key={i} kind={status.kind} text={line} width={rowWidth} />
-					))
-				)}
-				<text wrapMode="none" content={fit(hints, rowWidth)} style={{ fg: theme.text.muted }} />
-			</box>
-		</box>
+			)}
+			<PromptRow
+				theme={theme}
+				query={query}
+				editing={inputEnabled}
+				placeholder={placeholder}
+				showPlaceholderWhileEditing
+				width={rowWidth}
+				onInput={onQueryChange}
+				{...(onInputReady === undefined ? {} : { onEditingReady: onInputReady })}
+			/>
+			{status === null || statusLines.length === 0 ? (
+				<text content=" " />
+			) : (
+				statusLines.map((line, i) => (
+					<PromptStatusLine key={i} kind={status.kind} text={line} width={rowWidth} />
+				))
+			)}
+			<text wrapMode="none" content={fit(hints, rowWidth)} style={{ fg: theme.text.muted }} />
+		</ModalFrame>
 	)
 }

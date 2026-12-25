@@ -1,7 +1,8 @@
 /**
  * Exclusive empty-file create for **New file**. One of House's explicit
- * file actions (with basename **Rename** in `renameFile.ts`): a new 0-byte
- * file at a caller-chosen path, never an overwrite or truncate.
+ * file actions (with basename **Rename** in `renameFile.ts` and **Move to
+ * trash** in `trash.ts`): a new 0-byte file at a caller-chosen path, never
+ * an overwrite or truncate.
  */
 
 import { open } from "node:fs/promises"

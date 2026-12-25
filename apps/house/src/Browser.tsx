@@ -25,7 +25,7 @@ import {
 	type FileNavigatorHandle,
 	type FileNavigatorSnapshot,
 } from "@house/ui/file-navigator"
-import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/react"
 import { useAtomValue, useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import {
@@ -41,6 +41,7 @@ import { buildCommands } from "./commands/buildCommands.ts"
 import { formatFatalDiscoveryStatus, formatLiveUpdateStatus } from "./discovery/status.ts"
 import { clampSelectedIndex, filterCommands } from "./commands/score.ts"
 import { CommandPalette, orderCommandsForPalette } from "./CommandPalette.tsx"
+import { ConfirmModal } from "./ConfirmModal.tsx"
 import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
 import { parseFrontmatter } from "./markdown/frontmatter.ts"
 import { BRAND, BRAND_NAME } from "./brand.ts"
@@ -72,6 +73,7 @@ import {
 	type RenameFileRequest,
 	type RenameFileResult,
 } from "./io/renameFile.ts"
+import { moveToTrash, trashFailedNotice, type TrashFile } from "./io/trash.ts"
 import { queryWouldShowRelativePath } from "./new-file/queryWouldShow.ts"
 import { resolveMarkdownBasename, type ResolveNameMode } from "./new-file/resolveName.ts"
 import {
@@ -185,6 +187,8 @@ export interface BrowserProps {
 	readonly createEmptyFile?: (path: string) => Promise<CreateEmptyFileResult>
 	/** Test seam: replaces basename rename. */
 	readonly renameFile?: (request: RenameFileRequest) => Promise<RenameFileResult>
+	/** Test seam: replaces moving a file to the system trash. */
+	readonly trashFile?: TrashFile
 	/** Test seam: override the post-create/rename File Navigator membership wait. */
 	readonly newFileMembershipTimeoutMs?: number
 	/** Test seam: seed the HTML preview server handle (skips startServer / `O`). */
@@ -193,6 +197,7 @@ export interface BrowserProps {
 }
 
 const defaultReadFile = (path: string): Promise<string> => Effect.runPromise(readFileText(path))
+const defaultTrashFile: TrashFile = (path) => moveToTrash(path)
 const defaultLoadPreviewServer = async () => (await import("./serve/server.ts")).startServer
 
 const defaultDiscoveryPolicy: DiscoveryPolicy = {
@@ -246,16 +251,25 @@ const isPartialDiscoveryWarning = (status: string | null | undefined): boolean =
 const isSkippedDirectory = (diagnostic: Diagnostic): boolean =>
 	diagnostic.error.message.startsWith("skipped directory:")
 
+/** The file the trash confirmation names. Captured when it opens, so that exactly this path is
+ *  trashed whatever the list, the selection or the Reader do meanwhile. */
+interface TrashTarget {
+	readonly absolutePath: string
+	readonly relativePath: string
+}
+
 type FloatingOverlay =
 	| { readonly kind: "none" }
 	| { readonly kind: "command-palette" }
 	| { readonly kind: "prompt" }
+	| { readonly kind: "confirm-trash"; readonly target: TrashTarget }
 	| { readonly kind: "status-popover"; readonly content: string }
 
 type FloatingOverlayAction =
 	| { readonly type: "close" }
 	| { readonly type: "open-command-palette" }
 	| { readonly type: "open-prompt" }
+	| { readonly type: "open-confirm-trash"; readonly target: TrashTarget }
 	| { readonly type: "open-status-popover"; readonly content: string }
 	| { readonly type: "update-status-popover"; readonly content: string }
 
@@ -272,6 +286,8 @@ const floatingOverlayReducer = (
 			return { kind: "command-palette" }
 		case "open-prompt":
 			return { kind: "prompt" }
+		case "open-confirm-trash":
+			return { kind: "confirm-trash", target: action.target }
 		case "open-status-popover":
 			return { kind: "status-popover", content: action.content }
 		case "update-status-popover":
@@ -315,6 +331,7 @@ export const Browser = ({
 	findExecutable,
 	createEmptyFile = createEmptyFileExclusive,
 	renameFile = renameMarkdownFile,
+	trashFile = defaultTrashFile,
 	newFileMembershipTimeoutMs = NEW_FILE_MEMBERSHIP_TIMEOUT_MS,
 	initialPreviewServer = null,
 	loadPreviewServer = defaultLoadPreviewServer,
@@ -463,8 +480,9 @@ export const Browser = ({
 		setReaderFileChange(null)
 	}
 	const reselectingHeldReaderRef = useRef(false)
-	// The source of a rename made with `R`, which moves the reader's file on purpose.
-	const ownRenameSourceRef = useRef<string | null>(null)
+	// A file that `R` renames or `D` moves to the trash: it leaves the list on purpose, so the reader
+	// doesn't keep it or say that it was deleted or moved.
+	const ownMoveSourceRef = useRef<string | null>(null)
 	const readerRootRef = useRef(root)
 	const [readerRequest, setReaderRequest] = useState<{ path: string; epoch: number } | null>(null)
 	const advanceReaderEpoch = (): number => {
@@ -547,7 +565,7 @@ export const Browser = ({
 			loadedRef.current?.path === readerPath &&
 			next !== undefined &&
 			!next.files.some((entry) => entry.absolutePath === readerPath)
-		if (readerFileLeftList && !followsOwnRename(readerPath)) {
+		if (readerFileLeftList && !followsOwnMove(readerPath)) {
 			holdReader(readerPath)
 			checkReaderFileOnDisk(readerPath)
 		} else {
@@ -696,10 +714,10 @@ export const Browser = ({
 			})
 		})
 	}
-	/** A rename made with `R` moves the reader's file on purpose: the reader follows it, once. */
-	const followsOwnRename = (path: string): boolean => {
-		if (ownRenameSourceRef.current !== path) return false
-		ownRenameSourceRef.current = null
+	/** `R` and `D` move the reader's file on purpose: the reader doesn't keep it, once. */
+	const followsOwnMove = (path: string): boolean => {
+		if (ownMoveSourceRef.current !== path) return false
+		ownMoveSourceRef.current = null
 		return true
 	}
 	const invalidateSelectedReader = (file: NonNullable<FileNavigatorSnapshot["selectedFile"]>) => {
@@ -718,7 +736,8 @@ export const Browser = ({
 	const closeFloatingOverlay = (): void => dispatchFloatingOverlay({ type: "close" })
 	const paletteOpen = floatingOverlay.kind === "command-palette"
 	const promptOpen = floatingOverlay.kind === "prompt"
-	const floatingModalOpen = paletteOpen || promptOpen
+	const trashConfirm = floatingOverlay.kind === "confirm-trash" ? floatingOverlay : null
+	const floatingModalOpen = paletteOpen || promptOpen || trashConfirm !== null
 	const activeStatusPopover = floatingOverlay.kind === "status-popover" ? floatingOverlay : null
 	const effectiveDiscoveryStatus = discoveryStatus ?? diagnosticStatus
 	const discoveryFailed = discoveryStatus === null && fatalDiscoveryStatus !== null
@@ -746,6 +765,15 @@ export const Browser = ({
 	const promptSubmittingRef = useRef(false)
 	const [promptSubmitting, setPromptSubmitting] = useState(false)
 	const actionTargetRef = useRef<ActionTarget | null>(null)
+	// The file whose trashing should move the selection on; user navigation clears it.
+	const trashSelectionRef = useRef<string | null>(null)
+	// Set by a `y` until the next turn of the event loop (see the confirmation's key branch).
+	const trashConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	// True from the moment the confirmation opens until the event loop turns: a `y` in the same read
+	// as the `D` was pasted, not typed in answer to the dialog.
+	const trashConfirmFreshRef = useRef(false)
+	const trashPendingRef = useRef(false)
+
 	const promptTaskGenRef = useRef(0)
 	const mountedRef = useRef(true)
 	const [readerEmptyStateTipRotation, setReaderEmptyStateTipRotation] = useState(
@@ -828,7 +856,7 @@ export const Browser = ({
 		advanceReaderEpoch()
 		selectedReaderPathRef.current = null
 		activeReaderPathRef.current = null
-		ownRenameSourceRef.current = null
+		ownMoveSourceRef.current = null
 		holdReader(null)
 		clearReaderFileChange()
 		setRenderedPath(null)
@@ -869,6 +897,7 @@ export const Browser = ({
 			mountedRef.current = false
 			promptTaskGenRef.current += 1
 			newFileEditPathRef.current = null
+			if (trashConfirmTimerRef.current !== null) clearTimeout(trashConfirmTimerRef.current)
 			void serverRef.current?.stop()
 			serverRef.current = null
 		}
@@ -1036,12 +1065,12 @@ export const Browser = ({
 		clearPendingSelection()
 	}, [displayedFiles, liveSnapshot.files])
 
-	// A rename made with `R` is done once the list no longer has its old path; from then on, a change
-	// at that path is an outside one.
+	// A rename made with `R`, or a move to the trash with `D`, is done once the list no longer has its
+	// old path; from then on, a change at that path is an outside one.
 	useEffect(() => {
-		const source = ownRenameSourceRef.current
+		const source = ownMoveSourceRef.current
 		if (source !== null && !liveSnapshot.files.some((file) => file.absolutePath === source))
-			ownRenameSourceRef.current = null
+			ownMoveSourceRef.current = null
 	}, [liveSnapshot.files])
 
 	// A file the reader kept after it left the list is back (a save that renamed the old file away,
@@ -1372,7 +1401,7 @@ export const Browser = ({
 		const task = promptTaskGenRef.current
 		const sourcePath = target.absolutePath
 		void (async () => {
-			ownRenameSourceRef.current = sourcePath
+			ownMoveSourceRef.current = sourcePath
 			let moved = false
 			try {
 				const renamed = await renameFile({
@@ -1427,7 +1456,7 @@ export const Browser = ({
 			} finally {
 				// Nothing moved, so the old path will not leave the list: drop the mark now. A moved
 				// file's mark goes once the list drops the old path (see the effect on the files).
-				if (!moved && ownRenameSourceRef.current === sourcePath) ownRenameSourceRef.current = null
+				if (!moved && ownMoveSourceRef.current === sourcePath) ownMoveSourceRef.current = null
 			}
 		})()
 	}
@@ -1435,6 +1464,81 @@ export const Browser = ({
 	const submitPrompt = (): void => {
 		if (promptPurposeRef.current === "rename") submitRename()
 		else submitNewFile()
+	}
+
+	/** `D`: ask before moving a file to the trash. The Sidebar's selection, or the Reader File. */
+	const openTrashConfirm = (): void => {
+		const path =
+			focusRef.current === "reader"
+				? activeReaderPathRef.current
+				: (navigator.getSnapshot().selectedFile?.absolutePath ?? null)
+		if (path === null || trashPendingRef.current) return
+		dispatchFloatingOverlay({
+			type: "open-confirm-trash",
+			target: { absolutePath: path, relativePath: relative(root, path) },
+		})
+		trashConfirmFreshRef.current = true
+		setTimeout(() => {
+			trashConfirmFreshRef.current = false
+		}, 0)
+	}
+
+	const cancelTrashConfirm = (): void => {
+		if (trashConfirmTimerRef.current !== null) clearTimeout(trashConfirmTimerRef.current)
+		trashConfirmTimerRef.current = null
+		closeFloatingOverlay()
+	}
+
+	const trashConfirmed = async (target: TrashTarget): Promise<void> => {
+		const path = target.absolutePath
+		const before = navigator.getSnapshot()
+		const listedBefore = before.filteredFiles.map((file) => file.absolutePath)
+		trashSelectionRef.current = before.selectedFile?.absolutePath === path ? path : null
+		ownMoveSourceRef.current = path
+		trashPendingRef.current = true
+		let result
+		try {
+			result = await trashFile(path)
+		} finally {
+			trashPendingRef.current = false
+		}
+		if (!mountedRef.current) return
+		if (!result.ok) {
+			trashSelectionRef.current = null
+			if (ownMoveSourceRef.current === path) ownMoveSourceRef.current = null
+			notify.error(trashFailedNotice(target.relativePath, result))
+			return
+		}
+		// Select the next file, or the previous one if it was last, before the list drops this one.
+		// If the list already dropped it, the navigator selected its first file instead.
+		const now = navigator.getSnapshot()
+		const listed = now.filteredFiles.map((file) => file.absolutePath)
+		const stillListed = listed.includes(path)
+		const order = stillListed ? listed : listedBefore
+		const index = order.indexOf(path)
+		const neighbour =
+			index === -1
+				? undefined
+				: [...order.slice(index + 1), ...order.slice(0, index).reverse()].find((other) =>
+						listed.includes(other),
+					)
+		if (
+			trashSelectionRef.current === path &&
+			neighbour !== undefined &&
+			(!stillListed || now.selectedFile?.absolutePath === path)
+		)
+			navigator.selectPath(neighbour)
+		trashSelectionRef.current = null
+		if (heldReaderRef.current === path) holdReader(null)
+		if (activeReaderPathRef.current === path) clearReaderFileChange()
+		notify.success(`moved ${target.relativePath} to the trash`)
+		await navigator.refresh()
+		// A Reader File that had already left the list never leaves it again to clear the mark.
+		if (
+			ownMoveSourceRef.current === path &&
+			!navigator.getSnapshot().files.some((file) => file.absolutePath === path)
+		)
+			ownMoveSourceRef.current = null
 	}
 
 	// One BrowserCtx per render, reused by the keyboard handler and the
@@ -1463,16 +1567,19 @@ export const Browser = ({
 		// restoration) deliberately call the controller directly.
 		moveSelectionBy: (delta) => {
 			clearPendingSelection()
+			trashSelectionRef.current = null
 			newFileEditPathRef.current = null
 			navigator.moveBy(delta)
 		},
 		selectFirst: () => {
 			clearPendingSelection()
+			trashSelectionRef.current = null
 			newFileEditPathRef.current = null
 			navigator.selectFirst()
 		},
 		selectLast: () => {
 			clearPendingSelection()
+			trashSelectionRef.current = null
 			newFileEditPathRef.current = null
 			navigator.selectLast()
 		},
@@ -1609,6 +1716,7 @@ export const Browser = ({
 		reloadReaderFile,
 		openNewFilePrompt,
 		openRenamePrompt,
+		openTrashConfirm,
 		copyCurrentContents: () => {
 			const file = navigator.getSnapshot().selectedFile
 			if (!file) return
@@ -1631,7 +1739,37 @@ export const Browser = ({
 		},
 	}
 
+	// Pasted text never confirms: with bracketed paste it arrives here, not as keys.
+	usePaste(() => {
+		if (floatingOverlayRef.current.kind === "confirm-trash") cancelTrashConfirm()
+	})
+
 	useKeyboard((key) => {
+		// Trash confirmation: only y or Y confirms; every other key cancels and changes nothing.
+		// A terminal without bracketed paste sends pasted text as keys, all in one read, so a `y`
+		// confirms only if it came in a later read than the `D` and no key follows it in its own.
+		const overlay = floatingOverlayRef.current
+		if (overlay.kind === "confirm-trash") {
+			key.preventDefault()
+			if (
+				trashConfirmFreshRef.current ||
+				trashConfirmTimerRef.current !== null ||
+				key.name !== "y" ||
+				key.ctrl ||
+				key.meta
+			) {
+				cancelTrashConfirm()
+				return
+			}
+			trashConfirmTimerRef.current = setTimeout(() => {
+				trashConfirmTimerRef.current = null
+				if (floatingOverlayRef.current !== overlay) return
+				closeFloatingOverlay()
+				void trashConfirmed(overlay.target)
+			}, 0)
+			return
+		}
+
 		// Command palette modal: capture keystrokes for the query input and
 		// list navigation. This branch intentionally runs before the filter
 		// branch so ctrl+p can open the palette from filter mode while the
@@ -2178,6 +2316,16 @@ export const Browser = ({
 						promptInputReadyRef.current = ready
 					}}
 					inputEnabled={!promptSubmitting}
+				/>
+			)}
+			{trashConfirm && (
+				<ConfirmModal
+					title="Move to trash"
+					context={trashConfirm.target.relativePath}
+					message="This file will go to the trash."
+					hints="y move to trash  any other key cancels"
+					viewportWidth={width}
+					viewportHeight={height}
 				/>
 			)}
 			{activeStatusPopover && <StatusPopoverPanel content={activeStatusPopover.content} />}

@@ -66,6 +66,9 @@ export interface BrowserCtx {
 	/** Open the Rename prompt for the selected file. Gated on `hasSelected`
 	 *  by the binding; no `$EDITOR` requirement (ADR 0003). */
 	readonly openRenamePrompt: () => void
+	/** Ask before moving a file to the system trash: the selected file from the Sidebar, the
+	 *  Reader File from the Reader. */
+	readonly openTrashConfirm: () => void
 	/** Copy the currently-selected file's raw contents to the system
 	 *  clipboard. No-op when nothing is selected; palette gating is the
 	 *  primary availability control. */
@@ -340,6 +343,16 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		keys: ["shift+r"],
 		when: hasSelected,
 		run: (c) => c.openRenamePrompt(),
+	},
+	{
+		// Acts on what the focused pane shows: the selection in the Sidebar, the Reader File in the
+		// Reader (they differ while the reader keeps a file that left the list).
+		id: "file.trash",
+		group: "File",
+		description: "Move to trash",
+		keys: ["shift+d"],
+		when: (c) => (inReader(c) ? hasReaderFile(c) : hasSelected(c)),
+		run: (c) => c.openTrashConfirm(),
 	},
 	{
 		// `[`/`]` keep the `inReader` clause so they're only typed from the

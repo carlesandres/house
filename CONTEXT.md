@@ -67,6 +67,10 @@ _Avoid_: New note
 The command that changes only the basename of the selected file, keeping its parent directory unchanged.
 _Avoid_: Move, relocate, retitle
 
+**Move to trash**:
+The command that asks for a confirmation, then moves one file, the Action Target, to the system trash. It never deletes a file.
+_Avoid_: Delete, remove
+
 **Action Target**:
 The specific file captured when a destructive or identity-changing prompt opens, used for the rest of that action instead of the live selection.
 _Avoid_: Current selection, focused row
@@ -85,7 +89,7 @@ _Avoid_: Open file (that is the **Open file** command; `house open` is the **Ope
 
 **Success Notice**:
 A Notice saying that an action finished, e.g. `created notes.md` or `opened in vim · set $EDITOR to choose your editor`.
-_Avoid_: Confirmation (reserved for the planned confirmation dialog), toast
+_Avoid_: Confirmation (reserved for the dialog that asks before **Move to trash**), toast
 
 **Error Notice**:
 A Notice saying that an action failed: what failed and, where it isn't obvious, what the user can do, e.g. `$EDITOR "vimm" not found`.
@@ -114,8 +118,8 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 - **New file** creates an empty markdown file at the **Discovery Root**; the **File Navigator** admits it as a
   **File Identity** before it can be selected and opened in the editor.
 - **Rename** replaces one **File Identity** with another in the same parent directory; it is not a **Move**.
-- An **Action Target** is captured when **Rename** (and future confirmed file actions) open; submit operates on that target, not on whatever the live selection has become.
-- Every asynchronous user action (open in editor, **New file**, **Rename**, copy, serve) ends with a
+- An **Action Target** is captured when **Rename** or the **Move to trash** confirmation opens; submit operates on that target, not on whatever the live selection has become.
+- Every asynchronous user action (open in editor, **New file**, **Rename**, **Move to trash**, copy, serve) ends with a
   **Success Notice** or an **Error Notice**. Changing an **Option** such as the theme shows an
   **Info Notice**.
 - All **Notices** share one display time; only the update-available **Info Notice** and the **Notice** about a change to the **Reader File** on disk stay longer.
@@ -147,5 +151,5 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 - “Rename” was used loosely for path changes; resolved: **Rename** is basename-only; changing parent path is **Move** (out of scope).
 - “Current selection” was conflated with the file an open prompt will act on; resolved: that frozen file is the **Action Target**.
 - “Footer notice”, “toast” and “status message” were used for the footer's self-clearing messages; resolved: each is a
-  **Notice** of one kind (**Success**, **Error** or **Info**). “Confirmation” stays reserved for the planned confirmation
-  dialog (`docs/file-deletion-plan.md`).
+  **Notice** of one kind (**Success**, **Error** or **Info**). “Confirmation” stays reserved for the dialog that asks
+  before **Move to trash**.
