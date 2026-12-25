@@ -163,7 +163,7 @@ Direct `bun test` remains intentionally scoped to `apps/house/test` by the root 
 `apps/house/test/pty/` stays skipped unless `HOUSE_PTY=1` (or `bun run test:pty`); CI runs that
 suite after the normal workspace tests.
 
-`test/pty/reader-changed-on-disk.test.ts` edits the Reader File (the file the reader shows) with real editors, each in its own terminal next to house: vim and nano. Install them to run it; a missing editor skips its tests locally and fails them in CI. GitHub's Ubuntu runner has both. Neither can be set to save by writing a temporary file and renaming it over the file, so the test does that save itself with `node:fs`.
+`test/pty/reader-changed-on-disk.test.ts` and `test/pty/reader-refresh.test.ts` edit the Reader File (the file the reader shows) with real editors, each in its own terminal next to house: vim and nano. Install them to run it; a missing editor skips its tests locally and fails them in CI. GitHub's Ubuntu runner has both. Neither can be set to save by writing a temporary file and renaming it over the file, so the test does that save itself with `node:fs`.
 
 House's `bun run test` is `bun test --parallel=8`: Bun starts up to eight worker processes and hands each one test file at a time, so up to eight files run at once. It finds files the same way plain `bun test` does, so a new file needs nothing. Bun runs the tests inside one file one after another, so keep a slow file short; the Browser suite is split into topic files for that reason. Most of the run is waiting rather than processor work, so eight workers take about the same time on four cores as on eight. Bun's default (`--parallel` with no number) starts one worker per core, which on four cores (as on CI) took 45 s instead of 32 s when measured locally. `test:pty` runs three files at a time (`--parallel=3`): its slowest file sets its time, and six workers took no less time than three. Pass a file or a filter as usual, for example `bun run --cwd apps/house test test/cli.test.ts` or `… test -t "rename"`; they run with the same workers.
 
@@ -225,7 +225,7 @@ Tagged fenced-code blocks are covered by `apps/house/test/markdown-codeblock.tes
 
 Bindings are data: `apps/house/src/keymap/browser.ts` is the single source for `useKeyboard` and command-palette derivation. To add a binding, append a `KeyBinding` to `browserBindings` with `id`, `description`, `keys`, an optional `group`, optional `when` predicate, and `run`. Do not add `hint`: the footer shows only `? help` and `q quit`, and the palette lists everything else.
 
-Do not bind the keys DESIGN.md §7.3 reserves for future features: `r`, `B`, `ctrl+[` and `ctrl+]`. `/` is taken by the filter.
+Do not bind the keys DESIGN.md §7.3 reserves for future features: `B`, `ctrl+[` and `ctrl+]`. `/` is taken by the filter.
 
 ## Themes
 

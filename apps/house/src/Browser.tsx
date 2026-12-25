@@ -12,7 +12,12 @@
 
 import { join, relative } from "node:path"
 import { SyntaxStyle } from "@opentui/core"
-import type { BorderSides, CliRenderer } from "@opentui/core"
+import type {
+	BorderSides,
+	CliRenderer,
+	MarkdownRenderable,
+	ScrollBoxRenderable,
+} from "@opentui/core"
 import {
 	type BrowseOrder,
 	type DiscoveryPolicy,
@@ -48,6 +53,7 @@ import {
 } from "./notice.ts"
 import { Header } from "./Header.tsx"
 import { notifyReaderFileChange, type ReaderFileChange } from "./readerFileChange.ts"
+import { readerPlace, restoreReaderPlace, type ReaderPlace } from "./readerPlace.ts"
 import { copyTextToClipboard } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import {
@@ -382,6 +388,22 @@ export const Browser = ({
 	}
 	const readFileRef = useRef(readFile)
 	readFileRef.current = readFile
+	const readerScrollRef = useRef<ScrollBoxRenderable | null>(null)
+	const readerMarkdownRef = useRef<MarkdownRenderable | null>(null)
+	// The reader's place to keep through the next text shown for its file (`reloadReader`).
+	const keepReaderPlaceRef = useRef<ReaderPlace | null>(null)
+	// The new text is in the Markdown once React commits it; its blocks have their new rows after the
+	// next layout, and a scroll made then shows in that same frame.
+	useLayoutEffect(() => {
+		const place = keepReaderPlaceRef.current
+		keepReaderPlaceRef.current = null
+		const scrollbox = readerScrollRef.current
+		if (place === null || scrollbox === null) return
+		scrollbox.afterLayout(() => {
+			const markdown = readerMarkdownRef.current
+			if (markdown !== null && !markdown.isDestroyed) restoreReaderPlace(scrollbox, markdown, place)
+		})
+	}, [loaded])
 	// `shown` is the user's sticky interactive preference. The sidebar starts
 	// visible; after launch, `s`/`tab`/`/` may hide or reveal it. Visibility is
 	// derived: `visible = shown || focus === "sidebar"`. See DESIGN.md §7.1.
@@ -594,16 +616,85 @@ export const Browser = ({
 			requestReaderRead(path)
 	}
 	/**
-	 * Show text just read for the reader's file. A check of the file that started while it was
-	 * being read may have seen a newer save, so the file is checked again.
+	 * The reader's text is up to date as of a read that started at check `checkAtRead`. A check of
+	 * the file that started while it was being read may have seen a newer save, so the file is
+	 * checked again.
 	 */
+	const readerTextIsCurrent = (path: string, checkAtRead: number): void => {
+		const checkedMeanwhile = diskCheckRef.current !== checkAtRead
+		clearReaderFileChange()
+		if (checkedMeanwhile) checkReaderFileOnDisk(path)
+	}
+	/** Show text just read for the reader's file. */
 	const showLoadedText = (path: string, text: string, epoch: number, checkAtRead: number): void => {
 		loadedRef.current = { path, content: text, epoch }
 		setLoaded(loadedRef.current)
 		setError(null)
-		const checkedMeanwhile = diskCheckRef.current !== checkAtRead
-		clearReaderFileChange()
-		if (checkedMeanwhile) checkReaderFileOnDisk(path)
+		readerTextIsCurrent(path, checkAtRead)
+	}
+	/**
+	 * Read the reader's file again and show its text now (`E` once the editor closes, and `r`).
+	 * Text that has not changed is left alone, so nothing moves or flickers. New text keeps the
+	 * reader's place in the document (`readerPlace.ts`, DESIGN.md §7.7). Checks of the file on disk
+	 * that started before are out of date. Resolves to `null` when the reader moved to another
+	 * file meanwhile.
+	 */
+	const reloadReader = async (
+		path: string,
+	): Promise<
+		{ readonly outcome: "changed" | "same" } | { readonly outcome: "failed"; error: unknown } | null
+	> => {
+		const epoch = advanceReaderEpoch()
+		diskCheckRef.current += 1
+		const checkAtRead = diskCheckRef.current
+		const stillShown = () =>
+			mountedRef.current && epoch === readerEpochRef.current && path === activeReaderPathRef.current
+		let text: string
+		try {
+			text = await readFileRef.current(path)
+		} catch (error) {
+			return stillShown() ? { outcome: "failed", error } : null
+		}
+		if (!stillShown()) return null
+		const shown = loadedRef.current
+		if (shown?.path === path && shown.content === text) {
+			readerTextIsCurrent(path, checkAtRead)
+			return { outcome: "same" }
+		}
+		const scrollbox = readerScrollRef.current
+		const markdown = readerMarkdownRef.current
+		if (shown?.path === path && scrollbox !== null && markdown !== null)
+			keepReaderPlaceRef.current = readerPlace(scrollbox, markdown)
+		showLoadedText(path, text, epoch, checkAtRead)
+		return { outcome: "changed" }
+	}
+	/**
+	 * `r`: load the Reader File's text from disk now. If it is gone or can't be read, the reader
+	 * keeps its text and the Notice about the change says why, at once, even if it showed before.
+	 */
+	const reloadReaderFile = (): void => {
+		const path = activeReaderPathRef.current
+		if (path === null) return
+		// No text yet, or the reader shows why the file couldn't be loaded: load it as usual.
+		if (loadedRef.current?.path !== path) {
+			requestReaderRead(path)
+			return
+		}
+		const name = relative(root, path)
+		void reloadReader(path).then((reload) => {
+			if (reload === null) return
+			if (reload.outcome !== "failed") {
+				notify.success(reload.outcome === "changed" ? `${name} reloaded` : `${name} is up to date`)
+				return
+			}
+			showReaderFileNoticeAgainRef.current = true
+			// The user asked: the answer replaces whatever Notice is showing.
+			if (noticeRef.current !== readerFileNoticeRef.current) setNotice(null)
+			setReaderFileChange({
+				path,
+				kind: isMissingFileError(reload.error) ? "missing" : "unreadable",
+			})
+		})
 	}
 	/** A rename made with `R` moves the reader's file on purpose: the reader follows it, once. */
 	const followsOwnRename = (path: string): boolean => {
@@ -1117,22 +1208,12 @@ export const Browser = ({
 			// advances.
 			if (!mountedRef.current) return
 			if (file.absolutePath === activeReaderPathRef.current) {
-				// The user asked for this edit, so the reader shows the result straight away. Checks
-				// of the file on disk started during the edit are out of date.
-				const epoch = advanceReaderEpoch()
-				diskCheckRef.current += 1
-				const checkAtRead = diskCheckRef.current
-				try {
-					const text = await readFileRef.current(file.absolutePath)
-					if (epoch !== readerEpochRef.current || file.absolutePath !== activeReaderPathRef.current)
-						return
-					showLoadedText(file.absolutePath, text, epoch, checkAtRead)
-				} catch (err) {
-					if (epoch !== readerEpochRef.current || file.absolutePath !== activeReaderPathRef.current)
-						return
-					if (isMissingFileError(err))
+				// The user asked for this edit, so the reader shows the result straight away.
+				const reload = await reloadReader(file.absolutePath)
+				if (reload !== null && reload.outcome === "failed") {
+					if (isMissingFileError(reload.error))
 						setReaderFileChange({ path: file.absolutePath, kind: "missing" })
-					else notify.error(`reload failed: ${String(err)}`)
+					else notify.error(`reload failed: ${String(reload.error)}`)
 				}
 			}
 			if (!result.ok) notify.error(editorFailedNotice(editor, result))
@@ -1366,6 +1447,7 @@ export const Browser = ({
 	const ctx: BrowserCtx = {
 		files: displayedFiles,
 		hasSelected: selected != null,
+		hasReaderFile: renderedPath !== null,
 		focus,
 		sidebarShown: shown,
 		filterOpen,
@@ -1524,6 +1606,7 @@ export const Browser = ({
 			exitAfterTeardown(renderer, 0)
 		},
 		editCurrent,
+		reloadReaderFile,
 		openNewFilePrompt,
 		openRenamePrompt,
 		copyCurrentContents: () => {
@@ -1993,6 +2076,7 @@ export const Browser = ({
 								// the last column free for the scrollbar even while it is hidden: if the text
 								// got narrower when the scrollbar appears, that alone could make it overflow.
 								<scrollbox
+									ref={readerScrollRef}
 									verticalScrollbarOptions={{
 										position: "absolute",
 										trackOptions: {
@@ -2043,6 +2127,7 @@ export const Browser = ({
 										</box>
 									)}
 									<markdown
+										ref={readerMarkdownRef}
 										key={renderedPath ?? "empty"}
 										content={parsedContent.body}
 										syntaxStyle={syntaxStyle}

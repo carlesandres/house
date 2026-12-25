@@ -183,6 +183,7 @@ Conventions follow `ghui` (escape-to-back, return-to-confirm, vim letters as arr
 | `/`                                                       | Open filter input (basename-first fuzzy match on path) |
 | `O`                                                       | Open the selected file as HTML in the browser preview  |
 | `E`                                                       | Open the selected file in `$VISUAL`, else `$EDITOR`, else the first of `vim` → `nano` → `vi` on `PATH` (a Success Notice names a fallback); reload after |
+| `r`                                                       | Reload the Reader File from disk at once, keeping the reader's place (§7.7) |
 | `t` / `T`                                                 | Next / previous theme                                  |
 | `L`                                                       | Toggle dark / light tone                               |
 | `A`                                                       | Toggle hidden + gitignored entries for the session     |
@@ -200,11 +201,10 @@ Do not bind these in v1:
 
 | Key                 | Reserved for                      |
 | ------------------- | --------------------------------- |
-| `r`                 | Reload current file               |
 | `B`                 | Bookmarks panel                   |
 | `ctrl+[` / `ctrl+]` | Navigation history back / forward |
 
-`E` (open in `$EDITOR`), `N` (prompt-create-select-edit at the discovery root), `R` (basename rename via the same prompt shell; bare `r` stays reserved for Reload), and `O` (open externally, currently HTML browser) are shipped — see the keymap. The browser preview uses an extractable Marked renderer with sanitized HTML, static Shiki highlighting, native document contents, and locally bundled Mermaid enhancement; see [`docs/adr/0001-streamdown-preview-renderer.md`](./docs/adr/0001-streamdown-preview-renderer.md). This does not change the independent OpenTUI renderer. Reload semantics: `E`'s post-edit reload is automatic. A change made outside house does not replace the reader's text; a Notice in the footer says that the file changed on disk (§7.7), and opening the file again loads the new text. A key that loads it from the reader is HOU-340 (#454); `r` stays reserved for it. See [`docs/adr/0003-rename-basename-prompt.md`](./docs/adr/0003-rename-basename-prompt.md).
+`E` (open in `$EDITOR`), `N` (prompt-create-select-edit at the discovery root), `R` (basename rename via the same prompt shell), `r` (Reload) and `O` (open externally, currently HTML browser) are shipped — see the keymap. The browser preview uses an extractable Marked renderer with sanitized HTML, static Shiki highlighting, native document contents, and locally bundled Mermaid enhancement; see [`docs/adr/0001-streamdown-preview-renderer.md`](./docs/adr/0001-streamdown-preview-renderer.md). This does not change the independent OpenTUI renderer. Reload semantics: `E`'s post-edit reload is automatic. A change made outside house does not replace the reader's text; a Notice in the footer says that the file changed on disk (§7.7), and `r`, or opening the file again, loads the new text. See [`docs/adr/0003-rename-basename-prompt.md`](./docs/adr/0003-rename-basename-prompt.md).
 
 ### 7.4 Unified browser model
 
@@ -319,7 +319,7 @@ This component contract intentionally does not expose anchor coordinates or plac
 
 ### 7.7 The Reader File changes on disk
 
-Changing the text under someone who is reading loses their place, so a change made outside house never replaces the Reader's text. The Reader compares its file on disk (the Reader File, see `CONTEXT.md`) with the text it shows after a watcher event for that file, and whenever the terminal window regains focus, because the watcher can miss a change. If they differ, a Notice in the footer says so, never the reader itself (Invariant 8): the Info Notice `<file> changed on disk · open it again for the new text`, the Info Notice `<file> was deleted or moved · showing the text it had`, or the Error Notice `<file> changed on disk and can't be read`. The name and what happened come first, so a narrow footer that cuts the end still says them.
+Changing the text under someone who is reading loses their place, so a change made outside house never replaces the Reader's text. The Reader compares its file on disk (the Reader File, see `CONTEXT.md`) with the text it shows after a watcher event for that file, and whenever the terminal window regains focus, because the watcher can miss a change. If they differ, a Notice in the footer says so, never the reader itself (Invariant 8): the Info Notice `<file> changed on disk · press r for the new text`, the Info Notice `<file> was deleted or moved · showing the text it had`, or the Error Notice `<file> changed on disk and can't be read`. The name and what happened come first, so a narrow footer that cuts the end still says them.
 
 The change can come at any moment, while the user is typing or looking away, so this Notice is handled with care (`apps/house/src/Browser.tsx`, `readerFileChange.ts`):
 
@@ -329,11 +329,21 @@ The change can come at any moment, while the user is typing or looking away, so 
 - The same change seen again, as with rapid saves, shows nothing new, so the Notice neither flickers nor starts its display time over. A different change (changed, then deleted) replaces it.
 - Once the Reader shows the new text, or another file, the Notice goes, so it never claims that up-to-date text is old.
 
-It still clears itself: someone who missed it sees the old text with nothing saying it is old, until the window regains focus (in a terminal that reports focus) or they open the file again. A key to load the new text from the Reader, with a confirmation, is planned separately: HOU-340 (#454).
+It still clears itself: someone who missed it sees the old text with nothing saying it is old, until the window regains focus (in a terminal that reports focus), they press `r` or they open the file again.
+
+**Reload (`r`).** `r` reads the Reader File again and shows its current text at once, with no question, whether or not a Notice said it changed (HOU-340, #454; a confirmation was dropped because the user asked for the new text). It is in the File group: it works from the Sidebar and the Reader whenever the Reader shows a file, also one kept after it left the list, and is a typed character in the filter, the palette and the name prompts. It loads the Reader File, not the selection, and any Notice about a change to it goes.
+
+- New text: the Reader shows it and a Success Notice says `<file> reloaded`.
+- The same text: nothing in the Reader changes, so nothing moves or flickers, and a Success Notice says `<file> is up to date`, so the key never seems to do nothing.
+- Deleted, moved or unreadable: the Reader keeps its text, and the Notice about the change (`was deleted or moved`, or `changed on disk and can't be read`) shows at once, replacing any Notice showing, even if it showed before. No raw error ever shows.
+- No text yet, or the Reader shows why its file couldn't be loaded: `r` loads it as selecting it would.
+- Another file selected while the reload reads: the reload is dropped, so the Reader never shows one file's text under another's name.
+
+The Reader keeps its place in the document (`apps/house/src/readerPlace.ts`). Before the new text goes in, it notes the block at the top of the view (the innermost one spanning the top row, else the first below it) by the text it shows, and how many of its rows are above the view. In the first layout of the new text, before it paints (`ScrollBoxRenderable.afterLayout`), it finds a block with the same text, the one nearest its old place in the document if there are several, and scrolls with `scrollTo` so that block is where it was. So text added, changed or removed above or below leaves the same text at the top. If no block has that text (the block itself changed or went), the scrollbox keeps its offset from the top, which it clamps to the new end: a file now shorter than the place shows its end, and one shorter than the Reader shows all of it. `anchor` was not used: it keeps one renderable in place, but Markdown matches blocks by their index, so after an insertion above, the renderable at a place shows other text. `E` reloads the same way, with its own Notices.
 
 When the Reader File leaves the list (deleted, renamed, saved by renaming it away and writing a new file, or hidden by `A`), the File Navigator selects another file, but the Reader keeps its file and the Header keeps its name, until the user moves the selection, runs Open file or presses `E`. If the file comes back, it is selected again; a file still on disk but not yet back in the list stays in the Reader meanwhile. A rename made with `R` moves the Reader to the new name instead.
 
-Selecting the Reader File again, or running Open file on it, loads its new text. `E` reloads as soon as the editor closes, because the user asked for it. A check of the file that started while new text was loading is repeated once the text is shown, so a save made during a reload is not missed. Focus events need a terminal that reports focus: OpenTUI 0.9.17 turns reporting on when the terminal says it supports it, and 0.9.18 turns it on in every terminal.
+Selecting the Reader File again, running Open file on it, or pressing `r` loads its new text. `E` reloads as soon as the editor closes, because the user asked for it. A check of the file that started while new text was loading is repeated once the text is shown, so a save made during a reload is not missed. Focus events need a terminal that reports focus: OpenTUI 0.9.17 turns reporting on when the terminal says it supports it, and 0.9.18 turns it on in every terminal.
 
 ## 8. Technical Constraints / Stack
 

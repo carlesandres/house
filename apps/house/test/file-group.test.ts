@@ -27,6 +27,7 @@ const makeFiles = (n: number): readonly FileRecord[] =>
 interface CtxOverrides {
 	readonly files?: readonly FileRecord[]
 	readonly hasSelected?: boolean
+	readonly hasReaderFile?: boolean
 	readonly focus?: BrowserFocus
 	readonly filterOpen?: boolean
 	readonly filterQuery?: string
@@ -35,12 +36,14 @@ interface CtxOverrides {
 	readonly onEdit?: () => void
 	readonly onNewFile?: () => void
 	readonly onRename?: () => void
+	readonly onReload?: () => void
 	readonly moveSelectionBy?: (delta: number) => void
 }
 
 const makeCtx = (o: CtxOverrides = {}): BrowserCtx => ({
 	files: o.files ?? makeFiles(3),
 	hasSelected: o.hasSelected ?? true,
+	hasReaderFile: o.hasReaderFile ?? true,
 	focus: o.focus ?? "sidebar",
 	sidebarShown: true,
 	filterOpen: o.filterOpen ?? false,
@@ -67,6 +70,7 @@ const makeCtx = (o: CtxOverrides = {}): BrowserCtx => ({
 	quit: noop,
 	serveCurrent: o.onServe ?? noop,
 	editCurrent: o.onEdit ?? noop,
+	reloadReaderFile: o.onReload ?? noop,
 	openNewFilePrompt: o.onNewFile ?? noop,
 	openRenamePrompt: o.onRename ?? noop,
 	copyCurrentContents: noop,
@@ -242,10 +246,10 @@ describe("File group — `R` (rename prompt)", () => {
 		expect(fired).toBe(false)
 	})
 
-	test("plain `r` does not fire (reserved for Reload)", () => {
+	test("plain `r` does not rename (it reloads)", () => {
 		let fired = false
 		const ctx = makeCtx({ onRename: () => (fired = true) })
-		expect(dispatch(browserBindings, ctx, k("r"))).toBeNull()
+		expect(dispatch(browserBindings, ctx, k("r"))?.id).toBe("file.reload")
 		expect(fired).toBe(false)
 	})
 
@@ -261,11 +265,42 @@ describe("File group — `R` (rename prompt)", () => {
 	})
 })
 
+describe("File group — `r` (reload the Reader File)", () => {
+	test("fires from the sidebar while the reader shows a file", () => {
+		let fired = false
+		const ctx = makeCtx({ focus: "sidebar", onReload: () => (fired = true) })
+		expect(dispatch(browserBindings, ctx, k("r"))?.id).toBe("file.reload")
+		expect(fired).toBe(true)
+	})
+
+	test("fires from the reader", () => {
+		let fired = false
+		const ctx = makeCtx({ focus: "reader", onReload: () => (fired = true) })
+		expect(dispatch(browserBindings, ctx, k("r"))?.id).toBe("file.reload")
+		expect(fired).toBe(true)
+	})
+
+	test("fires for a Reader File that left the list, with no selection", () => {
+		let fired = false
+		const ctx = makeCtx({ hasSelected: false, onReload: () => (fired = true) })
+		expect(dispatch(browserBindings, ctx, k("r"))?.id).toBe("file.reload")
+		expect(fired).toBe(true)
+	})
+
+	test("does not fire when the reader shows no file", () => {
+		let fired = false
+		const ctx = makeCtx({ hasReaderFile: false, onReload: () => (fired = true) })
+		expect(dispatch(browserBindings, ctx, k("r"))).toBeNull()
+		expect(fired).toBe(false)
+	})
+})
+
 describe("File group — array layout", () => {
-	test('`O`, `E`, `N`, `R`, `[`, `]` all carry group="File"', () => {
+	test('`O`, `E`, `r`, `N`, `R`, `[`, `]` all carry group="File"', () => {
 		const ids = [
 			"serve.current",
 			"file.edit",
+			"file.reload",
 			"file.new",
 			"file.rename",
 			"reader.prevFile",

@@ -14,6 +14,9 @@ export interface BrowserCtx {
 	 *  filter and sticky auto-select, `files.length > 0` can be true while
 	 *  `selectedIndex` is invalid for the displayed list. See #115. */
 	readonly hasSelected: boolean
+	/** True while the reader shows a file (the Reader File). It can be a file that left the list,
+	 *  with another file or none selected (DESIGN.md §7.7). */
+	readonly hasReaderFile: boolean
 	readonly focus: BrowserFocus
 	/** User's sticky sidebar preference. Visibility is `shown || focus==="sidebar"`. */
 	readonly sidebarShown: boolean
@@ -55,6 +58,8 @@ export interface BrowserCtx {
 	/** Suspend the TUI, hand the TTY to the editor, resume and re-read on
 	 *  exit. No-op when nothing is selected; gating is the binding's job. */
 	readonly editCurrent: () => void
+	/** Read the Reader File again and show its text now, keeping the reader's place. */
+	readonly reloadReaderFile: () => void
 	/** Open the New-file prompt. Gating for a missing editor / renderer lives in
 	 *  the action; the binding itself is focus-agnostic and selection-free. */
 	readonly openNewFilePrompt: () => void
@@ -78,6 +83,7 @@ const JUMP = 8
 
 const haveFiles = (c: BrowserCtx) => c.files.length > 0
 const hasSelected = (c: BrowserCtx) => c.hasSelected
+const hasReaderFile = (c: BrowserCtx) => c.hasReaderFile
 
 const inSidebar = (c: BrowserCtx) => c.focus === "sidebar"
 const filterClosed = (c: BrowserCtx) => !c.filterOpen
@@ -309,6 +315,16 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		keys: ["shift+e"],
 		when: hasSelected,
 		run: (c) => c.editCurrent(),
+	},
+	{
+		// Acts on the Reader File, not the selection: the two differ while the reader keeps a file
+		// that left the list.
+		id: "file.reload",
+		group: "File",
+		description: "Reload file",
+		keys: ["r"],
+		when: hasReaderFile,
+		run: (c) => c.reloadReaderFile(),
 	},
 	{
 		id: "file.new",

@@ -65,6 +65,10 @@ const annotations: Record<string, Annotation> = {
 	"reader.nextFile": { title: "Next file", category: "Navigation" },
 	"serve.current": { title: "Open in browser", category: "File" },
 	"file.edit": { title: "Open in editor", category: "File", keywords: ["editor", "vim", "vscode"] },
+	"file.reload": {
+		category: "File",
+		keywords: ["refresh", "reread", "disk", "changed"],
+	},
 	"file.new": {
 		title: "New file…",
 		category: "File",
