@@ -156,7 +156,7 @@ const trashOnMacos = async (
 	// The path is absolute, so it starts with `/` and can't be read as an option.
 	const error = await new Promise<Error | null>((resolve) => {
 		// A trash that never answers would keep `D` waiting forever.
-		execFile(command, [path], { shell: false, timeout: timeoutMs }, (error) => resolve(error))
+		execFile(command, [path], { shell: false, timeout: timeoutMs }, (err) => resolve(err))
 	})
 	// Undefined when the folder can't be looked at again.
 	const left = await exists(path).catch(() => undefined)
@@ -177,7 +177,9 @@ const trashOnMacos = async (
 						: `${why} · it is no longer in its folder`,
 		}
 	}
-	if (left !== false) return { ok: false, reason: "failed", detail: "the file is still there" }
+	if (left === undefined)
+		return { ok: false, reason: "failed", detail: "house could not check that it left its folder" }
+	if (left) return { ok: false, reason: "failed", detail: "the file is still there" }
 	return { ok: true }
 }
 

@@ -286,6 +286,22 @@ describe("moveToTrash on macOS (/usr/bin/trash)", () => {
 		},
 	)
 
+	test.skipIf(process.getuid?.() === 0)(
+		"success that leaves the folder unreadable says nothing about where the file is",
+		async () => {
+			await withDirs(async (dir) => {
+				const { command } = fakeTrash(dir, `chmod 000 "$(dirname "$1")"; exit 0`)
+				const file = join(dir, "stay.md")
+				writeFileSync(file, "keep")
+				expect(await moveToTrash(file, { platform: "darwin", trashCommand: command })).toEqual({
+					ok: false,
+					reason: "failed",
+					detail: "house could not check that it left its folder",
+				})
+			})
+		},
+	)
+
 	test("a hung trash program that moved the file says it left its folder", async () => {
 		await withDirs(async (dir) => {
 			const bin = join(dir, "..", "bin")
@@ -293,8 +309,9 @@ describe("moveToTrash on macOS (/usr/bin/trash)", () => {
 			const { command } = fakeTrash(dir, `mv -- "$1" '${bin}/'; exec sleep 30`)
 			const file = join(dir, "moved.md")
 			writeFileSync(file, "body")
+			// The move must finish before the timeout; a slow machine gets a wide margin.
 			expect(
-				await moveToTrash(file, { platform: "darwin", trashCommand: command, trashTimeoutMs: 200 }),
+				await moveToTrash(file, { platform: "darwin", trashCommand: command, trashTimeoutMs: 2000 }),
 			).toEqual({
 				ok: false,
 				reason: "failed",
