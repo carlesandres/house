@@ -36,6 +36,7 @@ interface CtxOverrides {
 	readonly onEdit?: () => void
 	readonly onNewFile?: () => void
 	readonly onRename?: () => void
+	readonly onTrash?: () => void
 	readonly onReload?: () => void
 	readonly moveSelectionBy?: (delta: number) => void
 }
@@ -73,6 +74,7 @@ const makeCtx = (o: CtxOverrides = {}): BrowserCtx => ({
 	reloadReaderFile: o.onReload ?? noop,
 	openNewFilePrompt: o.onNewFile ?? noop,
 	openRenamePrompt: o.onRename ?? noop,
+	openTrashConfirm: o.onTrash ?? noop,
 	copyCurrentContents: noop,
 	toggleAll: noop,
 })
@@ -265,6 +267,47 @@ describe("File group — `R` (rename prompt)", () => {
 	})
 })
 
+describe("File group — `D` (move to trash)", () => {
+	const fires = (o: CtxOverrides) => {
+		let fired = false
+		const ctx = makeCtx({ ...o, onTrash: () => (fired = true) })
+		const id = dispatch(browserBindings, ctx, k("d", { shift: true }))?.id ?? null
+		return { id, fired }
+	}
+
+	test("fires in the Sidebar with a selection", () => {
+		expect(fires({ focus: "sidebar", hasSelected: true })).toEqual({ id: "file.trash", fired: true })
+	})
+
+	test("does not fire in the Sidebar without a selection, even with a Reader File", () => {
+		expect(fires({ focus: "sidebar", hasSelected: false, hasReaderFile: true })).toEqual({
+			id: null,
+			fired: false,
+		})
+	})
+
+	test("fires in the Reader for a Reader File that left the list, with no selection", () => {
+		expect(fires({ focus: "reader", hasSelected: false, hasReaderFile: true })).toEqual({
+			id: "file.trash",
+			fired: true,
+		})
+	})
+
+	test("does not fire in the Reader without a Reader File", () => {
+		expect(fires({ focus: "reader", hasSelected: true, hasReaderFile: false })).toEqual({
+			id: null,
+			fired: false,
+		})
+	})
+
+	test("plain `d` does nothing", () => {
+		let fired = false
+		const ctx = makeCtx({ onTrash: () => (fired = true) })
+		expect(dispatch(browserBindings, ctx, k("d"))).toBeNull()
+		expect(fired).toBe(false)
+	})
+})
+
 describe("File group — `r` (reload the Reader File)", () => {
 	test("fires from the sidebar while the reader shows a file", () => {
 		let fired = false
@@ -296,13 +339,14 @@ describe("File group — `r` (reload the Reader File)", () => {
 })
 
 describe("File group — array layout", () => {
-	test('`O`, `E`, `r`, `N`, `R`, `[`, `]` all carry group="File"', () => {
+	test('`O`, `E`, `r`, `N`, `R`, `D`, `[`, `]` all carry group="File"', () => {
 		const ids = [
 			"serve.current",
 			"file.edit",
 			"file.reload",
 			"file.new",
 			"file.rename",
+			"file.trash",
 			"reader.prevFile",
 			"reader.nextFile",
 		] as const

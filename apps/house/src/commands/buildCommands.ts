@@ -79,6 +79,11 @@ const annotations: Record<string, Annotation> = {
 		category: "File",
 		keywords: ["rename", "mv", "basename"],
 	},
+	"file.trash": {
+		title: "Move to trash…",
+		category: "File",
+		keywords: ["trash", "delete"],
+	},
 	"theme.next": { category: "Appearance" },
 	"theme.prev": { category: "Appearance" },
 	"theme.toneToggle": { title: "Toggle dark/light tone", category: "Appearance" },

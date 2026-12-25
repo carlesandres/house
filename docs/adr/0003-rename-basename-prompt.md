@@ -252,6 +252,10 @@ only when the prompt task had moved on), and the membership timeout is an Error 
 that fails after the prompt was closed is reported as an Error Notice, since the prompt's status
 line is gone.
 
+## Note (2026-12-25): Move to trash
+
+From HOU-20 (#20). The decisions above stand. Delete shipped as **Move to trash** (`D`, DESIGN.md §7.8): it never deletes a file, so `docs/file-deletion-plan.md`, which planned a permanent delete on `d`, was removed. Its confirmation is a separate `ConfirmModal` and a `confirm-trash` overlay kind, as this ADR asked; the scrim and bordered box it shares with `PromptModal` moved to `ModalFrame`. It reuses **Action Target** in the same sense: the path the confirmation names is the one trashed.
+
 ## Revisit triggers
 
 - #248 — extract `PromptModal` now that two call sites exist.

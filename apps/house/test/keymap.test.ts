@@ -178,6 +178,7 @@ describe("browserBindings — discovery.toggleAll", () => {
 		reloadReaderFile: noop,
 		openNewFilePrompt: noop,
 		openRenamePrompt: noop,
+		openTrashConfirm: noop,
 		copyCurrentContents: noop,
 		toggleAll: noop,
 		...overrides,
@@ -389,6 +390,19 @@ describe("browserBindings — discovery.toggleAll", () => {
 		})
 		const binding = browserBindings.find((b) => b.id === "file.rename")
 		expect(binding?.hint).toBeUndefined()
+	})
+
+	test("file.trash is in the palette as Move to trash…, also found by delete, with no footer hint", async () => {
+		const { buildCommands } = await import("../src/commands/buildCommands.ts")
+		const { filterCommands } = await import("../src/commands/score.ts")
+		const commands = buildCommands(stubCtx({ hasSelected: true }))
+		expect(commands.find((c) => c.id === "file.trash")).toMatchObject({
+			title: "Move to trash…",
+			category: "File",
+			shortcut: "shift+d",
+		})
+		expect(filterCommands(commands, "delete").map((c) => c.id)).toContain("file.trash")
+		expect(browserBindings.find((b) => b.id === "file.trash")?.hint).toBeUndefined()
 	})
 
 	test("file.reload is in the palette only while the reader shows a file, with key r", async () => {
