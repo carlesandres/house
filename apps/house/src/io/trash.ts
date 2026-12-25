@@ -154,19 +154,22 @@ const trashOnMacos = async (
 		return failureFromError(err)
 	}
 	// The path is absolute, so it starts with `/` and can't be read as an option.
-	const run = await new Promise<{ error: Error | null; stderr: string }>((resolve) => {
+	const error = await new Promise<Error | null>((resolve) => {
 		// A trash that never answers would keep `D` waiting forever.
-		execFile(command, [path], { shell: false, timeout: timeoutMs }, (error, _stdout, stderr) =>
-			resolve({ error, stderr: String(stderr).trim() }),
-		)
+		execFile(command, [path], { shell: false, timeout: timeoutMs }, (error) => resolve(error))
 	})
 	const left = await exists(path).catch(() => true)
-	if (run.error !== null) {
-		const why = (run.error as { killed?: boolean }).killed
+	if (error !== null) {
+		// Its error output is a raw system log line, so the user gets a fixed message instead.
+		const why = (error as { killed?: boolean }).killed
 			? "the trash command timed out"
-			: run.stderr || run.error.message
-		// It failed, yet the file may have gone: never claim it is still in place.
-		return { ok: false, reason: "failed", detail: left ? why : `${why}; look for it in the trash` }
+			: "the trash command failed"
+		// It failed, yet the file may have gone, and where to is unknown.
+		return {
+			ok: false,
+			reason: "failed",
+			detail: left ? `${why} · it stays where it is` : `${why} · it is no longer in its folder`,
+		}
 	}
 	if (left) return { ok: false, reason: "failed", detail: "the file is still there" }
 	return { ok: true }
@@ -195,7 +198,11 @@ export const moveToTrash = async (
 	return { ok: false, reason: "no-trash" }
 }
 
-/** The Error Notice for a file that did not go to the trash. It always says the file stayed. */
+/**
+ * The Error Notice for a file that did not go to the trash. It says where the file is only when that
+ * is known: no trash available says it stays, and a failed macOS trash command says whether the file
+ * stayed or left its folder. It never claims the file is in the trash.
+ */
 export const trashFailedNotice = (
 	relativePath: string,
 	failure: Extract<TrashResult, { ok: false }>,

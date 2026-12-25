@@ -215,16 +215,25 @@ describe("moveToTrash on macOS (/usr/bin/trash)", () => {
 		})
 	})
 
-	test("a failing trash program is an error, and the file stays", async () => {
+	/** What `/usr/bin/trash` on macOS 27.3 printed, on one line, for a missing file; it exited 5. */
+	const realError =
+		"2026-12-25 18:00:43.210 trash[29135:7185798] # Error attempting to move /Users/me/notes/a.md to the trash folder, Error Domain=NSCocoaErrorDomain Code=4 \"The file \u201ca.md\u201d doesn\u2019t exist.\" UserInfo={NSURL=file:///Users/me/notes/a.md, NSUserStringVariant=Trash, NSUnderlyingError=0x766ac9c2d0 {Error Domain=NSOSStatusErrorDomain Code=-43 \"fnfErr: File not found\"}}"
+	const failLikeMacos = `printf '%s\\n' '${realError}' >&2; exit 5`
+
+	test("a failing trash program is a short error, never its output, and the file stays", async () => {
 		await withDirs(async (dir) => {
-			const { command } = fakeTrash(dir, `echo "cannot trash" >&2; exit 1`)
+			const { command } = fakeTrash(dir, failLikeMacos)
 			const file = join(dir, "stay.md")
 			writeFileSync(file, "keep")
-			expect(await moveToTrash(file, { platform: "darwin", trashCommand: command })).toEqual({
+			const result = await moveToTrash(file, { platform: "darwin", trashCommand: command })
+			expect(result).toEqual({
 				ok: false,
 				reason: "failed",
-				detail: "cannot trash",
+				detail: "the trash command failed · it stays where it is",
 			})
+			expect(trashFailedNotice("stay.md", result as Extract<typeof result, { ok: false }>)).toBe(
+				"could not move stay.md to the trash: the trash command failed · it stays where it is",
+			)
 			expect(readFileSync(file, "utf8")).toBe("keep")
 		})
 	})
@@ -236,24 +245,45 @@ describe("moveToTrash on macOS (/usr/bin/trash)", () => {
 			writeFileSync(file, "keep")
 			expect(
 				await moveToTrash(file, { platform: "darwin", trashCommand: command, trashTimeoutMs: 200 }),
-			).toEqual({ ok: false, reason: "failed", detail: "the trash command timed out" })
+			).toEqual({
+				ok: false,
+				reason: "failed",
+				detail: "the trash command timed out · it stays where it is",
+			})
 			expect(readFileSync(file, "utf8")).toBe("keep")
 		})
 	})
 
-	test("a failure after the file went says to look in the trash", async () => {
+	test("a failure after the file went says it left its folder, never that it is in the trash", async () => {
 		await withDirs(async (dir) => {
 			const bin = join(dir, "..", "bin")
 			mkdirSync(bin)
-			const { command } = fakeTrash(dir, `mv -- "$1" '${bin}/'; exit 1`)
+			const { command } = fakeTrash(dir, `mv -- "$1" '${bin}/'; ${failLikeMacos}`)
 			const file = join(dir, "moved.md")
 			writeFileSync(file, "body")
-			expect(await moveToTrash(file, { platform: "darwin", trashCommand: command })).toMatchObject({
+			expect(await moveToTrash(file, { platform: "darwin", trashCommand: command })).toEqual({
 				ok: false,
 				reason: "failed",
-				detail: expect.stringContaining("look for it in the trash"),
+				detail: "the trash command failed · it is no longer in its folder",
 			})
 			expect(readFileSync(join(bin, "moved.md"), "utf8")).toBe("body")
+		})
+	})
+
+	test("a hung trash program that moved the file says it left its folder", async () => {
+		await withDirs(async (dir) => {
+			const bin = join(dir, "..", "bin")
+			mkdirSync(bin)
+			const { command } = fakeTrash(dir, `mv -- "$1" '${bin}/'; exec sleep 30`)
+			const file = join(dir, "moved.md")
+			writeFileSync(file, "body")
+			expect(
+				await moveToTrash(file, { platform: "darwin", trashCommand: command, trashTimeoutMs: 200 }),
+			).toEqual({
+				ok: false,
+				reason: "failed",
+				detail: "the trash command timed out · it is no longer in its folder",
+			})
 		})
 	})
 
