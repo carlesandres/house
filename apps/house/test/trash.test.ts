@@ -270,6 +270,22 @@ describe("moveToTrash on macOS (/usr/bin/trash)", () => {
 		})
 	})
 
+	test.skipIf(process.getuid?.() === 0)(
+		"a failure that leaves the folder unreadable says nothing about where the file is",
+		async () => {
+			await withDirs(async (dir) => {
+				const { command } = fakeTrash(dir, `chmod 000 "$(dirname "$1")"; ${failLikeMacos}`)
+				const file = join(dir, "stay.md")
+				writeFileSync(file, "keep")
+				expect(await moveToTrash(file, { platform: "darwin", trashCommand: command })).toEqual({
+					ok: false,
+					reason: "failed",
+					detail: "the trash command failed",
+				})
+			})
+		},
+	)
+
 	test("a hung trash program that moved the file says it left its folder", async () => {
 		await withDirs(async (dir) => {
 			const bin = join(dir, "..", "bin")

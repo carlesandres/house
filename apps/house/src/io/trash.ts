@@ -158,7 +158,8 @@ const trashOnMacos = async (
 		// A trash that never answers would keep `D` waiting forever.
 		execFile(command, [path], { shell: false, timeout: timeoutMs }, (error) => resolve(error))
 	})
-	const left = await exists(path).catch(() => true)
+	// Undefined when the folder can't be looked at again.
+	const left = await exists(path).catch(() => undefined)
 	if (error !== null) {
 		// Its error output is a raw system log line, so the user gets a fixed message instead.
 		const why = (error as { killed?: boolean }).killed
@@ -168,10 +169,15 @@ const trashOnMacos = async (
 		return {
 			ok: false,
 			reason: "failed",
-			detail: left ? `${why} · it stays where it is` : `${why} · it is no longer in its folder`,
+			detail:
+				left === undefined
+					? why
+					: left
+						? `${why} · it stays where it is`
+						: `${why} · it is no longer in its folder`,
 		}
 	}
-	if (left) return { ok: false, reason: "failed", detail: "the file is still there" }
+	if (left !== false) return { ok: false, reason: "failed", detail: "the file is still there" }
 	return { ok: true }
 }
 
@@ -201,7 +207,7 @@ export const moveToTrash = async (
 /**
  * The Error Notice for a file that did not go to the trash. It says where the file is only when that
  * is known: no trash available says it stays, and a failed macOS trash command says whether the file
- * stayed or left its folder. It never claims the file is in the trash.
+ * stayed or left its folder when house could look again. It never claims the file is in the trash.
  */
 export const trashFailedNotice = (
 	relativePath: string,
