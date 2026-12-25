@@ -262,6 +262,7 @@ describe("Browser — move to trash", () => {
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("Move to trash")
 		expect(frame).toContain("…")
+		expect(frame).toContain("note.md")
 		expect(frame).toMatch(/y move to trash\s+any other key/)
 		expect(frame).toMatch(/│\s*cancels\s/)
 		await press("n")

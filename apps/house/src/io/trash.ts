@@ -150,7 +150,9 @@ const trashOnMacos = async (path: string, command: string): Promise<TrashResult>
 	}
 	// The path is absolute, so it starts with `/` and can't be read as an option.
 	const run = await new Promise<{ error: Error | null; stderr: string }>((resolve) => {
-		execFile(command, [path], { shell: false }, (error, _stdout, stderr) =>
+		// A trash that never answers would leave `D` waiting forever; after the timeout the file is
+		// checked like after any failure.
+		execFile(command, [path], { shell: false, timeout: 60_000 }, (error, _stdout, stderr) =>
 			resolve({ error, stderr: String(stderr).trim() }),
 		)
 	})

@@ -42,16 +42,18 @@ export const wrapToWidth = (text: string, width: number): string[] => {
 
 /** Wrap at spaces where it can, so the hints stay readable in a narrow terminal. */
 const wrapWords = (text: string, width: number): string[] =>
-	text
-		.split(" ")
-		.reduce<string[]>((lines, word) => {
-			const last = lines.at(-1)
-			if (last !== undefined && stringWidth(`${last} ${word}`) <= width)
-				lines[lines.length - 1] = `${last} ${word}`
-			else lines.push(word)
-			return lines
-		}, [])
-		.flatMap((line) => wrapToWidth(line, width))
+	stringWidth(text) <= width
+		? [text]
+		: text
+				.split(/ +/)
+				.reduce<string[]>((lines, word) => {
+					const last = lines.at(-1)
+					if (last !== undefined && stringWidth(`${last} ${word}`) <= width)
+						lines[lines.length - 1] = `${last} ${word}`
+					else lines.push(word)
+					return lines
+				}, [])
+				.flatMap((line) => wrapToWidth(line, width))
 
 export const ConfirmModal = ({
 	title,
@@ -64,26 +66,36 @@ export const ConfirmModal = ({
 	const theme = dialogColors()
 	const width = Math.min(viewportWidth - 4, 64)
 	const rowWidth = Math.max(4, width - 4)
-	const messageLines = wrapWords(message, rowWidth)
 	const hintLines = wrapWords(hints, rowWidth)
-	// Borders, the blank row and the hints always fit, so the keys stay on screen; a path too long
-	// for the rest ends in `…`.
-	const room = Math.max(1, viewportHeight - 3 - messageLines.length - hintLines.length)
 	const allPathLines = wrapToWidth(visible(context), rowWidth)
+	// The keys and the end of the path, which holds the file name, always show. When rows run
+	// short, the message goes first, then the start of the path, which then begins with `…`.
+	const rows = viewportHeight - 2
+	const wrappedMessage = wrapWords(message, rowWidth)
+	const messageLines =
+		rows >= hintLines.length + 1 + wrappedMessage.length + 1 ? wrappedMessage : []
+	const room = Math.max(
+		1,
+		rows - hintLines.length - (messageLines.length > 0 ? messageLines.length + 1 : 0),
+	)
 	const pathLines =
 		allPathLines.length <= room
 			? allPathLines
-			: [
-					...allPathLines.slice(0, room - 1),
-					`${Array.from(allPathLines[room - 1]!)
-						.slice(0, -1)
-						.join("")}…`,
-				]
+			: allPathLines
+					.slice(-room)
+					.map((line, i) => (i === 0 ? `…${Array.from(line).slice(1).join("")}` : line))
+	const height = Math.min(
+		viewportHeight,
+		2 +
+			pathLines.length +
+			(messageLines.length > 0 ? messageLines.length + 1 : 0) +
+			hintLines.length,
+	)
 	return (
 		<ModalFrame
 			title={title}
 			width={width}
-			height={pathLines.length + messageLines.length + hintLines.length + 3}
+			height={height}
 			viewportWidth={viewportWidth}
 			viewportHeight={viewportHeight}
 		>
@@ -93,7 +105,7 @@ export const ConfirmModal = ({
 			{messageLines.map((line, i) => (
 				<text key={`m${i}`} wrapMode="none" content={line} style={{ fg: theme.text.muted }} />
 			))}
-			<text content=" " />
+			{messageLines.length > 0 && <text content=" " />}
 			{hintLines.map((line, i) => (
 				<text key={`h${i}`} wrapMode="none" content={line} style={{ fg: theme.text.muted }} />
 			))}
