@@ -107,22 +107,26 @@ export const USAGE: readonly Usage[] = [
 	},
 ]
 
-/** What the recording shows, for anyone who can't watch it. Follows apps/house/recordings/house-demo.tape. */
+/** What the recording shows, for anyone who can't watch it: one step per headline in it. Follows SHOTS in apps/house/dev/demo-scenes.ts. */
 export const DEMO_STEPS: readonly string[] = [
-	"house starts in a folder of Markdown notes about coffee. The sidebar on the left lists the files under the heading Today, and the reader on the right shows README.md, with headings, a list, a quote and a table.",
-	"Pressing / and typing pour narrows the list to two files, and the reader shows the first one, a pour-over recipe.",
-	"Enter opens the recipe and hides the sidebar, so the text gets the full width. The arrow keys scroll down to a coloured code block.",
-	"Pressing t twice switches to the Orng theme and then to Osaka Jade.",
-	"Ctrl+P opens the command palette, which lists actions such as Filter files, Toggle sidebar, Open in browser and Next theme, each with its key.",
-	"Escape closes it, and s shows the sidebar again, still filtered to the two files, then hides it.",
+	"30+ themes: house shows a folder of Markdown notes about coffee, and pressing t switches its theme from opencode to Orng, Osaka Jade, Palenight, Rosepine and Solarized.",
+	"Sorted by date: the sidebar lists the notes under the headings Today, Yesterday, This week and Older. Or as a tree: pressing o groups them under their folders instead.",
+	"Find it fast: pressing / and typing pour narrows the list to pour-over.md, and Enter opens it.",
+	"Formatted, not raw: the reader shows the recipe's headings, lists, quote and table, and scrolls down to a coloured code block.",
+	"Copy with a drag: dragging the mouse over the code block highlights it, and the footer says copied the selection.",
+	"Reload in place: another program ticks an item in a checklist, the footer says the file changed on disk, and pressing r shows the item ticked.",
+	"Tidy up safely: with old-grinder.md selected, D opens a window asking to move it to the trash. Pressing y moves it, and it leaves the list.",
+	"Command palette: ? lists every action with its key, and typing theme narrows the list to Next theme and Previous theme.",
+	"Browser preview: the same recipe in a browser, scrolling past its headings, lists and table.",
+	"It ends on the name house, the line Read Markdown in your terminal, and the install command.",
 ]
 
 export const DEMO = {
 	webm: "/house-demo.webm",
 	mp4: "/house-demo.mp4",
-	/** A still from the start of the recording, also the picture for links shared elsewhere. */
+	/** A still from the recording, also the picture for links shared elsewhere. */
 	poster: "/house-demo-poster.png",
 	/** The size of the video and of the poster, in pixels. */
-	width: 1866,
-	height: 1262,
+	width: 1600,
+	height: 900,
 } as const

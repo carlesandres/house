@@ -68,7 +68,7 @@ export function Demo() {
 					{/* The last source fails only once every source has. */}
 					<source
 						src={DEMO.mp4}
-						type='video/mp4; codecs="avc1.640033"'
+						type='video/mp4; codecs="avc1.640032"'
 						onError={() => setFailed(true)}
 					/>
 					<p>This browser cannot play the recording.</p>
