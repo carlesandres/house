@@ -23,7 +23,7 @@ pnpm install
 bun run dev             # watch + run from source; add open <folder>, --filter <text> or both as needed
 bun test                # House app tests, one file after another (root bunfig.toml scope)
 bun run test            # all workspace tests through Turbo; House's run eight files at a time
-bun run test:preview    # Chromium smoke for static fallback, contents, Mermaid, and responsive layout
+bun run test:preview    # Chromium: the preview smoke, and the web page's accessibility (builds it first)
 bun run test:pty        # opt-in PTY suite (HOUSE_PTY=1), three files at a time; also run by CI
 bun run --cwd packages/ui test # reusable UI package tests only
 bun run --cwd packages/options test # options catalog / session tests
@@ -75,7 +75,8 @@ pictures in its description (see "Pictures of what changed").
 
 `test:preview` requires Playwright Chromium. Install it from `apps/house` so the browser matches the
 Playwright pinned in its `package.json`: `pnpm exec playwright install chromium` (add
-`--with-deps` on Linux). It keeps normal `bun test` browser-independent.
+`--with-deps` on Linux). It keeps normal `bun test` browser-independent. `apps/web` pins the same
+Playwright, so the one browser serves both; a test keeps the two pins equal.
 The artifact preview smoke starts the actual compiled executable with Bun removed from `PATH`,
 requests its embedded asset graph, and renders a real Mermaid SVG.
 
@@ -268,7 +269,10 @@ The tape sets no font, so VHS uses a monospace font it finds on your machine, an
 bun run --cwd apps/web dev     # Next.js dev server
 bun run --cwd apps/web build   # check the types, then write static files in apps/web/out/
 bun run --cwd apps/web start   # serve out/ on a free port; PORT=<n> and HOST=<address> pick them
+bun run --cwd apps/web test:preview # accessibility of out/ in Chromium; build first
 ```
+
+`apps/web/test/accessibility.browser.ts` tests the built page in Chromium, light and dark, at 1280 and 390 px wide: an axe-core scan for WCAG 2.2 A and AA and best practices, what a screen reader is given (the browser's accessibility tree), keyboard use, and reduced motion. It asserts meaning, such as one `h1` or a named control, not the exact text. Where axe can't decide, the test settles it with a check of its own; anything new that axe can't decide fails until it gets one. CI runs it in `bun run test:preview`, which builds the page first.
 
 - The page describes the version on npm, not `main`: add a feature to `apps/web/content/site.ts` in the release that ships it, not in the PR that adds it, and set `RELEASED_VERSION` there to that release (the page links to the README at its tag). `apps/web/test/content.test.ts` checks the install commands against `README.md` and every key against `apps/house/src/keymap/browser.ts`.
 - The colours are opencode's tokens, house's default theme, as CSS variables with shadcn/ui's names in `apps/web/app/globals.css`. The page follows the system's dark or light setting; its toggle lasts for the visit and stores nothing.

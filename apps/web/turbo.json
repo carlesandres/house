@@ -5,10 +5,14 @@
 		"build": {
 			"outputs": ["out/**", ".next/**", "!.next/cache/**"]
 		},
+		"test:preview": {
+			"dependsOn": ["build"]
+		},
 		"test": {
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/README.md",
+				"$TURBO_ROOT$/apps/house/package.json",
 				"$TURBO_ROOT$/apps/house/src/keymap/browser.ts",
 				"$TURBO_ROOT$/apps/house/src/theme/themes-v2/**"
 			]

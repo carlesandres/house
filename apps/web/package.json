@@ -11,6 +11,7 @@
 		"format:check": "oxfmt --check .",
 		"lint": "oxlint -c ../../.oxlintrc.json --tsconfig tsconfig.json .",
 		"test": "bun test",
+		"test:preview": "bun test ./test/accessibility.browser.ts",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -26,8 +27,10 @@
 		"@types/bun": "1.4.5",
 		"@types/react": "19.3.4",
 		"@types/react-dom": "19.3.0",
+		"axe-core": "4.14.1",
 		"oxfmt": "0.83.0",
 		"oxlint": "1.98.0",
+		"playwright": "1.66.0",
 		"tailwindcss": "4.3.5",
 		"typescript": "7.0.2"
 	}
