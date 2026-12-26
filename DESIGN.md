@@ -257,7 +257,7 @@ flushes and opens the post-flush selection; `Ctrl+\` flushes an empty query and 
 
 **Every colour in the terminal interface comes from the active opencode theme.** House defines, adds and hard-codes none of its own. Where a theme leaves its background to the terminal, house lets it show through. The web pages house produces (`src/serve`, `src/markdown-html`) are separate and have their own colours.
 
-Themes are files in V2 of opencode's theme format. The [`@opencode/theme`](https://github.com/anomalyco/opencode/tree/dev/packages/theme) package resolves the active one into named tokens, which components read from the `colors` singleton (`apps/house/src/theme/colors.ts`). Anything that floats over the page reads `dialogColors()` instead: the same tokens with the theme's dialog overrides, on a background that is never see-through. Selection is via config/CLI and can be cycled at runtime. Reusable package components do not import that singleton: House adapters pass them the colours they need on every render, and those props have no defaults.
+Themes are files in V2 of opencode's theme format, from [`@carlesandres/tui-kit`](https://github.com/carlesandres/tui-kit/tree/main/packages/tui-kit), the theme code house shares with folio. The kit resolves the active one into named tokens with opencode's own resolver, and components read them from the `colors` singleton (`apps/house/src/theme/colors.ts`). Anything that floats over the page reads `dialogColors()` instead: the same tokens with the theme's dialog overrides, on a background that is never see-through. Selection is via config/CLI and can be cycled at runtime. Reusable package components do not import that singleton: House adapters pass them the colours they need on every render, and those props have no defaults.
 
 Choose a token by what it means, never by which one looks closest. Do not read `hue` or `categorical` directly: those are raw palette steps with no meaning.
 
@@ -288,7 +288,7 @@ Token application rules for common chrome patterns:
 - **Section/category headers inside palettes and lists** are organizational chrome, not active state — use `text.muted` (optionally bold).
 - **Pane frames** use `border.base` in both states; full-frame accent borders are visually too loud. Pane focus is carried by the active pane body tint and local interaction chrome.
 
-Two checks enforce the rule. The lint rule `theme/no-hard-coded-color` (`dev/oxlint-theme-colors.mjs`) fails on a colour written in the code. `apps/house/test/theme-coverage.test.tsx` draws the screens and fails on a colour the theme does not have, which also catches OpenTUI's own default colours.
+Two checks enforce the rule. The lint rule `theme/no-hard-coded-color` (tui-kit's, loaded in `.oxlintrc.json`) fails on a colour written in the code. `apps/house/test/theme-coverage.test.tsx` draws the screens and fails on a colour the theme does not have, which also catches OpenTUI's own default colours.
 
 Terminal-background auto-detect (OSC 11 / `COLORFGBG` / fallback) is **deferred to beta** — see §12. Until that lands, users opt in via `--theme`.
 
@@ -415,11 +415,7 @@ apps/house/src/
 ├── io/readFile.ts         Effect.tryPromise wrapper around fs/promises.readFile
 ├── keymap/keymap.ts       KeyBinding<C> + parseChord/dispatch
 ├── keymap/browser.ts      browserBindings + BrowserCtx (single source for bindings + help)
-├── theme/types.ts         ThemeDefinition, Tone
-├── theme/themes-v2/*.json bundled opencode themes in its V2 format (dark + light tones), made by dev/convert-themes.ts from opencode's originals in dev/opencode-themes/
-├── theme/loader.ts        list of the bundled themes
-├── theme/registry.ts      themeDefinitions, getThemeDefinition, isThemeId
-├── theme/colors.ts        mutable singleton `colors` (§7.5 tokens) + setActiveTheme, syntaxStyles
+├── theme/colors.ts        sets the default theme on tui-kit's `colors` (§7.5 tokens); passes on colors, dialogColors, setActiveTheme; adds scrimColor, syntaxStyles
 ├── markdown-html/         extractable safe HTML renderer, styles, Mermaid enhancer
 ├── discovery/policy.ts    which files the scanner lists, and why one is left out
 ├── discovery/openTarget.ts where `house open <file>` starts: root and selected file

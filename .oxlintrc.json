@@ -1,6 +1,8 @@
 {
 	"plugins": ["unicorn", "typescript", "oxc", "import"],
-	"jsPlugins": ["./dev/oxlint-theme-colors.mjs"],
+	// tui-kit's rule (its export `@carlesandres/tui-kit/lint/oxlint-theme-colors.mjs`), from house's
+	// install, because pnpm doesn't link the kit into the root node_modules.
+	"jsPlugins": ["./apps/house/node_modules/@carlesandres/tui-kit/src/lint/oxlint-theme-colors.mjs"],
 	"rules": {
 		"import/no-cycle": "error"
 	},

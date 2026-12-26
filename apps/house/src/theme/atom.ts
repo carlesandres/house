@@ -9,8 +9,8 @@
  * atomically and the component sees a single re-render.
  */
 
+import type { Tone } from "@carlesandres/tui-kit"
 import * as Atom from "effect/reactivity/Atom"
-import type { Tone } from "./types.ts"
 
 export interface ThemeState {
 	readonly id: string

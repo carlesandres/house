@@ -33,7 +33,7 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/.oxlintrc.json",
-				"$TURBO_ROOT$/dev/oxlint-theme-colors.mjs"
+				"$TURBO_ROOT$/apps/house/package.json"
 			]
 		},
 		"npm:pack": {
@@ -55,7 +55,7 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/.oxlintrc.json",
-				"$TURBO_ROOT$/dev/oxlint-theme-colors.mjs"
+				"$TURBO_ROOT$/apps/house/package.json"
 			]
 		},
 		"test:preview": {
