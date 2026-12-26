@@ -266,7 +266,7 @@ The tape sets no font, so VHS uses a monospace font it finds on your machine, an
 
 ```bash
 bun run --cwd apps/web dev     # Next.js dev server
-bun run --cwd apps/web build   # static files in apps/web/out/
+bun run --cwd apps/web build   # check the types, then write static files in apps/web/out/
 bun run --cwd apps/web start   # serve out/ on a free port; PORT=<n> and HOST=<address> pick them
 ```
 
