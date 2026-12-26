@@ -25,7 +25,13 @@ import {
 	type FileNavigatorHandle,
 	type FileNavigatorSnapshot,
 } from "@house/ui/file-navigator"
-import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/react"
+import {
+	useKeyboard,
+	usePaste,
+	useRenderer,
+	useSelectionHandler,
+	useTerminalDimensions,
+} from "@opentui/react"
 import { useAtomValue, useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import {
@@ -55,7 +61,7 @@ import {
 import { Header } from "./Header.tsx"
 import { notifyReaderFileChange, type ReaderFileChange } from "./readerFileChange.ts"
 import { readerPlace, restoreReaderPlace, type ReaderPlace } from "./readerPlace.ts"
-import { copyTextToClipboard } from "./io/clipboard.ts"
+import { createCopyText, type CopyOutcome, type CopyText } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import {
 	editorClosedNotice,
@@ -153,8 +159,8 @@ export interface BrowserProps {
 	readonly onQuit?: () => void
 	/** Test seam: replaces the file reader. */
 	readonly readFile?: (path: string) => Promise<string>
-	/** Test seam: replaces the system clipboard writer. */
-	readonly copyToClipboard?: (text: string) => Promise<void>
+	/** Test seam: replaces the clipboard, so tests never touch a real one. */
+	readonly copyText?: CopyText
 	/** Optional one-shot Info Notice shown on first appearance (the "update
 	 *  available" nudge). It stays up longer than other Notices so the user has
 	 *  time to read it; any later Notice (theme cycle, etc.) replaces it in the
@@ -318,7 +324,7 @@ export const Browser = ({
 	disableReaderEmptyStateRotation = false,
 	onQuit,
 	readFile = defaultReadFile,
-	copyToClipboard = copyTextToClipboard,
+	copyText,
 	updateNotice = null,
 	updateNoticeDisplayMs = UPDATE_NOTICE_DISPLAY_MS,
 	readerFileNoticeDisplayMs = READER_FILE_NOTICE_DISPLAY_MS,
@@ -818,6 +824,20 @@ export const Browser = ({
 		setNoticeState(next)
 	}
 	const notify = createNotify(setNotice)
+	const copy = useMemo(() => copyText ?? createCopyText(renderer), [copyText, renderer])
+	// OSC 52 never says whether the terminal copied, so that Notice says only what house did.
+	const copyAndNotify = async (text: string, what: string): Promise<void> => {
+		const outcome: CopyOutcome = await copy(text)
+		if (outcome === "copied") notify.success(`copied ${what}`)
+		else if (outcome === "sent") notify.success(`asked the terminal to copy ${what}`)
+		else notify.error("copy failed: no clipboard available")
+	}
+	// OpenTUI draws a mouse selection but never copies it: copy the text when the drag ends. Only
+	// the reader's text is selectable, so a selection is always the reader's.
+	useSelectionHandler((selection) => {
+		const text = selection.getSelectedText()
+		if (text.trim()) void copyAndNotify(text, "the selection")
+	})
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
 	const previewRootRef = useRef<string | null>(null)
 	const pendingPreviewPathRef = useRef<string | null>(null)
@@ -1728,13 +1748,7 @@ export const Browser = ({
 					notify.error(`copy failed: cannot read ${file.relativePath}`)
 					return
 				}
-				try {
-					await copyToClipboard(text)
-					notify.success(`copied ${file.relativePath}`)
-				} catch (err) {
-					const message = err instanceof Error ? err.message : String(err)
-					notify.error(`copy failed: ${message}`)
-				}
+				await copyAndNotify(text, file.relativePath)
 			})()
 		},
 	}

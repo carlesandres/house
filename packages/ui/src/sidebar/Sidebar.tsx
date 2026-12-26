@@ -110,7 +110,11 @@ export const Sidebar = <TItem, TId extends string | number>({
 				{header}
 				{items.length === 0 ? (
 					emptyState === undefined ? (
-						<text content="No results found." style={{ fg: resolved.mutedTextColor }} />
+						<text
+							selectable={false}
+							content="No results found."
+							style={{ fg: resolved.mutedTextColor }}
+						/>
 					) : (
 						emptyState
 					)
@@ -119,6 +123,7 @@ export const Sidebar = <TItem, TId extends string | number>({
 						if ("heading" in row)
 							return (
 								<text
+									selectable={false}
 									key={row.key}
 									wrapMode="none"
 									content={middleTruncate(row.heading, rowWidth)}

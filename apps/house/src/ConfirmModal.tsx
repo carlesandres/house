@@ -107,14 +107,32 @@ export const ConfirmModal = ({
 			viewportHeight={viewportHeight}
 		>
 			{pathLines.map((line, i) => (
-				<text key={`p${i}`} wrapMode="none" content={line} style={{ fg: theme.text.base }} />
+				<text
+					selectable={false}
+					key={`p${i}`}
+					wrapMode="none"
+					content={line}
+					style={{ fg: theme.text.base }}
+				/>
 			))}
 			{messageLines.map((line, i) => (
-				<text key={`m${i}`} wrapMode="none" content={line} style={{ fg: theme.text.muted }} />
+				<text
+					selectable={false}
+					key={`m${i}`}
+					wrapMode="none"
+					content={line}
+					style={{ fg: theme.text.muted }}
+				/>
 			))}
-			{messageLines.length > 0 && <text content=" " />}
+			{messageLines.length > 0 && <text selectable={false} content=" " />}
 			{hintLines.map((line, i) => (
-				<text key={`h${i}`} wrapMode="none" content={line} style={{ fg: theme.text.muted }} />
+				<text
+					selectable={false}
+					key={`h${i}`}
+					wrapMode="none"
+					content={line}
+					style={{ fg: theme.text.muted }}
+				/>
 			))}
 		</ModalFrame>
 	)

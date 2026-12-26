@@ -36,5 +36,7 @@ export const Spinner = ({
 		return () => clearInterval(id)
 	}, [intervalMs, registerTick])
 
-	return <text content={FRAMES[index] ?? FRAMES[0]} wrapMode="none" style={{ fg }} />
+	return (
+		<text selectable={false} content={FRAMES[index] ?? FRAMES[0]} wrapMode="none" style={{ fg }} />
+	)
 }

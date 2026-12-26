@@ -169,17 +169,23 @@ export const CommandPalette = ({
 					onInput={onQueryChange}
 					{...(onInputReady === undefined ? {} : { onEditingReady: onInputReady })}
 				/>
-				<text content=" " />
+				<text selectable={false} content=" " />
 				{commands.length === 0 ? (
-					<text wrapMode="none" content="  (no matches)" style={{ fg: theme.text.muted }} />
+					<text
+						selectable={false}
+						wrapMode="none"
+						content="  (no matches)"
+						style={{ fg: theme.text.muted }}
+					/>
 				) : (
 					visible.map((row) => {
 						if (row.kind === "spacer") {
-							return <text key={row.key} content=" " />
+							return <text selectable={false} key={row.key} content=" " />
 						}
 						if (row.kind === "header") {
 							return (
 								<text
+									selectable={false}
 									key={row.key}
 									wrapMode="none"
 									content={fit(row.text, rowWidth)}
@@ -200,6 +206,7 @@ export const CommandPalette = ({
 						const shortcutFg = isSelected ? titleFg : theme.text.muted
 						return (
 							<text
+								selectable={false}
 								key={cmd.id}
 								wrapMode="none"
 								style={isSelected ? { bg: theme.background.action.primary.focused } : {}}
@@ -210,8 +217,9 @@ export const CommandPalette = ({
 						)
 					})
 				)}
-				<text content=" " />
+				<text selectable={false} content=" " />
 				<text
+					selectable={false}
 					wrapMode="none"
 					content={fit(FOOTER_HINT, rowWidth)}
 					style={{ fg: theme.text.muted }}

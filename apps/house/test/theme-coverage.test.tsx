@@ -151,6 +151,7 @@ const openBrowser = async (focus: "sidebar" | "reader"): Promise<string> => {
 					startupFocus={focus}
 					renderedPathDebounceMs={0}
 					readFile={() => Promise.resolve(DOCUMENT)}
+					copyText={() => Promise.resolve("copied")}
 					onQuit={() => {}}
 				/>
 			</RegistryProvider>,

@@ -154,6 +154,7 @@ export const Sidebar = ({
 								}}
 							>
 								<text
+									selectable={false}
 									content={`${emptyState.label}: "${emptyState.value}"`}
 									style={{ fg: colors.text.muted }}
 								/>

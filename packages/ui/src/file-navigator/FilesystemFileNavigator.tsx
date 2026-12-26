@@ -468,6 +468,7 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 					renderEmpty({ reason: emptyReason, query: snapshot.appliedQuery, error: snapshot.error })
 				) : (
 					<text
+						selectable={false}
 						content={
 							{
 								scanning: "Scanning…",

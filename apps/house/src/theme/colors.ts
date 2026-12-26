@@ -59,9 +59,7 @@ export const syntaxStyles = (): Record<string, StyleDefinitionInput> => {
 		"markup.bold": { fg: markdown.strong, bold: true },
 		"markup.strong": { fg: markdown.strong, bold: true },
 		"markup.italic": { fg: markdown.emphasis, italic: true },
-		// opentui's SyntaxStyle has no strikethrough attribute — best-effort:
-		// dim + muted color so `~~strike~~` is at least visually distinguishable.
-		"markup.strikethrough": { fg: text.muted, dim: true },
+		"markup.strikethrough": { fg: text.muted, strikethrough: true },
 		"markup.list": { fg: markdown.listItem },
 		"markup.quote": { fg: markdown.blockQuote, italic: true },
 		"markup.raw": { fg: markdown.code, bg: codeBg },

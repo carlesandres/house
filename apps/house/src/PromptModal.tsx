@@ -48,6 +48,7 @@ const PromptStatusLine = ({
 	const content = text.length <= width ? text : text.slice(0, Math.max(0, width - 1)) + "…"
 	return (
 		<text
+			selectable={false}
 			wrapMode="none"
 			content={content}
 			style={{ fg: dialogColors().text.feedback[kind].base }}
@@ -93,6 +94,7 @@ export const PromptModal = ({
 		>
 			{context !== undefined && context.length > 0 && (
 				<text
+					selectable={false}
 					wrapMode="none"
 					content={middleTruncate(context, rowWidth)}
 					style={{ fg: theme.text.muted }}
@@ -109,13 +111,18 @@ export const PromptModal = ({
 				{...(onInputReady === undefined ? {} : { onEditingReady: onInputReady })}
 			/>
 			{status === null || statusLines.length === 0 ? (
-				<text content=" " />
+				<text selectable={false} content=" " />
 			) : (
 				statusLines.map((line, i) => (
 					<PromptStatusLine key={i} kind={status.kind} text={line} width={rowWidth} />
 				))
 			)}
-			<text wrapMode="none" content={fit(hints, rowWidth)} style={{ fg: theme.text.muted }} />
+			<text
+				selectable={false}
+				wrapMode="none"
+				content={fit(hints, rowWidth)}
+				style={{ fg: theme.text.muted }}
+			/>
 		</ModalFrame>
 	)
 }
