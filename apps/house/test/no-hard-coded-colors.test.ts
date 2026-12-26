@@ -43,9 +43,20 @@ beforeAll(() => {
 		"apps/house/test",
 	])
 		put(`${folder}/hex.tsx`, BAD)
-	const result = Bun.spawnSync([oxlint, "-c", ".oxlintrc.json", "--format", "json", "."], {
-		cwd: dir,
-	})
+	// oxlint follows the symlink, so keep it out of house's whole node_modules.
+	const result = Bun.spawnSync(
+		[
+			oxlint,
+			"-c",
+			".oxlintrc.json",
+			"--ignore-pattern",
+			"**/node_modules/**",
+			"--format",
+			"json",
+			".",
+		],
+		{ cwd: dir },
+	)
 	const { diagnostics } = JSON.parse(result.stdout.toString()) as {
 		diagnostics: { code: string; filename: string }[]
 	}
