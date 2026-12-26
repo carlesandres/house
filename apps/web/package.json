@@ -1,0 +1,34 @@
+{
+	"name": "@house/web",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "NEXT_TELEMETRY_DISABLED=1 next dev",
+		"build": "NEXT_TELEMETRY_DISABLED=1 next build",
+		"start": "bun run dev/serve.ts",
+		"format": "oxfmt .",
+		"format:check": "oxfmt --check .",
+		"lint": "oxlint -c ../../.oxlintrc.json --tsconfig tsconfig.json .",
+		"test": "bun test",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"class-variance-authority": "0.7.1",
+		"clsx": "2.1.1",
+		"next": "16.5.3",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"tailwind-merge": "3.7.3"
+	},
+	"devDependencies": {
+		"@tailwindcss/postcss": "4.3.5",
+		"@types/bun": "1.4.5",
+		"@types/react": "19.3.4",
+		"@types/react-dom": "19.3.0",
+		"oxfmt": "0.83.0",
+		"oxlint": "1.98.0",
+		"tailwindcss": "4.3.5",
+		"typescript": "7.0.2"
+	}
+}

@@ -80,6 +80,11 @@ describe("audit-shipped", () => {
 		expect(shipped.has("packages__options")).toBe(true)
 	})
 
+	test("counts nothing of the web page as shipped", () => {
+		const web = shippedPackages(repoRoot).get("apps__web")
+		expect(web).toEqual(new Set())
+	})
+
 	test("blocks only high and critical advisories reached through a shipped package", () => {
 		expect(
 			found(

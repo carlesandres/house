@@ -33,6 +33,8 @@ Type "house"
 Sleep 300ms
 Enter
 Wait+Screen /Coffee notes/
+# The file list groups files under date headings; water.md is its last file.
+Wait+Screen /water\.md/
 Sleep 1500ms
 
 # Filter and open a file
