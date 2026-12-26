@@ -153,7 +153,7 @@ export default function Page() {
 			</main>
 
 			<footer className="border-t bg-card">
-				<div className={`${WIDTH} flex flex-col gap-1 py-4 text-sm text-muted-foreground`}>
+				<div className={`${WIDTH} flex flex-col gap-2 py-4 text-sm text-muted-foreground`}>
 					<ul className="flex flex-wrap gap-x-5 gap-y-1">
 						<li>
 							<TextLink href={REPO_URL}>Source and issues</TextLink>

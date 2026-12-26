@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright"
 
-import { CHANGELOG_URL, DEMO_STEPS, INSTALL } from "../content/site"
+import { DEMO_STEPS, INSTALL } from "../content/site"
 
 const TIMEOUT = 30_000
 const DESKTOP = 1280
@@ -132,7 +132,6 @@ const contrastIn = (element: Element, of: "color" | "outlineColor"): number => {
 describe("axe-core", () => {
 	interface AxeNode {
 		target: string[]
-		html: string
 		failureSummary?: string
 		any: { data?: { messageKey?: string } | null }[]
 	}
@@ -183,21 +182,7 @@ describe("axe-core", () => {
 								(node) => `${result.id}: ${node.target.join(" ")}: ${node.failureSummary}`,
 							),
 						)
-					// Known: on a wide screen the footer's Changelog link is a small target (WCAG 2.5.8),
-					// too close to the line below it. Moving the lines apart changes the look, so it is left
-					// for a decision. This fails once it is fixed, so the exception goes with it.
-					const known = violations.filter(
-						(result) =>
-							width === DESKTOP &&
-							result.id === "target-size" &&
-							result.nodes.length === 1 &&
-							result.nodes[0]!.html.includes(`href="${CHANGELOG_URL}"`),
-					)
-					const footerIssue = "footer Changelog link too small (drop the exception once fixed)"
-					expect({ [footerIssue]: known.length }).toEqual({
-						[footerIssue]: width === DESKTOP ? 1 : 0,
-					})
-					expect(summary(violations.filter((result) => !known.includes(result)))).toEqual([])
+					expect(summary(violations)).toEqual([])
 
 					// What axe can't decide, settled here. Anything else it can't decide fails, to be
 					// settled with a check of its own.
@@ -502,7 +487,10 @@ describe("keyboard", () => {
 				async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === "dark",
 				"the dark tone",
 			)
-			expect(await page.evaluate(focused)).toBe("button Switch to light mode")
+			await waitFor(
+				async () => (await page.evaluate(focused)) === "button Switch to light mode",
+				"the toggle's new name",
+			)
 
 			const paused = () =>
 				page.locator("video").evaluate((video) => (video as HTMLVideoElement).paused)
