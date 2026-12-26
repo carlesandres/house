@@ -9,8 +9,7 @@ import { DEMO, DEMO_STEPS } from "@/content/site"
 // starts by itself unless the visitor asked for reduced motion or less data, and turning reduced
 // motion on pauses it. Pressing play always works.
 
-// The video's description. Chromium ignores a description inside a closed <details>, so the video
-// points at a hidden copy of the steps instead.
+// The video's description, which screen readers get instead of watching it.
 const STEPS_ID = "demo-steps"
 
 export function Demo() {
@@ -41,7 +40,7 @@ export function Demo() {
 	}, [])
 
 	return (
-		<figure className="flex flex-col gap-2">
+		<div>
 			{/* The recording is dark in both tones, so its frame keeps the dark tone's colours. */}
 			<div
 				style={{ aspectRatio: `${DEMO.width} / ${DEMO.height}` }}
@@ -72,31 +71,16 @@ export function Demo() {
 						type='video/mp4; codecs="avc1.640033"'
 						onError={() => setFailed(true)}
 					/>
-					<p>This browser cannot play the recording. The steps below describe it.</p>
+					<p>This browser cannot play the recording.</p>
 				</video>
 			</div>
 			<p id={STEPS_ID} hidden>
 				{DEMO_STEPS.join(" ")}
 			</p>
-
-			<figcaption className="flex flex-col gap-1 text-sm text-muted-foreground">
-				<p>
-					Recorded with house {DEMO.recordedWith}.{" "}
-					<span role="status" className="text-destructive">
-						{failed
-							? "The recording could not load. Check your connection and reload the page."
-							: ""}
-					</span>
-				</p>
-				<details>
-					<summary className="cursor-pointer text-foreground">What the recording shows</summary>
-					<ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-6">
-						{DEMO_STEPS.map((step) => (
-							<li key={step}>{step}</li>
-						))}
-					</ol>
-				</details>
-			</figcaption>
-		</figure>
+			{/* Always there, so screen readers announce the message; empty, it takes no space. */}
+			<p role="status" className="mt-2 text-sm text-destructive empty:mt-0">
+				{failed ? "The recording could not load. Check your connection and reload the page." : ""}
+			</p>
+		</div>
 	)
 }

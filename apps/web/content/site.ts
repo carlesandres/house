@@ -4,7 +4,7 @@
 // Text in backticks shows as code.
 
 /** The release the page describes. Bump it when the page is updated for a new release. */
-export const RELEASED_VERSION = "0.17.0"
+export const RELEASED_VERSION = "0.18.0"
 
 export const SITE_URL = "https://house.carlesandres.com"
 export const REPO_URL = "https://github.com/carlesandres/house"
@@ -37,7 +37,7 @@ export interface Feature {
 export const FEATURES: readonly Feature[] = [
 	{
 		title: "The whole folder in one list",
-		text: "A sidebar lists the Markdown files under the folder, most recently changed first or as a tree, and moving through it shows each file in the reader. Hidden and ignored files stay out unless you ask for them; inside a git repo, house lists what git lists.",
+		text: "A sidebar lists the Markdown files under the folder, most recently changed first or as a tree, and moving through it shows each file in the reader. Hidden and ignored files stay out unless you ask for them; inside a git repo, house lists what git lists. `D` moves a file to the trash, after asking.",
 	},
 	{
 		title: "Find a file by typing",
@@ -45,7 +45,7 @@ export const FEATURES: readonly Feature[] = [
 	},
 	{
 		title: "Formatted, not raw",
-		text: "Headings, lists, tables, quotes and task lists are drawn as such, code blocks are coloured, and links can be clicked in terminals that support it.",
+		text: "Headings, lists, tables, quotes and task lists are drawn as such, code blocks are coloured, and links can be clicked in terminals that support it. Drag over text to copy it.",
 	},
 	{
 		title: "Keeps up with changes",
@@ -125,6 +125,4 @@ export const DEMO = {
 	/** The size of the video and of the poster, in pixels. */
 	width: 1866,
 	height: 1262,
-	/** The recording was made with this release, and its header shows it. */
-	recordedWith: "0.17.0",
 } as const
