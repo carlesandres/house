@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+/*
+ * Colours from house's default theme, opencode, in shadcn/ui's token names: each pair is that
+ * theme's token (named in the comment) in the light tone, then the dark tone. The light tone's
+ * accent colours are too faint on white for text, so light text uses the theme's text colours and
+ * the accents only colour lines and marks.
+ *
+ * light-dark() picks by color-scheme: the system setting, unless the toggle set data-theme.
+ */
+:root {
+	color-scheme: light dark;
+	--background: light-dark(#ffffff, #080808); /* background.base */
+	--foreground: light-dark(#1a1a1a, #eeeeee); /* markdown.text */
+	--card: light-dark(#f2f2f2, #141414); /* background.raised.base */
+	--card-foreground: var(--foreground);
+	--popover: var(--card);
+	--popover-foreground: var(--foreground);
+	--primary: light-dark(#101010, #ffffff); /* text.base */
+	--primary-foreground: light-dark(#ffffff, #080808); /* background.base */
+	--secondary: light-dark(#eeeeee, #202020); /* background.raised.high */
+	--secondary-foreground: var(--primary);
+	--muted: var(--card);
+	/* text.muted in dark; it is too faint on white, so light uses diff.lineNumber.text */
+	--muted-foreground: light-dark(#595959, #808080);
+	--accent: light-dark(#d3ddf8, #23344b); /* background.action.primary.focused */
+	--accent-foreground: light-dark(#101010, #ffffff); /* text.action.primary.focused */
+	/* text.feedback.error in dark; it is too faint on white, so light uses diff.text.removed */
+	--destructive: light-dark(#c53b53, #ef6c6c);
+	--border: light-dark(#b8b8b8, #484848); /* border.base */
+	--input: var(--border);
+	--ring: light-dark(#3b7dd8, #7699fe); /* markdown.link, text.feedback.info */
+	--radius: 0.25rem;
+	/* house's own: headings and their mark, command text, links */
+	--heading: light-dark(#101010, #9d7cd8); /* text.base, markdown.heading */
+	--mark: light-dark(#d68c27, #9d7cd8); /* markdown.heading */
+	--code: light-dark(#1a1a1a, #7fd88f); /* markdown.codeBlock, markdown.code */
+	--link: light-dark(#101010, #56b6c2); /* text.base, markdown.linkText */
+}
+
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+@theme inline {
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-heading: var(--heading);
+	--color-mark: var(--mark);
+	--color-code: var(--code);
+	--color-link: var(--link);
+	--radius-sm: calc(var(--radius) - 2px);
+	--radius-md: var(--radius);
+	--radius-lg: calc(var(--radius) + 2px);
+	/* One typeface for everything; app/font.ts sets --font-page. */
+	--font-sans: var(--font-page);
+	--font-mono: var(--font-page);
+}
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+	html {
+		font-size: 15px;
+		-webkit-text-size-adjust: 100%;
+	}
+	@media (max-width: 30rem) {
+		html {
+			font-size: 14px;
+		}
+	}
+	body {
+		@apply bg-background font-mono text-foreground antialiased;
+		line-height: 1.6;
+	}
+	/* No double-tap zoom delay on what can be tapped. */
+	a,
+	button,
+	label,
+	summary {
+		touch-action: manipulation;
+	}
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+	::selection {
+		background: var(--accent);
+		color: var(--accent-foreground);
+	}
+}

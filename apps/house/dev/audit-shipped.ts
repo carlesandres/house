@@ -2,7 +2,8 @@
 // Fails on high or critical advisories in dependencies that ship in house. A package ships when
 // it is a production dependency of a workspace package or when that package's src/ imports it:
 // the build bundles src/, so bundled devDependencies such as mermaid ship too. Every workspace
-// package counts as bundled into house. HOUSE_AUDIT_BLOCKING=false reports without failing.
+// package counts as bundled into house, except the web page in NOT_BUNDLED.
+// HOUSE_AUDIT_BLOCKING=false reports without failing.
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
@@ -62,6 +63,9 @@ const GHSA_ID = /^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/** Workspace packages that are never part of house: the web page is a separate static site. */
+const NOT_BUNDLED = new Set(["apps/web"])
+
 const repoRoot = resolve(import.meta.dir, "../../..")
 const exceptionsPath = join(import.meta.dir, "audit-exceptions.json")
 
@@ -118,6 +122,10 @@ export const shippedPackages = (root: string): Map<string, Set<string>> => {
 	for (const pattern of workspace.packages) {
 		for (const file of new Bun.Glob(`${pattern}/package.json`).scanSync(root)) {
 			const dir = file.slice(0, -"/package.json".length).replace(/^\.\//, "")
+			if (NOT_BUNDLED.has(dir)) {
+				shipped.set(dir.replaceAll("/", "__"), new Set())
+				continue
+			}
 			const manifest = JSON.parse(readFileSync(join(root, file), "utf8")) as PackageManifest
 			shipped.set(
 				dir.replaceAll("/", "__"),

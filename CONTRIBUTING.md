@@ -148,6 +148,7 @@ components live in the private `packages/ui` source package:
 - `packages/ui/test/` — package-local navigator and headless render tests
 - `packages/options/` — catalog, layered resolve, and runtime session for CLI/env/config-seeded options
 - `apps/house/src/config/options.ts` — House's scalar options catalog consumed by load + Browser
+- `apps/web/` — the public web page (see "Web page"); never part of house
 
 ## Testing
 
@@ -243,7 +244,7 @@ To update a theme, or when opencode moves one to V2, replace its file in `dev/op
 
 | File | Use |
 | --- | --- |
-| `house-demo.mp4` | the full-quality video, for a website |
+| `house-demo.mp4` | the full-quality video, which the web page's video is made from |
 | `house-demo.webp` | the looping image at the top of `README.md`, with fewer frames per second; lossless, so it keeps the video's colours |
 | `house-demo.png` | a still from the end of the demo |
 
@@ -255,9 +256,34 @@ The `# caption:` comments in the tape are the captions. VHS ignores them; an opt
 
 The recorder refuses any VHS version other than 2.0.1, because output changes between versions. To try another one, name it: `HOUSE_DEMO_VHS_VERSION=2.0.0 bun run record-demo`. To move to a new version, change `VHS_VERSION` in `record-demo.ts` and this section.
 
-Watch the whole video before using it. If the motion stutters, close other heavy programs and record again before changing the tape. To publish a new recording, make it with captions, copy `house-demo.webp` from `out/` over `apps/house/recordings/house-demo.webp` and commit it. Don't commit the MP4. `README.md` loads the image from `main` by its full URL, because the same README is published to npm, so GitHub and npm show the new image only after the merge.
+Watch the whole video before using it. If the motion stutters, close other heavy programs and record again before changing the tape. To publish a new recording, make it with captions, copy `house-demo.webp` from `out/` over `apps/house/recordings/house-demo.webp` and commit it. Don't commit this MP4; the web page has smaller copies of its own. `README.md` loads the image from `main` by its full URL, because the same README is published to npm, so GitHub and npm show the new image only after the merge.
 
 The tape sets no font, so VHS uses a monospace font it finds on your machine, and the same tape can look slightly different elsewhere.
+
+## Web page
+
+`apps/web` is house's web page, for https://house.carlesandres.com: one static page built with Next.js (App Router), Tailwind and shadcn/ui components copied by hand into `components/ui/`. It is a private workspace package, so it is never published, bundled into the binary or versioned by Changesets (`ignore` in `.changeset/config.json`).
+
+```bash
+bun run --cwd apps/web dev     # Next.js dev server
+bun run --cwd apps/web build   # static files in apps/web/out/
+bun run --cwd apps/web start   # serve out/ on a free port; PORT=<n> and HOST=<address> pick them
+```
+
+- The page describes the version on npm, not `main`: add a feature to `apps/web/content/site.ts` in the release that ships it, not in the PR that adds it, and set `RELEASED_VERSION` there to that release (the page links to the README at its tag). `apps/web/test/content.test.ts` checks the install commands against `README.md` and every key against `apps/house/src/keymap/browser.ts`.
+- The colours are opencode's tokens, house's default theme, as CSS variables with shadcn/ui's names in `apps/web/app/globals.css`. The page follows the system's dark or light setting; its toggle lasts for the visit and stores nothing.
+- The typeface is OpenMono, set in one module, `apps/web/app/font.ts`, with `next/font/local`. Its two files there are the Latin subsets of the regular and bold weights from https://openmono.com/fonts/OpenMono/ (the subset's Unicode range is in `fonts.css` there). Their licence, `apps/web/public/fonts/OpenMono/OFL.txt`, must stay with them: the page links to it, and any copy or new version of the fonts must keep it, byte for byte.
+- The demo is a video in `apps/web/public/`, made from the same captioned recording as the README's image: `house-demo.webm` (VP9), `house-demo.mp4` (H.264) and a still, `house-demo-poster.png`. After recording a new demo, make all three from `out/house-demo.mp4` with the commands below, which keep the video's size and its BT.601 colour label (see `record-demo.ts`) and drop the encoder's settings from the MP4; each video should stay under 1.5 MB. Then update `DEMO_STEPS` and `recordedWith` in `content/site.ts`, and `width` and `height` there if the size changed.
+
+  ```bash
+  cd apps/house/recordings/out
+  colours="-color_range tv -colorspace smpte170m -color_primaries bt709 -color_trc bt709"
+  web=../../../web/public
+  ffmpeg -i house-demo.mp4 -map_metadata -1 -an -c:v libx264 -preset veryslow -tune animation -crf 24 -g 250 -pix_fmt yuv420p $colours -bsf:v filter_units=remove_types=6 -movflags +faststart $web/house-demo.mp4
+  ffmpeg -i house-demo.mp4 -map_metadata -1 -an -c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -cpu-used 1 -g 250 -pix_fmt yuv420p $colours $web/house-demo.webm
+  ffmpeg -ss 5 -i house-demo.mp4 -frames:v 1 -map_metadata -1 $web/house-demo-poster.png
+  ```
+- No cookies, analytics, or files from other sites.
 
 ## Patterns we deliberately did not adopt
 
@@ -364,7 +390,7 @@ dependencies.
 
 ## Dependency audit
 
-`bun run --cwd apps/house audit:shipped` runs `pnpm audit` and fails on high or critical advisories in dependencies that ship in house. A package ships when a workspace package lists it in `dependencies` or `optionalDependencies`, or when its `src/` imports it: the build bundles `src/`, so devDependencies such as `mermaid` ship too. Every workspace package counts as bundled into house. Test-only tooling such as `tuistory` does not count.
+`bun run --cwd apps/house audit:shipped` runs `pnpm audit` and fails on high or critical advisories in dependencies that ship in house. A package ships when a workspace package lists it in `dependencies` or `optionalDependencies`, or when its `src/` imports it: the build bundles `src/`, so devDependencies such as `mermaid` ship too. Every workspace package counts as bundled into house, except the web page (`NOT_BUNDLED` in `apps/house/dev/audit-shipped.ts`). Test-only tooling such as `tuistory` does not count.
 
 CI runs the audit on every pull request except the version pull request, and on pushes to `main`. It fails only on the merged version commit, before the release is tagged; elsewhere it reports warnings. An advisory found there stops the release, and the fix needs a new version, so run the audit on `main` before merging a version pull request. The audit also reports a problem when it cannot read pnpm's report, so a pnpm upgrade that changes the report format fails the version commit, and warns on the upgrade's own pull request when the report lists any advisory. Fix an advisory by updating the dependency on `main` (a release newer than a week needs `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`). If no fix exists or the vulnerable code is unreachable, accept it in `apps/house/dev/audit-exceptions.json`, not in pnpm's `auditConfig`, which the audit rejects. After a failed release, either fix also needs a changeset, so that a new version pull request opens:
 
