@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import type { RGBA } from "@opentui/core"
-import { parseThemeDocument, resolveThemeDocument, type ResolvedTheme } from "@opencode/theme/tui"
+import { getThemeDefinition, resolveThemeDocument } from "@carlesandres/tui-kit"
 import { afterEach, describe, expect, test } from "bun:test"
 import pkg from "../package.json" with { type: "json" }
 import {
@@ -10,28 +10,9 @@ import {
 	setActiveTheme,
 	syntaxStyles,
 } from "../src/theme/colors.ts"
-import { getThemeDefinition, isThemeId, themeDefinitions } from "../src/theme/registry.ts"
-import { themeFiles } from "../src/theme/theme-files.js"
 
-const tones = ["dark", "light"] as const
-
-const luminance = (color: RGBA): number => {
-	const [r, g, b] = color.toInts().map((value) => {
-		const channel = value / 255
-		return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-	})
-	return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-}
-
-const contrastRatio = (a: RGBA, b: RGBA): number => {
-	const [l1, l2] = [luminance(a), luminance(b)]
-	return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
-}
-
-const forEachTheme = (check: (theme: ResolvedTheme, label: string) => void): void => {
-	for (const { id, document } of themeDefinitions)
-		for (const tone of tones) check(resolveThemeDocument(document, tone), `${id}:${tone}`)
-}
+// tui-kit's own tests cover its themes, `setActiveTheme` and `dialogColors()`. These cover what
+// house adds.
 
 // `colors` is a process-wide singleton and bun runs every test file in one process.
 const initialColors = { ...colors }
@@ -39,96 +20,45 @@ afterEach(() => {
 	Object.assign(colors, initialColors)
 })
 
-describe("registry", () => {
-	test("ships 33 themes, each a valid V2 file", () => {
-		expect(themeDefinitions).toHaveLength(33)
-		for (const { id, document } of themeDefinitions)
-			expect(() => parseThemeDocument(document, id), id).not.toThrow()
-	})
-	test("lists every file in themes-v2 once, in theme-files.js and in loader.ts", () => {
-		const files = readdirSync(new URL("../src/theme/themes-v2/", import.meta.url))
-		const ids = files.map((file) => file.replace(/\.json$/, "")).sort()
-		expect(Object.keys(themeFiles).sort()).toEqual(ids)
-		expect(themeDefinitions.map(({ id }) => id).sort()).toEqual(ids)
-	})
-	test("isThemeId narrows known ids", () => {
-		expect(isThemeId("nord")).toBe(true)
-		expect(isThemeId("opencode")).toBe(true)
-		expect(isThemeId("does-not-exist")).toBe(false)
-		expect(isThemeId(42)).toBe(false)
-	})
-	test("getThemeDefinition returns the definition or undefined", () => {
-		expect(getThemeDefinition("nord")?.id).toBe("nord")
-		expect(getThemeDefinition("nope")).toBeUndefined()
-	})
-
-	test("bundled themes have distinct, readable selection chrome", () => {
-		forEachTheme((theme, label) => {
-			for (const surface of [theme, theme.surface("dialog")]) {
-				const fill = surface.background.action.primary.focused
-				const text = surface.text.action.primary.focused
-				expect(fill.a, `${label} selected row fill`).toBe(1)
-				expect(fill.equals(surface.background.base), `${label} selected row fill`).toBe(false)
-				// The theme picks both colours; solarized's dark mode is the lowest, at 3.57.
-				expect(contrastRatio(text, fill), `${label} selected row contrast`).toBeGreaterThan(3)
-			}
-		})
-	})
-
-	test("dialogs are never see-through, even where the page is", () => {
-		forEachTheme((theme, label) => {
-			expect(theme.surface("dialog").background.base.a, label).toBe(1)
-		})
-		expect(
-			resolveThemeDocument(getThemeDefinition("lucent-orng")!.document, "dark").background.base.a,
-		).toBe(0)
+describe("the active theme", () => {
+	test("starts as opencode's dark tone, house's default", () => {
+		const opencode = resolveThemeDocument(getThemeDefinition("opencode")!.document, "dark")
+		expect(colors.background.base).toEqual(opencode.background.base)
+		expect(colors.text.base).toEqual(opencode.text.base)
 	})
 })
 
-describe("@opencode/theme", () => {
-	test("shares house's OpenTUI and effect", () => {
+describe("versions", () => {
+	test("tui-kit and OpenTUI are pinned to exact versions", () => {
+		for (const name of ["@carlesandres/tui-kit", "@opentui/core", "@opentui/react"] as const)
+			expect(pkg.dependencies[name], name).toMatch(/^\d+\.\d+\.\d+$/)
+	})
+
+	test("tui-kit's @opencode/theme shares house's OpenTUI and effect", () => {
 		const workspace = readFileSync(new URL("../../../pnpm-workspace.yaml", import.meta.url), "utf8")
 		for (const name of ["@opentui/core", "effect"] as const)
 			expect(workspace).toContain(`'@opencode/theme>${name}': ${pkg.dependencies[name]}\n`)
 	})
+
+	test("the only other OpenTUI installed is tuistory's own, for the PTY tests", () => {
+		const lock = readFileSync(new URL("../../../pnpm-lock.yaml", import.meta.url), "utf8")
+		const installed = [...lock.matchAll(/^ {2}'@opentui\/core@([\d.]+)':$/gm)].map(([, v]) => v)
+		const tuistory = lock.match(/^ {2}tuistory@.*:\n(?: {4,}.*\n)*? {6}'@opentui\/core': ([\d.]+)/m)
+		expect(installed.sort()).toEqual([tuistory?.[1], pkg.dependencies["@opentui/core"]].sort())
+	})
 })
 
-describe("setActiveTheme", () => {
-	test("mutates the singleton in place; reference stays stable", () => {
-		const ref = colors
-		setActiveTheme(getThemeDefinition("opencode")!, "dark")
-		const opencodeBg = colors.background.base
-
-		setActiveTheme(getThemeDefinition("nord")!, "dark")
-		expect(colors).toBe(ref)
-		expect(colors.background.base.equals(opencodeBg)).toBe(false)
-	})
-
-	test("tone changes the page, dialogs and syntax styles", () => {
+describe("syntaxStyles", () => {
+	test("follow the tone", () => {
 		const nord = getThemeDefinition("nord")!
-		const read = () => [
-			colors.background.base,
-			dialogColors().background.base,
-			syntaxStyles()["default"]!.fg as RGBA,
-		]
 		setActiveTheme(nord, "dark")
-		const dark = read()
+		const dark = syntaxStyles()["default"]!.fg as RGBA
 		setActiveTheme(nord, "light")
-		for (const [i, color] of read().entries()) expect(color.equals(dark[i])).toBe(false)
+		expect((syntaxStyles()["default"]!.fg as RGBA).equals(dark)).toBe(false)
 	})
 
-	test("a theme with one mode uses it for both tones", () => {
-		const aura = getThemeDefinition("aura")!
-		setActiveTheme(aura, "light")
-		expect(
-			colors.background.base.equals(resolveThemeDocument(aura.document, "dark").background.base),
-		).toBe(true)
-	})
-
-	test("keeps see-through colours see-through", () => {
+	test("keep see-through colours see-through", () => {
 		setActiveTheme(getThemeDefinition("cursor")!, "dark")
-		expect(colors.text.muted.a).toBeLessThan(1)
-		expect(colors.border.base.a).toBeLessThan(1)
 		expect(syntaxStyles()["markup.strikethrough"]!.fg).toBe(colors.text.muted)
 	})
 })

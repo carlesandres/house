@@ -15,9 +15,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rgbToHex } from "@opentui/core"
-import { resolveThemeDocument } from "@opencode/theme/tui"
+import { getThemeDefinition, resolveThemeDocument } from "@carlesandres/tui-kit"
 import { launchTerminal, type Session } from "tuistory"
-import { getThemeDefinition } from "../../src/theme/registry.ts"
 
 const HOUSE_ENTRY = new URL("../../src/index.tsx", import.meta.url).pathname
 const RUN = process.env.HOUSE_PTY === "1"

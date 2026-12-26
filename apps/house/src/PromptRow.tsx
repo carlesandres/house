@@ -9,7 +9,7 @@
  * Idle / applied filter state stays render-only text (no native input).
  */
 
-import type { ResolvedTheme } from "@opencode/theme/tui"
+import type { ResolvedTheme } from "@carlesandres/tui-kit"
 import { useLayoutEffect } from "react"
 import { colors } from "./theme/colors.ts"
 

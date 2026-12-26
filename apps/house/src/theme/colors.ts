@@ -1,26 +1,19 @@
+import { colors, dialogColors, getThemeDefinition, setActiveTheme } from "@carlesandres/tui-kit"
 import { RGBA, type StyleDefinitionInput } from "@opentui/core"
-import { resolveThemeDocument, type ResolvedTheme } from "@opencode/theme/tui"
-import { getThemeDefinition } from "./registry.ts"
-import type { ThemeDefinition, Tone } from "./types.ts"
 
 /**
- * The active theme, as opencode's V2 tokens. Components import `colors` and read tokens directly;
- * `setActiveTheme` mutates it in place so the reference stays stable (no Provider/context).
+ * The active theme, as opencode's V2 tokens, from tui-kit. Components import `colors` and read
+ * tokens directly; `setActiveTheme` mutates it in place so the reference stays stable (no
+ * Provider/context). Anything that floats over the page reads `dialogColors()` instead.
  *
  * Every colour on screen comes from here: house defines none of its own, and lint fails on a
- * hard-coded one. DESIGN.md §7.5 says which token to use for what. Until `index.tsx` sets the
- * user's theme at boot, this is the default theme.
+ * hard-coded one. DESIGN.md §7.5 says which token to use for what. Import these from this module,
+ * never from tui-kit: the kit's `colors` is empty until this module sets the default theme below.
+ * Until `index.tsx` sets the user's theme at boot, this is the default theme.
  */
-export const colors: ResolvedTheme = {
-	...resolveThemeDocument(getThemeDefinition("opencode")!.document, "dark"),
-}
+export { colors, dialogColors, setActiveTheme }
 
-export const setActiveTheme = (definition: ThemeDefinition, tone: Tone): void => {
-	Object.assign(colors, resolveThemeDocument(definition.document, tone))
-}
-
-/** The active theme's tokens for anything that floats over the page. Its background is opaque. */
-export const dialogColors = (): ResolvedTheme => colors.surface("dialog")
+setActiveTheme(getThemeDefinition("opencode")!, "dark")
 
 const SCRIM_OPACITY = 150 / 255
 

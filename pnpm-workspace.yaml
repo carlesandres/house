@@ -3,9 +3,9 @@ packages:
   - packages/*
 
 overrides:
-  # @opencode/theme 2.5.1 pins older exact versions of both. It must share house's copies, so that its
-  # colours are instances of the RGBA class house draws with and the binary holds one copy of each.
-  # Keep these equal to the versions in apps/house/package.json (a test checks it).
+  # @carlesandres/tui-kit depends on @opencode/theme 2.5.1 for its types, and that package pins older
+  # exact versions of both. Without these, pnpm installs a second OpenTUI and a second effect. Keep
+  # these equal to the versions in apps/house/package.json (a test checks it).
   '@opencode/theme>@opentui/core': 0.9.17
   '@opencode/theme>effect': 4.2.1
   web-tree-sitter: 0.25.10
@@ -22,12 +22,20 @@ overrides:
 # New versions must be a week old before pnpm resolves them. A security update for a newer release
 # fails its install: list that package under minimumReleaseAgeExclude in the same PR.
 minimumReleaseAge: 10080
+# Carles's own theme package is exempt, so that house can take a release on the day it is
+# published. The cost: whoever takes over his npm or GitHub account can publish a kit version that
+# house installs that same day, and the kit's code runs inside house and in its lint. No other
+# package is exempt for convenience; security updates follow the rule above.
+minimumReleaseAgeExclude:
+  - '@carlesandres/tui-kit'
 
 # The first two ship prebuilt binaries; their install scripts only fall back to building from source.
-# @opencode/theme has no install script; refuse one that a later version might add.
+# @carlesandres/tui-kit and @opencode/theme have no install script; refuse one that a later version
+# might add.
 allowBuilds:
   '@parcel/watcher': false
   msgpackr-extract: false
+  '@carlesandres/tui-kit': false
   '@opencode/theme': false
 
 # Keeps pnpm-lock.yaml a single YAML document. Otherwise pnpm 12 writes its own version first in a

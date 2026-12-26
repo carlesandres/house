@@ -11,6 +11,7 @@
  */
 
 import { join, relative } from "node:path"
+import { getThemeDefinition, themeDefinitions } from "@carlesandres/tui-kit"
 import { SyntaxStyle } from "@opentui/core"
 import type {
 	BorderSides,
@@ -101,7 +102,6 @@ import { openInBrowser } from "./serve/openBrowser.ts"
 import type { ServerHandle, startServer } from "./serve/server.ts"
 import { colors, setActiveTheme, syntaxStyles } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
-import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
 import {
 	FILE_NAVIGATOR_ORDERS,
 	houseOptions,

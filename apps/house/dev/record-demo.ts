@@ -10,8 +10,7 @@ import { existsSync } from "node:fs"
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, stat, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { resolveThemeDocument, type ResolvedTheme } from "@opencode/theme/tui"
-import { getThemeDefinition } from "../src/theme/registry.ts"
+import { getThemeDefinition, resolveThemeDocument, type ResolvedTheme } from "@carlesandres/tui-kit"
 
 const VHS_VERSION = "2.0.1"
 /** Records with another VHS version, for trying one out. */
