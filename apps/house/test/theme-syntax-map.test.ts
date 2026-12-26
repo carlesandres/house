@@ -46,6 +46,10 @@ describe("syntaxStyles — scope coverage for DESIGN §5.1.3 nodes", () => {
 		})
 	}
 
+	test("strikethrough uses the terminal's strikethrough style", () => {
+		expect(syntaxStyles()["markup.strikethrough"]!.strikethrough).toBe(true)
+	})
+
 	test("every mapped style has a usable fg or attribute", () => {
 		for (const [scope, style] of Object.entries(syntaxStyles())) {
 			const usable =
