@@ -119,7 +119,7 @@ describe("copying text selected with the mouse", () => {
 		await stepFrame(setup!.renderOnce)
 		// The palette marks its current command with the selection colours too.
 		const paletteRow = highlighted()
-		const [px, py] = at("Commands")
+		const [px, py] = at("Filter files")
 		await drag([px, py], [px + 8, py])
 
 		expect(highlighted()).toEqual(paletteRow)

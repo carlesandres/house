@@ -836,7 +836,7 @@ export const Browser = ({
 	// the reader's text is selectable, so a selection is always the reader's.
 	useSelectionHandler((selection) => {
 		const text = selection.getSelectedText()
-		if (text) void copyAndNotify(text, "the selection")
+		if (text.trim()) void copyAndNotify(text, "the selection")
 	})
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
 	const previewRootRef = useRef<string | null>(null)

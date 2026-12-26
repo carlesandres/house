@@ -15,8 +15,9 @@ export type CopyText = (text: string) => Promise<CopyOutcome>
 
 /**
  * Every copy in house goes through here. `best-available` writes to the clipboard of this machine
- * when the terminal is local and falls back to OSC 52 when that clipboard is missing or fails; on a
- * remote session (ssh) it sends only OSC 52, so the text reaches the computer the user sits at.
+ * when the terminal is local and falls back to OSC 52 when that clipboard is missing or fails (not
+ * when it times out); on a remote session (ssh) it sends only OSC 52, so the text reaches the
+ * computer the user sits at.
  * The service starts on the first copy and is never disposed: on Linux it serves the copied text
  * to other apps until house exits.
  */
