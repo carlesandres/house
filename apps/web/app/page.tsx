@@ -7,8 +7,6 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import {
 	CHANGELOG_URL,
 	FEATURES,
-	FONT_LICENSE_URL,
-	FONT_URL,
 	KEYS,
 	keyLabel,
 	LICENSE_URL,
@@ -153,26 +151,22 @@ export default function Page() {
 			</main>
 
 			<footer className="border-t bg-card">
-				<div className={`${WIDTH} flex flex-col gap-1 py-4 text-sm text-muted-foreground`}>
-					<ul className="flex flex-wrap gap-x-5 gap-y-1">
-						<li>
-							<TextLink href={REPO_URL}>Source and issues</TextLink>
-						</li>
-						<li>
-							<TextLink href={NPM_URL}>npm package</TextLink>
-						</li>
-						<li>
-							<TextLink href={CHANGELOG_URL}>Changelog</TextLink>
-						</li>
-						<li>
-							<TextLink href={LICENSE_URL}>MIT licence</TextLink>
-						</li>
-					</ul>
-					<p>
-						Set in <TextLink href={FONT_URL}>OpenMono</TextLink>, under the{" "}
-						<TextLink href={FONT_LICENSE_URL}>SIL Open Font License</TextLink>
-					</p>
-				</div>
+				<ul
+					className={`${WIDTH} flex flex-wrap gap-x-5 gap-y-1 py-4 text-sm text-muted-foreground`}
+				>
+					<li>
+						<TextLink href={REPO_URL}>Source and issues</TextLink>
+					</li>
+					<li>
+						<TextLink href={NPM_URL}>npm package</TextLink>
+					</li>
+					<li>
+						<TextLink href={CHANGELOG_URL}>Changelog</TextLink>
+					</li>
+					<li>
+						<TextLink href={LICENSE_URL}>MIT licence</TextLink>
+					</li>
+				</ul>
 			</footer>
 		</>
 	)
