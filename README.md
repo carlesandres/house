@@ -170,6 +170,12 @@ If the file is deleted or renamed, the reader keeps the last text it read and th
 
 The watcher can miss a change, for example on some network drives. In a terminal that reports when its window gets focus, house looks at the file again each time you come back to the window.
 
+## Copying text
+
+Select text in the reader with the mouse to copy it: when you let go of the button, house copies the highlighted text, and the highlight stays. The footer says `copied the selection` when the text is on your computer's clipboard. Over ssh, or when house can't reach the clipboard of the computer it runs on, it asks your terminal to copy the text instead (with an OSC 52 request), and the footer says `asked the terminal to copy the selection`, because the terminal never says whether it did: some terminals ignore the request or ask you first. If neither way works, the footer says `copy failed: no clipboard available`. Only the reader's text can be selected, not the sidebar, the header, the footer or a window. **Copy file contents** in the command palette copies the whole file the same way. Blank lines between paragraphs are not kept in the copied text.
+
+Inside tmux, the request reaches your terminal only when tmux lets it through: add `set -g allow-passthrough on` to your tmux configuration. You need it when house runs over ssh inside tmux, on either side of the connection.
+
 ## Keys
 
 The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.

@@ -1,67 +1,60 @@
+import type { HostClipboardService, HostClipboardWriteResult } from "@opentui/core"
 import { describe, expect, test } from "bun:test"
-import {
-	copyTextToClipboard,
-	resolveClipboardCommand,
-	type ClipboardCommand,
-} from "../src/io/clipboard.ts"
+import { createCopyText } from "../src/io/clipboard.ts"
 
-describe("resolveClipboardCommand", () => {
-	test("uses pbcopy on macOS", () => {
-		expect(resolveClipboardCommand("darwin", () => undefined)).toEqual({ cmd: "pbcopy", args: [] })
+// A fake clipboard of this machine and a fake terminal: these tests never touch a real clipboard.
+const setup = (options: {
+	readonly remote: boolean
+	readonly host: HostClipboardWriteResult["status"]
+	readonly osc52?: "supported" | "unsupported" | "unknown"
+}) => {
+	const hostWrites: string[] = []
+	const terminalWrites: string[] = []
+	const host = {
+		maxWriteBytes: 1024,
+		writeText: async (text: string) => {
+			hostWrites.push(text)
+			return options.host === "failed"
+				? { status: "failed", error: new Error("raw native error") }
+				: { status: options.host }
+		},
+	} as unknown as HostClipboardService
+	const renderer = {
+		capabilities: { remote: options.remote, osc52_support: options.osc52 ?? "unknown" },
+		copyToClipboardOSC52: (text: string) => {
+			terminalWrites.push(text)
+			return true
+		},
+		clearClipboardOSC52: () => true,
+	}
+	return { copy: createCopyText(renderer, () => host), hostWrites, terminalWrites }
+}
+
+describe("createCopyText", () => {
+	test("on a local terminal, writes to the clipboard of this machine only", async () => {
+		const { copy, hostWrites, terminalWrites } = setup({ remote: false, host: "written" })
+		expect(await copy("text")).toBe("copied")
+		expect(hostWrites).toEqual(["text"])
+		expect(terminalWrites).toEqual([])
 	})
 
-	test("uses wl-copy on Linux when available", () => {
-		expect(resolveClipboardCommand("linux", (cmd) => (cmd === "wl-copy" ? "/usr/bin/wl-copy" : undefined))).toEqual({
-			cmd: "wl-copy",
-			args: [],
-		})
+	test("over ssh, sends the text to the terminal and never to the remote machine's clipboard", async () => {
+		const { copy, hostWrites, terminalWrites } = setup({ remote: true, host: "written" })
+		expect(await copy("text")).toBe("sent")
+		expect(hostWrites).toEqual([])
+		expect(terminalWrites).toEqual(["text"])
 	})
 
-	test("falls back to xclip on Linux", () => {
-		expect(resolveClipboardCommand("linux", (cmd) => (cmd === "xclip" ? "/usr/bin/xclip" : undefined))).toEqual({
-			cmd: "xclip",
-			args: ["-selection", "clipboard"],
-		})
+	test("with no clipboard on this machine, falls back to the terminal", async () => {
+		const { copy, terminalWrites } = setup({ remote: false, host: "unsupported" })
+		expect(await copy("text")).toBe("sent")
+		expect(terminalWrites).toEqual(["text"])
 	})
 
-	test("returns null when no supported clipboard tool is available", () => {
-		expect(resolveClipboardCommand("linux", () => undefined)).toBeNull()
-	})
-})
-
-describe("copyTextToClipboard", () => {
-	test("passes the exact raw text to the clipboard writer over stdin", async () => {
-		const writes: Array<{ command: ClipboardCommand; text: string }> = []
-		await copyTextToClipboard("# Read me\n\nBody\n", {
-			platform: "darwin",
-			which: () => undefined,
-			spawn: async (command, text) => {
-				writes.push({ command, text })
-				return 0
-			},
-		})
-		expect(writes).toEqual([
-			{ command: { cmd: "pbcopy", args: [] }, text: "# Read me\n\nBody\n" },
-		])
-	})
-
-	test("fails with a specific message when no clipboard tool exists", async () => {
-		await expect(
-			copyTextToClipboard("x", {
-				platform: "linux",
-				which: () => undefined,
-				spawn: async () => 0,
-			}),
-		).rejects.toThrow("no clipboard tool found")
-	})
-
-	test("fails with a specific message when the clipboard command exits non-zero", async () => {
-		await expect(
-			copyTextToClipboard("x", {
-				platform: "darwin",
-				which: () => undefined,
-				spawn: async () => 1,
-			}),
-		).rejects.toThrow("clipboard command failed")
+	test("fails when neither the machine nor the terminal can take it", async () => {
+		expect(await setup({ remote: false, host: "failed", osc52: "unsupported" }).copy("text")).toBe(
+			"failed",
+		)
+		expect(await setup({ remote: false, host: "written" }).copy("x".repeat(2048))).toBe("failed")
 	})
 })

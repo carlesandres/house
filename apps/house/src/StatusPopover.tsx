@@ -69,7 +69,13 @@ export const StatusPopoverPanel = ({
 			}}
 		>
 			{linesToRender.map((line, i) => (
-				<text key={i} content={line} wrapMode="none" style={{ fg: theme.text.base }} />
+				<text
+					selectable={false}
+					key={i}
+					content={line}
+					wrapMode="none"
+					style={{ fg: theme.text.base }}
+				/>
 			))}
 		</box>
 	)

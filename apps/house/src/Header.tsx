@@ -142,7 +142,7 @@ export const Header = ({ width, currentFile, rootLabel, version = pkg.version }:
 				backgroundColor: colors.background.raised.base,
 			}}
 		>
-			<text wrapMode="none">
+			<text selectable={false} wrapMode="none">
 				{layout.left.map((segment, idx) => [
 					idx > 0 ? (
 						<span key={`${segment.id}-${idx}-separator`} style={{ fg: colors.text.muted }}>
@@ -158,7 +158,12 @@ export const Header = ({ width, currentFile, rootLabel, version = pkg.version }:
 				])}
 			</text>
 			{layout.right !== null && (
-				<text content={layout.right} wrapMode="none" style={{ fg: colors.text.muted }} />
+				<text
+					selectable={false}
+					content={layout.right}
+					wrapMode="none"
+					style={{ fg: colors.text.muted }}
+				/>
 			)}
 		</box>
 	)

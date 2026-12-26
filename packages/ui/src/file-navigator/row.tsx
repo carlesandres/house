@@ -80,7 +80,7 @@ export const DefaultFileRow = ({
 	const { basename, parent, separator } = formatFileRow(path, width)
 	const { textColor, mutedTextColor, selectedTextColor } = appearance
 	return (
-		<text wrapMode="none">
+		<text selectable={false} wrapMode="none">
 			<span style={{ fg: selected ? selectedTextColor : textColor }}>{basename}</span>
 			{parent !== "" && (
 				<span

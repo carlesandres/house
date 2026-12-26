@@ -54,10 +54,11 @@ export const PromptRow = ({
 	if (editing) {
 		return (
 			<box style={{ flexDirection: "row", width, height: 1, flexShrink: 0 }}>
-				<text wrapMode="none">
+				<text selectable={false} wrapMode="none">
 					<span style={{ fg: fieldFg }}>{PREFIX}</span>
 				</text>
 				<input
+					selectable={false}
 					focused
 					value={query}
 					placeholder={showPlaceholderWhileEditing ? placeholder : ""}
@@ -79,7 +80,7 @@ export const PromptRow = ({
 	const body = rawBody.length <= bodyBudget ? rawBody : rawBody.slice(0, bodyBudget - 1) + "…"
 
 	return (
-		<text wrapMode="none">
+		<text selectable={false} wrapMode="none">
 			<span style={{ fg: fieldFg }}>{PREFIX}</span>
 			<span style={{ fg: bodyFg }}>{body}</span>
 		</text>

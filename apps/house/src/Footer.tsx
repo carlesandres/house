@@ -141,6 +141,7 @@ export const Footer = <C,>({
 	const isWarning = status !== null && (discoveryWarning || isPartialDiscoveryWarning(status))
 	const warningMark = (
 		<text
+			selectable={false}
 			content={WARNING_MARK}
 			wrapMode="none"
 			style={{ fg: colors.text.feedback.warning.base, attributes: 1 /* bold */ }}
@@ -153,8 +154,9 @@ export const Footer = <C,>({
 		return (
 			<box style={rowStyle}>
 				{isWarning ? warningMark : null}
-				{isWarning ? <text content=" " wrapMode="none" /> : null}
+				{isWarning ? <text selectable={false} content=" " wrapMode="none" /> : null}
 				<text
+					selectable={false}
 					content={notice.text.slice(0, noticeWidth)}
 					wrapMode="none"
 					style={{ fg: colors.text.feedback[notice.kind].base }}
@@ -205,23 +207,31 @@ export const Footer = <C,>({
 			{showSpinner ? <Spinner {...spinnerProps} /> : null}
 			{statusText.length > 0 ? (
 				<text
+					selectable={false}
 					content={showSpinner ? ` ${statusText}` : statusText}
 					wrapMode="none"
 					style={{ fg: colors.text.feedback[discoveryFailed ? "error" : "info"].base }}
 				/>
 			) : null}
 			{showSeparator ? (
-				<text content={STATUS_SEPARATOR} wrapMode="none" style={{ fg: colors.text.muted }} />
+				<text
+					selectable={false}
+					content={STATUS_SEPARATOR}
+					wrapMode="none"
+					style={{ fg: colors.text.muted }}
+				/>
 			) : null}
 			{/* Keys render in `text.base`, labels in `text.muted`, so the key leads each hint. */}
 			{visibleHints.flatMap((h, i) => [
 				<text
+					selectable={false}
 					key={`k${i}`}
 					content={i > 0 ? `${HINT_SEPARATOR}${h.key}` : h.key}
 					wrapMode="none"
 					style={{ fg: colors.text.base }}
 				/>,
 				<text
+					selectable={false}
 					key={`l${i}`}
 					content={h.label.length > 0 ? ` ${h.label}` : ""}
 					wrapMode="none"

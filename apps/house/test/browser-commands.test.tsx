@@ -675,8 +675,9 @@ describe("Browser — command palette", () => {
 				<Browser
 					root={files}
 					readFile={makeReader({ "README.md": "# Read me\n\nBody\n" })}
-					copyToClipboard={async (text) => {
+					copyText={async (text) => {
 						copied.push(text)
+						return "copied"
 					}}
 					onQuit={() => {}}
 				/>,
@@ -702,16 +703,14 @@ describe("Browser — command palette", () => {
 		expect(setup!.captureCharFrame()).toContain("copied README.md")
 	})
 
-	test("Copy file contents shows a specific clipboard Error Notice", async () => {
+	test("Copy file contents shows a plain Error Notice when nothing could copy", async () => {
 		const files = makeFiles(["README.md"])
 		await act(async () => {
 			setup = await renderBrowser(
 				<Browser
 					root={files}
 					readFile={makeReader({ "README.md": "# Read me\n" })}
-					copyToClipboard={async () => {
-						throw new Error("no clipboard tool found")
-					}}
+					copyText={async () => "failed"}
 					onQuit={() => {}}
 				/>,
 				VIEWPORT,
@@ -729,8 +728,8 @@ describe("Browser — command palette", () => {
 			setup!.mockInput.pressEnter()
 			await new Promise<void>((resolve) => setTimeout(resolve, 1))
 		})
-		const frame = await waitForFrameContaining("copy failed: no clipboard tool found")
-		expect(frame).toContain("copy failed: no clipboard tool found")
+		const frame = await waitForFrameContaining("copy failed: no clipboard available")
+		expect(frame).toContain("copy failed: no clipboard available")
 	})
 
 	test("Copy file contents shows a specific read Error Notice", async () => {
@@ -740,7 +739,7 @@ describe("Browser — command palette", () => {
 				<Browser
 					root={files}
 					readFile={async () => Promise.reject(new Error("ENOENT"))}
-					copyToClipboard={async () => {
+					copyText={async () => {
 						throw new Error("should not reach clipboard")
 					}}
 					onQuit={() => {}}
