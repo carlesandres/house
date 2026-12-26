@@ -9,8 +9,7 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/README.md",
-				"$TURBO_ROOT$/apps/house/src/keymap/browser.ts",
-				"$TURBO_ROOT$/apps/house/src/theme/themes-v2/**"
+				"$TURBO_ROOT$/apps/house/src/keymap/browser.ts"
 			]
 		}
 	}

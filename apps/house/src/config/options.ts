@@ -1,5 +1,5 @@
+import { themeDefinitions } from "@carlesandres/tui-kit"
 import { defineOptions } from "@house/options"
-import { themeDefinitions } from "../theme/registry.ts"
 
 export const FILE_NAVIGATOR_ORDERS = ["tree", "recently-modified"] as const
 export type FileNavigatorOrder = (typeof FILE_NAVIGATOR_ORDERS)[number]

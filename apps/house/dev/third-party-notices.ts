@@ -1,13 +1,14 @@
+import { readFileSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { resolve } from "node:path"
-import pkg from "../package.json" with { type: "json" }
 import { noticeSection, thirdPartyNotices } from "./opentui-native.ts"
 
 /**
  * Licence texts house ships in THIRD_PARTY_NOTICES that no build input carries: Bun's, the LGPL
  * texts of the libraries Bun links statically, the two uucode licences OpenTUI's copy leaves out,
- * and opencode's, which its npm package leaves out. dev/update-third-party-licenses.ts writes them,
- * with sources.json recording where each one came from and its SHA-256 (ADR 0006).
+ * and opencode's, for the themes and code that reach house through tui-kit.
+ * dev/update-third-party-licenses.ts writes them, with sources.json recording where each one came
+ * from and its SHA-256 (ADR 0006).
  */
 export const VENDORED_LICENSES_DIR = resolve(import.meta.dir, "third-party-licenses")
 export const VENDORED_SOURCES = "sources.json"
@@ -70,11 +71,23 @@ export const UUCODE_LICENSES = [
 	},
 ] as const satisfies readonly VendoredLicense[]
 
-/** Covers both the bundled themes and the package that reads them, at the release house depends on. */
+/** The @opencode/theme release that tui-kit's themes and resolver code come from. */
+const kitOpencodeVersion = (): string => {
+	const kit = resolve(
+		Bun.resolveSync("@carlesandres/tui-kit", import.meta.dir),
+		"../../package.json",
+	)
+	const { dependencies } = JSON.parse(readFileSync(kit, "utf8")) as {
+		dependencies: Record<string, string>
+	}
+	return dependencies["@opencode/theme"]!
+}
+
+/** Covers the bundled themes and the code that reads them, both opencode's, through tui-kit. */
 export const OPENCODE_LICENSE = {
 	file: "LICENSE-OPENCODE",
-	component: "opencode: house's themes, and @opencode/theme",
-	url: () => raw("anomalyco/opencode", `v${pkg.dependencies["@opencode/theme"]}`, "LICENSE"),
+	component: "opencode: house's themes, and the code from @opencode/theme that reads them",
+	url: () => raw("anomalyco/opencode", `v${kitOpencodeVersion()}`, "LICENSE"),
 } as const satisfies VendoredLicense
 
 export const VENDORED_LICENSES: readonly VendoredLicense[] = [
@@ -208,7 +221,9 @@ ${part("Part 2: OpenTUI's native library")}
 ${opentui}
 ${part("Part 3: opencode's themes")}
 house's themes come from opencode (https://github.com/anomalyco/opencode), converted to its
-newer theme format, and house reads them with opencode's @opencode/theme package.
+newer theme format, and house reads them with code copied from opencode's @opencode/theme
+package. Both reach house through @carlesandres/tui-kit, which is under the same MIT licence
+and copyright as house (LICENSE).
 
 ${noticeSection(OPENCODE_LICENSE.component, OPENCODE_LICENSE.file, texts.get(OPENCODE_LICENSE.file)!)}`
 }

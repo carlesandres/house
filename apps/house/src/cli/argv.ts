@@ -1,5 +1,5 @@
+import { themeDefinitions } from "@carlesandres/tui-kit"
 import { Command } from "commander"
-import { themeDefinitions } from "../theme/registry.ts"
 import { commandSummaryLines, commandUsageLines } from "./commands.ts"
 
 export interface ParsedArgs {

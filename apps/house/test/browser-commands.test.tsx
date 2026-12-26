@@ -3,10 +3,9 @@ import { join } from "node:path"
 import { act } from "react"
 import { Browser } from "../src/Browser.tsx"
 import type { EditorRunResult, OpenInEditorOptions } from "../src/io/editor.ts"
-import { resolveThemeDocument } from "@opencode/theme/tui"
+import { resolveThemeDocument, themeDefinitions } from "@carlesandres/tui-kit"
 import { colors, setActiveTheme } from "../src/theme/colors.ts"
 import { themeAtom } from "../src/theme/atom.ts"
-import { themeDefinitions } from "../src/theme/registry.ts"
 import { destroyTestRenderer } from "./helpers/opentui-test-cleanup.ts"
 import {
 	type BrowserTestSetup,

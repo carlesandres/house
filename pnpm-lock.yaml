@@ -24,6 +24,9 @@ importers:
 
   apps/house:
     dependencies:
+      '@carlesandres/tui-kit':
+        specifier: 0.1.0
+        version: 0.1.0(@opentui/core@0.9.17(typescript@7.0.2)(web-tree-sitter@0.25.10))(typescript@7.0.2)(web-tree-sitter@0.25.10)
       '@effect/atom-react':
         specifier: 4.2.1
         version: 4.2.1(effect@4.2.1)(react@19.3.1)(scheduler@0.28.0)
@@ -33,9 +36,6 @@ importers:
       '@house/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@opencode/theme':
-        specifier: 2.5.1
-        version: 2.5.1(typescript@7.0.2)(web-tree-sitter@0.25.10)
       '@opentui/core':
         specifier: 0.9.17
         version: 0.9.17(typescript@7.0.2)(web-tree-sitter@0.25.10)
@@ -265,6 +265,12 @@ packages:
     cpu: [x64]
     os: [linux]
     libc: [glibc]
+
+  '@carlesandres/tui-kit@0.1.0':
+    resolution: {integrity: sha512-vgASUXRXTguVOSE0uklIjIyRHSeaUXYNqMS8bqjgdOiPFQd5b1zO7l/noo79F34nubbQt+OmbSI8Xfy/ZIqVvA==}
+    engines: {bun: '>=1.3.14'}
+    peerDependencies:
+      '@opentui/core': ^0.9.17
 
   '@changesets/apply-release-plan@8.2.0':
     resolution: {integrity: sha512-ZtItaDXkswepcTn4U8smOs66iRvsIzqhTLAe3YmMA7rgmqr2DYsIFk83PZP8mbjGRtDQS8FQLskYwle17VLA7A==}
@@ -2590,6 +2596,14 @@ snapshots:
 
   '@carlesandres/house-linux-x64@0.5.1':
     optional: true
+
+  '@carlesandres/tui-kit@0.1.0(@opentui/core@0.9.17(typescript@7.0.2)(web-tree-sitter@0.25.10))(typescript@7.0.2)(web-tree-sitter@0.25.10)':
+    dependencies:
+      '@opencode/theme': 2.5.1(typescript@7.0.2)(web-tree-sitter@0.25.10)
+      '@opentui/core': 0.9.17(typescript@7.0.2)(web-tree-sitter@0.25.10)
+    transitivePeerDependencies:
+      - typescript
+      - web-tree-sitter
 
   '@changesets/apply-release-plan@8.2.0':
     dependencies:

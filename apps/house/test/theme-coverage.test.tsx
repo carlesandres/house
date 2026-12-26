@@ -6,6 +6,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { getThemeDefinition } from "@carlesandres/tui-kit"
 import { RGBA, type CapturedFrame } from "@opentui/core"
 import { testRender } from "@opentui/react/test-utils"
 import { RegistryProvider } from "@effect/atom-react"
@@ -15,7 +16,6 @@ import { Browser } from "../src/Browser.tsx"
 import { StatusPopoverPanel } from "../src/StatusPopover.tsx"
 import { themeAtom } from "../src/theme/atom.ts"
 import { colors, dialogColors, setActiveTheme } from "../src/theme/colors.ts"
-import { getThemeDefinition } from "../src/theme/registry.ts"
 import { frameLanded } from "../../../packages/ui/test/helpers/frame-landed.ts"
 
 // Longer than `waitUntil` waits, so that a failure shows the screen.
