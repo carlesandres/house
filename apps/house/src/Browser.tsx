@@ -25,7 +25,13 @@ import {
 	type FileNavigatorHandle,
 	type FileNavigatorSnapshot,
 } from "@house/ui/file-navigator"
-import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/react"
+import {
+	useKeyboard,
+	usePaste,
+	useRenderer,
+	useSelectionHandler,
+	useTerminalDimensions,
+} from "@opentui/react"
 import { useAtomValue, useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import {
@@ -818,6 +824,21 @@ export const Browser = ({
 		setNoticeState(next)
 	}
 	const notify = createNotify(setNotice)
+	// OpenTUI draws a mouse selection but never copies it: copy the text when the drag ends. On a
+	// remote session the clipboard tool would fill the remote machine's clipboard, so OSC 52 asks
+	// the user's terminal instead; locally OSC 52 is the fallback when no tool works.
+	useSelectionHandler((selection) => {
+		const text = selection.getSelectedText()
+		if (!text) return
+		const viaTerminal = (): void => {
+			// A failed clipboard tool can answer after house has closed its terminal.
+			if (renderer.isDestroyed) return
+			if (renderer.copyToClipboardOSC52(text)) notify.success("copied selection")
+			else notify.error("copy failed: the terminal has no clipboard support")
+		}
+		if (renderer.capabilities?.remote ?? true) return viaTerminal()
+		copyToClipboard(text).then(() => notify.success("copied selection"), viaTerminal)
+	})
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
 	const previewRootRef = useRef<string | null>(null)
 	const pendingPreviewPathRef = useRef<string | null>(null)
