@@ -22,8 +22,10 @@ overrides:
 # New versions must be a week old before pnpm resolves them. A security update for a newer release
 # fails its install: list that package under minimumReleaseAgeExclude in the same PR.
 minimumReleaseAge: 10080
-# The one exception: Carles's own theme package, so that house can take a release on the day it is
-# published. Exempt no other package this way.
+# Carles's own theme package is exempt, so that house can take a release on the day it is
+# published. The cost: whoever takes over his npm or GitHub account can publish a kit version that
+# house installs that same day, and the kit's code runs inside house and in its lint. No other
+# package is exempt for convenience; security updates follow the rule above.
 minimumReleaseAgeExclude:
   - '@carlesandres/tui-kit'
 
