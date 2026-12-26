@@ -1,7 +1,7 @@
 // The built page's accessibility, in Chromium: an axe-core scan, what a screen reader is given (the
-// browser's accessibility tree), keyboard use, and reduced motion. It serves out/, so build first;
-// `bun run test:preview` at the root does. Its name keeps it out of plain `bun test`, which needs
-// no browser.
+// browser's accessibility tree), keyboard use, and reduced motion; and the font's licence beside it.
+// It serves out/, so build first; `bun run test:preview` at the root does. Its name keeps it out of
+// plain `bun test`, which needs no browser.
 /// <reference lib="dom" />
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright"
@@ -569,4 +569,17 @@ describe("reduced motion", () => {
 		},
 		TIMEOUT,
 	)
+})
+
+// The page no longer names its font, so this file alone carries the font's copyright notice and
+// licence, as the SIL Open Font License requires. It must be served, unchanged.
+test("the built page serves the font's licence with its copyright notice", async () => {
+	const response = await fetch(new URL("/fonts/OpenMono/OFL.txt", url))
+	expect(response.status).toBe(200)
+	const served = await response.text()
+	expect(served).toBe(
+		await Bun.file(new URL("../public/fonts/OpenMono/OFL.txt", import.meta.url)).text(),
+	)
+	expect(served).toMatch(/^Copyright \(c\) \d{4}/)
+	expect(served).toContain("SIL OPEN FONT LICENSE Version 1.1")
 })

@@ -10,9 +10,6 @@ export const SITE_URL = "https://house.carlesandres.com"
 export const REPO_URL = "https://github.com/carlesandres/house"
 export const NPM_URL = "https://www.npmjs.com/package/@carlesandres/house"
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const FONT_URL = "https://openmono.com"
-/** The font's licence, served from public/. */
-export const FONT_LICENSE_URL = "/fonts/OpenMono/OFL.txt"
 export const CHANGELOG_URL = `${REPO_URL}/blob/main/apps/house/CHANGELOG.md`
 /** The README as released: the one on main may already describe unreleased features. */
 export const README_URL = `${REPO_URL}/tree/v${RELEASED_VERSION}#readme`
