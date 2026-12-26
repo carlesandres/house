@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.0
+
+### Minor Changes
+
+- Select text in the reader with the mouse to copy it. When you let go of the button, house copies the highlighted text and the footer says so; a plain click copies nothing. Only the reader's text can be selected, so a drag over the sidebar, the header, the footer or a window no longer highlights anything. Over ssh, house asks your terminal to copy the text (OSC 52), so it lands on the computer you sit at, and the footer says it asked rather than claiming it copied; inside tmux this needs `set -g allow-passthrough on`. **Copy file contents** in the command palette now copies the same way, and on Linux no longer needs `wl-copy` or `xclip`. If nothing can take the text, the footer says `copy failed: no clipboard available`.
+- Press `D` to move a file to the trash without leaving house: the selected file from the sidebar, or the file you are reading from the reader. A window names the file and asks first; only `y` moves it, and any other key, including Return and Escape, leaves it where it is. The next file in the list is selected, or the previous one if it was last. On macOS house uses the system's `trash` command, which needs macOS 15 or later, and shows an error on older versions; on Linux it uses your home trash, as file managers do. House only ever moves files to the trash: if no trash can take one, for example on another drive on Linux, the footer says so and the file stays. Folders and symbolic links are never moved. It is also in the command palette as Move to trash….
+
+### Patch Changes
+
+- Struck-through text (`~~like this~~`) now has a line through it in the reader, instead of only looking dim.
+
 ## 0.17.0
 
 ### Minor Changes
