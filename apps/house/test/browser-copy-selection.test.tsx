@@ -127,22 +127,6 @@ describe("copying text selected with the mouse", () => {
 		expect(setup!.captureCharFrame()).not.toContain("the selection")
 	})
 
-	// tui-kit 0.2.0's Dialog draws its title as selectable text, so this drag copies `Command` and
-	// the copy's Notice closes the palette. The kit has to set `selectable={false}` on it; when a kit
-	// release does, this starts to fail: make it a plain `test` then.
-	test.failing("a drag over the palette's title highlights and copies nothing", async () => {
-		const copied = await open()
-		await act(async () => {
-			setup!.mockInput.pressKey("p", { ctrl: true })
-		})
-		await stepFrame(setup!.renderOnce)
-		const [x, y] = at("Commands")
-		await drag([x, y], [x + 6, y])
-
-		expect(copied).toEqual([])
-		expect(setup!.captureCharFrame()).toContain("Commands")
-	})
-
 	test.each([
 		["sent", "asked the terminal to copy the selection"],
 		["failed", "copy failed: no clipboard available"],

@@ -72,7 +72,7 @@
 		"@carlesandres/house-linux-x64": "0.5.1"
 	},
 	"dependencies": {
-		"@carlesandres/tui-kit": "0.2.0",
+		"@carlesandres/tui-kit": "0.2.1",
 		"@effect/atom-react": "4.2.1",
 		"@house/options": "workspace:*",
 		"@house/ui": "workspace:*",
