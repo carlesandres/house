@@ -9,6 +9,7 @@
  *
  * `--compose` skips recording and composes the takes of the last run again, from out/takes/.
  */
+import { existsSync } from "node:fs"
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, stat, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -52,8 +53,11 @@ const run = (cmd: readonly string[], cwd: string, env = process.env): void => {
 
 const checkTools = (): void => {
 	const wanted = process.env[VHS_VERSION_ENV] || VHS_VERSION
-	for (const tool of ["vhs", "ffmpeg"]) {
+	for (const tool of ["vhs", "ffmpeg", "ffprobe"]) {
 		if (Bun.which(tool) === null) fail(`${tool} is not on PATH (VHS must be version ${wanted})`)
+	}
+	if (!existsSync(chromium.executablePath())) {
+		fail("Playwright's Chromium is not installed: run pnpm exec playwright install chromium in apps/house")
 	}
 	// Without a display, house cannot copy on Linux and its footer would say something else.
 	if (process.platform === "linux" && Bun.which("Xvfb") === null) {
@@ -78,16 +82,17 @@ const checkTools = (): void => {
 
 /**
  * Fixed ages, because house lists the most recently modified file first and groups files by day.
- * Files of the same day are a minute apart.
+ * Each file sits at the same time of its day, no later than noon, a second apart from the next.
  */
 const copySamples = async (notes: string): Promise<void> => {
 	await cp(join(recordings, "samples"), notes, { recursive: true })
 	const files = (await readdir(notes, { recursive: true })).filter((path) => path.endsWith(".md"))
 	const unaged = files.filter((path) => SAMPLE_AGES[path] === undefined)
 	if (unaged.length > 0) throw new Error(`no age in SAMPLE_AGES for ${unaged.join(", ")}`)
-	const now = Date.now() / 1000
+	const midnight = new Date().setHours(0, 0, 0, 0) / 1000
+	const timeOfDay = Math.min(Date.now() / 1000 - midnight, 12 * 3600)
 	for (const [index, [path, days]] of Object.entries(SAMPLE_AGES).entries()) {
-		const time = now - days * 86_400 - (index + 1) * 60
+		const time = midnight - days * 86_400 + timeOfDay - (index + 1)
 		await utimes(join(notes, path), time, time)
 	}
 }
@@ -220,7 +225,12 @@ const recordTake = async (root: string, take: Take, display: string | undefined)
 	await writeHouseCommand(bin, home, take.name)
 	await Bun.write(join(home, "take.tape"), tapeFor(take))
 	const env = {
-		...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("HOUSE_"))),
+		// Without WAYLAND_DISPLAY, house copies to the private display, not to your desktop.
+		...Object.fromEntries(
+			Object.entries(process.env).filter(
+				([key]) => !key.startsWith("HOUSE_") && key !== "WAYLAND_DISPLAY",
+			),
+		),
 		PATH: `${bin}:${process.env.PATH}`,
 		...(display === undefined ? {} : { DISPLAY: display }),
 	}
@@ -310,8 +320,9 @@ const record = async (): Promise<void> => {
 	await mkdir(takesDir, { recursive: true })
 	// realpath, so house can shorten the folder to ~/notes where the temporary folder is a symlink.
 	const root = await realpath(await mkdtemp(join(tmpdir(), "house-demo-")))
-	const display = await startDisplay()
+	let display: Awaited<ReturnType<typeof startDisplay>>
 	try {
+		display = await startDisplay()
 		for (const take of TAKES) {
 			console.log(`record-demo: recording ${take.name}`)
 			await recordTake(root, take, display?.display)

@@ -1,6 +1,6 @@
 /**
  * What the demo video shows: the takes that dev/record-demo.ts records with VHS, and how
- * dev/demo-compose.ts cuts them into one video with captions. Samples come from recordings/samples/.
+ * dev/demo-compose.ts cuts them into one video with headlines. Samples come from recordings/samples/.
  */
 
 /** The terminal: large enough that the video can zoom in about two times and stay sharp. */
@@ -70,6 +70,7 @@ export const TAKES: readonly Take[] = [
 			"Down@90ms 6",
 			"Sleep 1s",
 			"Ctrl+]",
+			"Wait+Screen /copied the selection/",
 			"Sleep 2500ms",
 		],
 		// Over the code block, which the reader shows at the bottom of the file.
@@ -109,7 +110,7 @@ export const TAKES: readonly Take[] = [
 			"Wait+Screen /Move to trash/",
 			"Sleep 1400ms",
 			'Type "y"',
-			"Wait+Screen /to the trash/",
+			"Wait+Screen /moved .* to the trash/",
 			"Sleep 1600ms",
 		],
 	},

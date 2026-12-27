@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url"
 import { chromium } from "playwright"
 import { POSTER_AT, SHOTS, TERMINAL, type Caption, type Shot } from "./demo-scenes.ts"
 
-export const VIDEO = { width: 1600, height: 900 } as const
+const VIDEO = { width: 1600, height: 900 } as const
 export const OUTPUTS = [
 	"house-demo.mp4",
 	"house-demo.webm",
@@ -72,7 +72,7 @@ const timeline = SHOTS.map((shot, index) => {
 	const start = SHOTS.slice(0, index).reduce((sum, previous) => sum + duration(previous), 0)
 	return { shot, start, end: start + duration(shot) }
 })
-export const LENGTH = timeline.at(-1)!.end
+const LENGTH = timeline.at(-1)!.end
 
 /** The camera at a time in the shot: keyframes eased in and out, held before and after. */
 const cameraAt = (shot: Shot, t: number): { zoom: number; x: number; y: number } => {
@@ -430,7 +430,10 @@ export const compose = async (takesDir: string, outDir: string): Promise<void> =
 			await browser.close()
 		}
 		encode(frames, outDir)
-		if (process.env[KEEP_FRAMES_ENV]) await cp(frames, join(outDir, "frames"), { recursive: true })
+		if (process.env[KEEP_FRAMES_ENV]) {
+			await rm(join(outDir, "frames"), { recursive: true, force: true })
+			await cp(frames, join(outDir, "frames"), { recursive: true })
+		}
 	} finally {
 		await rm(work, { recursive: true, force: true })
 	}
