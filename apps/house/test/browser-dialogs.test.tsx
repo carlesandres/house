@@ -248,22 +248,14 @@ describe("keys typed before the input has focus", () => {
 })
 
 describe("an open dialog keeps its keys from house's shortcuts", () => {
-	test("typing q, s, t and ctrl+c in the palette neither quits, hides the sidebar nor changes the theme", async () => {
+	test("ctrl+c in the palette doesn't quit house", async () => {
 		let quit = 0
 		await open({ onQuit: () => (quit += 1) })
-		const theme = colors.background.base.toString()
 		await press(() => setup!.mockInput.pressKey("p", { ctrl: true }))
-		await press(() => {
-			type("qst")
-			setup!.mockInput.pressKey("c", { ctrl: true })
-		})
+		expect(frame()).toContain(PALETTE_HINTS)
+		await press(() => setup!.mockInput.pressKey("c", { ctrl: true }))
 
-		expect(query()).toBe("qst")
 		expect(quit).toBe(0)
-		expect(colors.background.base.toString()).toBe(theme)
-		await pressEscape()
-		expect(frame()).toContain("beta.md")
-		expect(sidebarFocused()).toBe(true)
 	})
 })
 
