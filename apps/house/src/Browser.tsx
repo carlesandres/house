@@ -16,6 +16,7 @@ import { SyntaxStyle } from "@opentui/core"
 import type {
 	BorderSides,
 	CliRenderer,
+	KeyEvent,
 	MarkdownRenderable,
 	ScrollBoxRenderable,
 } from "@opentui/core"
@@ -1753,12 +1754,124 @@ export const Browser = ({
 		},
 	}
 
+	const closePalette = (): void => {
+		paletteQueryRef.current = ""
+		paletteIndexRef.current = 0
+		closeFloatingOverlay()
+		setPaletteQuery("")
+		setPaletteIndex(0)
+	}
+
+	/**
+	 * Every key for the command palette, from its dialog or, before the dialog listens, from
+	 * `useKeyboard`. `preventDefault` keeps a key from the query input; until the input has focus,
+	 * typing and Backspace edit the query here.
+	 */
+	const handlePaletteKey = (key: KeyEvent): void => {
+		const setPaletteIndexSync = (next: number) => {
+			paletteIndexRef.current = next
+			setPaletteIndex(next)
+		}
+		const filtered = orderCommandsForPalette(
+			filterCommands(buildCommands(ctx), paletteQueryRef.current),
+		)
+		if (key.name === "escape") {
+			key.preventDefault()
+			closePalette()
+			return
+		}
+		if (key.name === "return") {
+			key.preventDefault()
+			const picked = filtered[clampSelectedIndex(paletteIndexRef.current, filtered)]
+			closePalette()
+			picked?.run()
+			return
+		}
+		if (key.name === "up") {
+			key.preventDefault()
+			setPaletteIndexSync(Math.max(0, paletteIndexRef.current - 1))
+			return
+		}
+		if (key.name === "down") {
+			key.preventDefault()
+			setPaletteIndexSync(Math.min(Math.max(0, filtered.length - 1), paletteIndexRef.current + 1))
+			return
+		}
+		// ctrl+p again closes.
+		if (key.ctrl && !key.meta && key.name === "p") {
+			key.preventDefault()
+			closePalette()
+			return
+		}
+		if (!paletteInputReadyRef.current) {
+			key.preventDefault()
+			if (key.name === "backspace" || key.name === "delete") {
+				if (paletteQueryRef.current.length === 0) return
+				paletteQueryRef.current = paletteQueryRef.current.slice(0, -1)
+				setPaletteQuery(paletteQueryRef.current)
+				setPaletteIndexSync(0)
+				return
+			}
+			if (key.ctrl || key.meta) return
+			const char = printableFromKey(key)
+			if (char !== null) {
+				paletteQueryRef.current = paletteQueryRef.current + char
+				setPaletteQuery(paletteQueryRef.current)
+				setPaletteIndexSync(0)
+			}
+		}
+	}
+
+	/**
+	 * Every key for the name prompt (New file / Rename — dual purpose on one overlay kind; purpose
+	 * lives in promptPurposeRef; pure helpers in prompts/helpers.ts. See ADR 0003), from its dialog
+	 * or, before the dialog listens, from `useKeyboard`. Typing and caret motion live on the focused
+	 * <input>; this keeps the prompt's own keys and holds back the rest.
+	 */
+	const handlePromptKey = (key: KeyEvent): void => {
+		// Esc still closes while a create or rename runs; its result then comes as a Notice.
+		if (key.name === "escape") {
+			key.preventDefault()
+			closePrompt(true)
+			return
+		}
+		if (promptSubmittingRef.current) {
+			key.preventDefault()
+			return
+		}
+		if (key.name === "return") {
+			key.preventDefault()
+			submitPrompt()
+			return
+		}
+		if (key.name === "up" || key.name === "down") {
+			key.preventDefault()
+			return
+		}
+		if (key.ctrl && !key.meta && key.name === "p") {
+			key.preventDefault()
+			return
+		}
+		if (!promptInputReadyRef.current) {
+			key.preventDefault()
+			if (key.name === "backspace" || key.name === "delete") {
+				if (promptInputRef.current.length === 0) return
+				applyPromptInput(dropLastCodePoint(promptInputRef.current))
+				return
+			}
+			if (key.ctrl || key.meta) return
+			const char = printableFromKey(key)
+			if (char !== null) applyPromptInput(promptInputRef.current + char)
+		}
+	}
+
 	// Pasted text never confirms: with bracketed paste it arrives here, not as keys.
 	usePaste(() => {
 		if (floatingOverlayRef.current.kind === "confirm-trash") cancelTrashConfirm()
 	})
 
-	useKeyboard((key) => {
+	/** Every key, as `useKeyboard` gets it: the key table, and the branches for the open overlay. */
+	const handleKey = (key: KeyEvent): void => {
 		// Trash confirmation: only y or Y confirms; every other key cancels and changes nothing.
 		// A terminal without bracketed paste sends pasted text as keys, all in one read, so a `y`
 		// confirms only if it came in a later read than the `D` and no key follows it in its own.
@@ -1784,112 +1897,18 @@ export const Browser = ({
 			return
 		}
 
-		// Command palette modal: capture keystrokes for the query input and
-		// list navigation. This branch intentionally runs before the filter
-		// branch so ctrl+p can open the palette from filter mode while the
-		// palette still owns Esc/arrows/Return until it closes.
+		// The palette and the name prompt are tui-kit dialogs, which take every key but ctrl+c once
+		// they are on screen. Keys typed in the same read as the one that opened them come here
+		// first; they go to the dialog's own handler, and never to a shortcut or the pane behind.
+		// ctrl+c lands here too, and does nothing: it doesn't quit while one is open.
 		if (floatingOverlayRef.current.kind === "command-palette") {
-			const closePalette = () => {
-				paletteQueryRef.current = ""
-				paletteIndexRef.current = 0
-				closeFloatingOverlay()
-				setPaletteQuery("")
-				setPaletteIndex(0)
-			}
-			const setPaletteIndexSync = (next: number) => {
-				paletteIndexRef.current = next
-				setPaletteIndex(next)
-			}
-			const allCommands = buildCommands(ctx)
-			const filtered = orderCommandsForPalette(filterCommands(allCommands, paletteQueryRef.current))
-			if (key.name === "escape") {
-				key.preventDefault()
-				closePalette()
-				return
-			}
-			if (key.name === "return") {
-				key.preventDefault()
-				const picked = filtered[clampSelectedIndex(paletteIndexRef.current, filtered)]
-				closePalette()
-				picked?.run()
-				return
-			}
-			if (key.name === "up") {
-				key.preventDefault()
-				setPaletteIndexSync(Math.max(0, paletteIndexRef.current - 1))
-				return
-			}
-			if (key.name === "down") {
-				key.preventDefault()
-				setPaletteIndexSync(Math.min(Math.max(0, filtered.length - 1), paletteIndexRef.current + 1))
-				return
-			}
-			// ctrl+p again closes.
-			if (key.ctrl && !key.meta && key.name === "p") {
-				key.preventDefault()
-				closePalette()
-				return
-			}
-			if (!paletteInputReadyRef.current) {
-				if (key.name === "backspace" || key.name === "delete") {
-					if (paletteQueryRef.current.length === 0) return
-					paletteQueryRef.current = paletteQueryRef.current.slice(0, -1)
-					setPaletteQuery(paletteQueryRef.current)
-					setPaletteIndexSync(0)
-					return
-				}
-				if (key.ctrl || key.meta) return
-				const char = printableFromKey(key)
-				if (char !== null) {
-					paletteQueryRef.current = paletteQueryRef.current + char
-					setPaletteQuery(paletteQueryRef.current)
-					setPaletteIndexSync(0)
-				}
-			}
+			handlePaletteKey(key)
+			key.preventDefault()
 			return
 		}
-
-		// Prompt modal (New file / Rename — dual purpose on one overlay kind;
-		// purpose lives in promptPurposeRef; pure helpers in prompts/helpers.ts.
-		// See ADR 0003). Typing and caret motion live on the focused <input>;
-		// this branch keeps overlay chords (and swallows sidebar motion).
 		if (floatingOverlayRef.current.kind === "prompt") {
-			if (key.name === "escape") {
-				key.preventDefault()
-				closePrompt(true)
-				return
-			}
-			if (promptSubmittingRef.current) {
-				key.preventDefault()
-				return
-			}
-			if (key.name === "return") {
-				key.preventDefault()
-				submitPrompt()
-				return
-			}
-			if (key.name === "up" || key.name === "down") {
-				key.preventDefault()
-				return
-			}
-			if (key.ctrl && !key.meta && key.name === "p") {
-				key.preventDefault()
-				return
-			}
-			if (key.ctrl && !key.meta && key.name === "c") {
-				key.preventDefault()
-				return
-			}
-			if (!promptInputReadyRef.current) {
-				if (key.name === "backspace" || key.name === "delete") {
-					if (promptInputRef.current.length === 0) return
-					applyPromptInput(dropLastCodePoint(promptInputRef.current))
-					return
-				}
-				if (key.ctrl || key.meta) return
-				const char = printableFromKey(key)
-				if (char !== null) applyPromptInput(promptInputRef.current + char)
-			}
+			handlePromptKey(key)
+			key.preventDefault()
 			return
 		}
 
@@ -2009,7 +2028,22 @@ export const Browser = ({
 			return
 		}
 		dispatch(browserBindings, ctx, key)
-	})
+	}
+	useKeyboard((key) => handleKey(key))
+
+	/**
+	 * A dialog's `onKey`. The dialog keeps its keys until React takes it off screen, so a key in the
+	 * same read after Enter ran a command (one that may open the name prompt or the trash
+	 * confirmation) still comes here: it goes to `handleKey`, where `useKeyboard` would have sent it
+	 * without the dialog, and never to the input of the dialog that is closing.
+	 */
+	const dialogKey =
+		(kind: FloatingOverlay["kind"], handle: (key: KeyEvent) => void) =>
+		(key: KeyEvent): void => {
+			if (floatingOverlayRef.current.kind === kind) return handle(key)
+			handleKey(key)
+			key.preventDefault()
+		}
 
 	// Sidebar width is a pure function of viewport (DESIGN.md §7.1). Until
 	// persistent config (#13) lands, `preferred` is derived from viewport,
@@ -2311,6 +2345,8 @@ export const Browser = ({
 					onInputReady={(ready) => {
 						paletteInputReadyRef.current = ready
 					}}
+					onClose={closePalette}
+					onKey={dialogKey("command-palette", handlePaletteKey)}
 				/>
 			)}
 			{promptOpen && (
@@ -2330,6 +2366,8 @@ export const Browser = ({
 						promptInputReadyRef.current = ready
 					}}
 					inputEnabled={!promptSubmitting}
+					onClose={() => closePrompt(true)}
+					onKey={dialogKey("prompt", handlePromptKey)}
 				/>
 			)}
 			{trashConfirm && (

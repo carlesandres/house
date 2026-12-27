@@ -1,5 +1,6 @@
 /**
- * ModalFrame — the scrim and centred bordered box shared by PromptModal and ConfirmModal.
+ * ModalFrame — the scrim and centred bordered box of ConfirmModal. The palette and the name prompt
+ * use tui-kit's `Dialog` instead.
  */
 
 import type { ReactNode } from "react"

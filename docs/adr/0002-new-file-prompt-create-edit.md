@@ -42,7 +42,8 @@ most one floating overlay; footer notices close floating overlays).
 ### Prompt
 
 - New render-only `PromptModal` in `apps/house` (not `@house/ui`; see #248). Scrim + centered box,
-  same overlay grammar as `CommandPalette`: parent owns value, messages, and keyboard.
+  same overlay grammar as `CommandPalette`: parent owns value, messages, and keyboard. (Since
+  HOU-309 both draw tui-kit's `Dialog`; see the 2026-12-27 note in ADR 0003.)
 - Add `floatingOverlay` kind `prompt`. Opening it replaces palette / status popover and closes
   filter editing. Title `New file`, placeholder `File name`, hints `enter create  esc cancel`, no
   prefill.
