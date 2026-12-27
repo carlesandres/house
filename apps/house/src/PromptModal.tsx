@@ -59,10 +59,12 @@ export const PromptModal = ({
 	const width = dialogWidth(viewportWidth)
 	const rowWidth = width - DIALOG_CONTENT_INSET
 	const statusLines = status?.lines ?? []
-	// The dialog cuts what doesn't fit at the bottom; with room for one row only, the path goes so
-	// that the name field stays.
+	// The dialog cuts what doesn't fit at the bottom: the blank row kept for the status first. When a
+	// status would be cut, the path goes instead, so that the name field and its message stay.
 	const showContext =
-		context !== undefined && context.length > 0 && dialogContentRows(viewportHeight) >= 2
+		context !== undefined &&
+		context.length > 0 &&
+		dialogContentRows(viewportHeight) >= 2 + statusLines.length
 
 	return (
 		<Dialog

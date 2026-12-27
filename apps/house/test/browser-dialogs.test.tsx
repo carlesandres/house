@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { act } from "react"
 import { Browser } from "../src/Browser.tsx"
 import { createEmptyFileExclusive } from "../src/io/createFile.ts"
+import { frameLanded } from "../../../packages/ui/test/helpers/frame-landed.ts"
 import { colors } from "../src/theme/colors.ts"
 import {
 	type BrowserTestSetup,
@@ -90,6 +91,7 @@ const pressQuickly = async (key: () => void) => {
 	await act(async () => {
 		await setup!.renderOnce()
 	})
+	await frameLanded(setup!)
 }
 
 const type = (text: string) => {
@@ -312,5 +314,22 @@ describe("while the name prompt is submitting", () => {
 			expect(created).toEqual([join(root, "foo.md")])
 			expect(existsSync(join(root, "foox.md"))).toBe(false)
 		})
+	})
+})
+
+describe("the Rename prompt on a short terminal", () => {
+	test("drops the path before it would cut the name field's status", async () => {
+		await open({}, { width: 50, height: 10 })
+		await press(() => setup!.mockInput.pressKey("r", { shift: true }))
+		expect(query()).toBe("alpha.md")
+		expect(frame()).toContain("│  alpha.md")
+		await press(() => {
+			for (let i = 0; i < "alpha.md".length; i++) setup!.mockInput.pressBackspace()
+			type("beta")
+		})
+
+		expect(query()).toBe("beta")
+		expect(frame()).toContain("already exists")
+		expect(frame()).not.toContain("│  alpha.md")
 	})
 })
