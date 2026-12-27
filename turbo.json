@@ -42,7 +42,7 @@
 		},
 		"record-demo": {
 			"cache": false,
-			"passThroughEnv": ["HOUSE_DEMO_CAPTIONS", "HOUSE_DEMO_VHS_VERSION"]
+			"passThroughEnv": ["HOUSE_DEMO_KEEP_FRAMES", "HOUSE_DEMO_VHS_VERSION"]
 		},
 		"repro:pty-codeblocks": {
 			"cache": false

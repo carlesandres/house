@@ -151,8 +151,6 @@ describe("axe-core", () => {
 					expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
 						colorScheme === "light" ? "rgb(255, 255, 255)" : "rgb(8, 8, 8)",
 					)
-					// Scan the demo's steps too.
-					await page.getByText("What the recording shows").click()
 					await page.addScriptTag({ path: axePath })
 					const { violations, incomplete } = await page.evaluate(
 						() =>
@@ -262,7 +260,6 @@ describe("what a screen reader is given", () => {
 			}
 			only(nodes, "button", "Switch to dark mode")
 			only(nodes, "button", "Copy the install command")
-			only(nodes, "DisclosureTriangle", "What the recording shows")
 
 			// The install choice: a named group of two radio buttons, npm chosen.
 			only(nodes, "group", "Install with")
@@ -280,9 +277,17 @@ describe("what a screen reader is given", () => {
 		"the recording has no sound, and is described",
 		async () => {
 			const page = await open()
-			// With the steps folded away, as the page starts.
 			const video = only(await axTree(page), "Video", "Recording of house in a terminal")
 			expect(video.description).toBe(DEMO_STEPS.join(" "))
+			// The message for a video that cannot load waits under it, empty, taking no space.
+			const message = page.locator("video").locator("xpath=../following-sibling::p[@role='status']")
+			expect(
+				await message.evaluate((element) => ({
+					text: element.textContent,
+					height: element.getBoundingClientRect().height,
+					margin: getComputedStyle(element).marginTop,
+				})),
+			).toEqual({ text: "", height: 0, margin: "0px" })
 
 			// A video with no sound needs no captions, only the description (WCAG 1.2.1).
 			for (const source of await page
@@ -478,7 +483,7 @@ describe("keyboard", () => {
 	)
 
 	test(
-		"the theme toggle, the video and the steps work with keys",
+		"the theme toggle and the video work with keys",
 		async () => {
 			const page = await open({ reducedMotion: "reduce" })
 			await tabTo(page, "button Switch to dark mode")
@@ -500,12 +505,6 @@ describe("keyboard", () => {
 			await waitFor(async () => !(await paused()), "the video to play")
 			await page.keyboard.press("Space")
 			await waitFor(paused, "the video to pause")
-
-			await tabTo(page, "summary What the recording shows")
-			await page.keyboard.press("Enter")
-			expect(
-				await page.locator("details").evaluate((details) => (details as HTMLDetailsElement).open),
-			).toBe(true)
 			await close(page)
 		},
 		TIMEOUT,
@@ -532,7 +531,6 @@ describe("reduced motion", () => {
 			// Nothing moves now, nor when something changes: no CSS animations or transitions, and
 			// no smooth scrolling.
 			await page.keyboard.press("Tab")
-			await page.getByText("What the recording shows").click()
 			const moving = await page.evaluate(() => [
 				...document.getAnimations().map((animation) => `animation ${animation.constructor.name}`),
 				...[...document.querySelectorAll("*")].flatMap((element) => {

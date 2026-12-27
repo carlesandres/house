@@ -1,6 +1,6 @@
 # Coffee notes
 
-Everything I know about making a good cup at home, one Markdown file at a time.
+Everything we know about a good cup at home, one Markdown file at a time.
 
 ## Where to start
 
@@ -13,7 +13,7 @@ Everything I know about making a good cup at home, one Markdown file at a time.
 ## Most used
 
 | Recipe    | Coffee | Water  | Time  |
-| --------- | ------ | ------ | ----- |
-| Pour-over | 18 g   | 300 g  | 3:00  |
-| AeroPress | 15 g   | 220 g  | 2:00  |
-| Cold brew | 80 g   | 1000 g | 16 h  |
+| --------- | -----: | -----: | ----: |
+| Pour-over |   18 g |  300 g |  3:00 |
+| AeroPress |   15 g |  220 g |  2:00 |
+| Cold brew |   80 g | 1000 g |  16 h |

@@ -241,25 +241,34 @@ The kit and OpenTUI are pinned to exact versions. The kit depends on `@opencode/
 
 ## Demo recordings
 
-`bun run record-demo` records house with [VHS](https://github.com/charmbracelet/vhs), in true colour, into `apps/house/recordings/out/` (git-ignored). You need VHS 2.0.1 and an `ffmpeg` with the `libwebp_anim` encoder on `PATH`. Not every build has it: `ffmpeg -encoders` lists what yours has. Ubuntu 26.04's `ffmpeg` package has it; Homebrew's `ffmpeg` formula is built without libwebp.
+`bun run record-demo` records the demo video, a short launch film of real house footage with feature names as headlines, and writes the files the web page and `README.md` use into `apps/house/recordings/out/` (git-ignored). It takes a few minutes. You need VHS 2.0.1, an `ffmpeg` with the `libx264`, `libvpx-vp9` and `libwebp_anim` encoders on `PATH` (`ffmpeg -encoders` lists what yours has; Ubuntu 26.04's package has all three, Homebrew's formula has no libwebp), the Chromium that Playwright installs (`pnpm exec playwright install chromium` in `apps/house`), and on Linux `Xvfb`. Record on the machine you sit at, not over ssh: over ssh, house only hands the copied text to the terminal and its footer says so, so the copy take, which waits for `copied the selection`, fails.
 
 | File | Use |
 | --- | --- |
-| `house-demo.mp4` | the full-quality video, which the web page's video is made from |
-| `house-demo.webp` | the looping image at the top of `README.md`, with fewer frames per second; lossless, so it keeps the video's colours |
-| `house-demo.png` | a still from the end of the demo |
+| `house-demo.webm`, `house-demo.mp4` | the web page's video, VP9 and H.264, labelled BT.709 |
+| `house-demo-poster.png` | the web page's poster, also the picture for shared links |
+| `house-demo.webp` | the looping image at the top of `README.md`, smaller and with fewer frames per second |
+| `takes/` | the raw footage the video is cut from |
 
-- `apps/house/recordings/house-demo.tape` is the script: keys, pauses, terminal size and the terminal's own colours. It waits for text on screen where it can; each `Sleep` is there for the viewer.
-- `apps/house/recordings/samples/` holds the Markdown files on screen. The tape waits for some of their text, so change both together.
-- `apps/house/dev/record-demo.ts` runs the tape. It starts house from this checkout's source, never an installed one, in a temporary folder with its own home folder, so your config and paths stay out of the video. It then checks that the still contains the exact colours of the theme on screen, and fails if it doesn't.
-
-The `# caption:` comments in the tape are the captions. VHS ignores them; an optional helper script, private and not part of this repo, turns them into captions in the MP4 and the WebP. To use such a script, set `HOUSE_DEMO_CAPTIONS` to its absolute path. The recorder runs it with `python3` in place of `vhs`, with the tape as its only argument, and expects it to write `recorded-captioned.mp4` next to `recorded.mp4`. The script must run the tape, so that the still is written too, and write the captioned video under that name as an H.264 MP4 that keeps the BT.601 colour matrix VHS uses. Without the variable, the recorder says that the captions are missing and records with plain VHS. If the variable names a file that doesn't exist, it fails.
+- `apps/house/dev/demo-scenes.ts` is the script. `TAKES` are the VHS recordings, each a fresh house on a copy of `apps/house/recordings/samples/`, which start recording once house is ready and wait for text on screen where they can. `SHOTS` cut them into the video: the part of a take, its speed, where the camera looks, and the headline. Headlines sit over the footage on a panel of their own, never in a band around it: each goes where the scene leaves calm space, so it never covers what the scene shows. `SAMPLE_AGES` gives each sample its age, because the sidebar groups files by day. The takes wait for some of the samples' text, so change both together.
+- VHS cannot drag the mouse or change a file mid-recording, so `apps/house/dev/demo-pty.ts` runs house in a pseudo-terminal of its own. Each Ctrl+] in a take runs the take's next cue instead of reaching house. A cue is a mouse drag, sent as the reports a terminal sends, or another program's edit to a sample.
+- On Linux, house copies the dragged text to a private Xvfb display, never to your clipboard, and moves the trashed sample to the temporary home folder's trash. On macOS, house uses the system's own: the dragged text lands in your clipboard, and the trashed sample in your Trash, which needs macOS 15 or later.
+- `apps/house/dev/record-demo.ts` runs the takes. It starts house from this checkout's source, never an installed one, in a temporary folder with its own home folder, so your config and paths stay out of the video. It checks that a still contains the exact colours of the theme on screen, and fails if it doesn't. It also captures the browser preview of a sample, served by this checkout's `house serve`, in Chromium.
+- `apps/house/dev/demo-compose.ts` draws every frame in Chromium, in OpenMono from `apps/web/app/`, and encodes the files. `bun run --cwd apps/house record-demo --compose` composes the takes of the last run again, for changing `SHOTS` without recording; `HOUSE_DEMO_KEEP_FRAMES=1` also keeps the frames in `out/frames/`, for looking at them one by one.
 
 The recorder refuses any VHS version other than 2.0.1, because output changes between versions. To try another one, name it: `HOUSE_DEMO_VHS_VERSION=2.0.0 bun run record-demo`. To move to a new version, change `VHS_VERSION` in `record-demo.ts` and this section.
 
-Watch the whole video before using it. If the motion stutters, close other heavy programs and record again before changing the tape. To publish a new recording, make it with captions, copy `house-demo.webp` from `out/` over `apps/house/recordings/house-demo.webp` and commit it. Don't commit this MP4; the web page has smaller copies of its own. `README.md` loads the image from `main` by its full URL, because the same README is published to npm, so GitHub and npm show the new image only after the merge.
+Watch the whole video, and look at single frames, before using it: when house is slow to answer a key, a take's timing moves and a shot may need new times. To publish a new recording, copy the files from `out/`:
 
-The tape sets no font, so VHS uses a monospace font it finds on your machine, and the same tape can look slightly different elsewhere.
+```bash
+cd apps/house/recordings/out
+cp house-demo.webm house-demo.mp4 house-demo-poster.png ../../../web/public/
+cp house-demo.webp ..
+```
+
+Then update `DEMO_STEPS` in `apps/web/content/site.ts`, `width` and `height` there, and the MP4's codec string in `apps/web/components/demo.tsx`, if they changed (`ffprobe` shows the profile and level). Keep each video under 3 MB and the image under 5 MB. `README.md` loads the image from `main` by its full URL, because the same README is published to npm, so GitHub and npm show the new image only after the merge.
+
+The takes set no font, so VHS uses a monospace font it finds on your machine, and the same takes can look slightly different elsewhere.
 
 ## Web page
 
@@ -277,16 +286,7 @@ bun run --cwd apps/web test:preview # accessibility of out/ in Chromium; build f
 - The page describes the version on npm, not `main`: add a feature to `apps/web/content/site.ts` in the release that ships it, not in the PR that adds it, and set `RELEASED_VERSION` there to that release (the page links to the README at its tag). `apps/web/test/content.test.ts` checks the install commands against `README.md` and every key against `apps/house/src/keymap/browser.ts`.
 - The colours are opencode's tokens, house's default theme, as CSS variables with shadcn/ui's names in `apps/web/app/globals.css`. The page follows the system's dark or light setting; its toggle lasts for the visit and stores nothing.
 - The typeface is OpenMono, set in one module, `apps/web/app/font.ts`, with `next/font/local`. Its two files there are the Latin subsets of the regular and bold weights from https://openmono.com/fonts/OpenMono/ (the subset's Unicode range is in `fonts.css` there). Their licence, `apps/web/public/fonts/OpenMono/OFL.txt`, must stay with them, served at `/fonts/OpenMono/OFL.txt` (`test/accessibility.browser.ts` checks it is), and any copy or new version of the fonts must keep it, byte for byte.
-- The demo is a video in `apps/web/public/`, made from the same captioned recording as the README's image: `house-demo.webm` (VP9), `house-demo.mp4` (H.264) and a still, `house-demo-poster.png`. After recording a new demo, make all three from `out/house-demo.mp4` with the commands below, which keep the video's size and its BT.601 colour label (see `record-demo.ts`) and drop the encoder's settings from the MP4; each video should stay under 1.5 MB. Then update `DEMO_STEPS` and `recordedWith` in `content/site.ts`, and `width` and `height` there if the size changed.
-
-  ```bash
-  cd apps/house/recordings/out
-  colours="-color_range tv -colorspace smpte170m -color_primaries bt709 -color_trc bt709"
-  web=../../../web/public
-  ffmpeg -i house-demo.mp4 -map_metadata -1 -an -c:v libx264 -preset veryslow -tune animation -crf 24 -g 250 -pix_fmt yuv420p $colours -bsf:v filter_units=remove_types=6 -movflags +faststart $web/house-demo.mp4
-  ffmpeg -i house-demo.mp4 -map_metadata -1 -an -c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -cpu-used 1 -g 250 -pix_fmt yuv420p $colours $web/house-demo.webm
-  ffmpeg -ss 5 -i house-demo.mp4 -frames:v 1 -map_metadata -1 $web/house-demo-poster.png
-  ```
+- The demo is a video in `apps/web/public/`, `house-demo.webm` (VP9) and `house-demo.mp4` (H.264), with a still, `house-demo-poster.png`, all made by `bun run record-demo` (see Demo recordings). Nothing shows under the video: screen readers get `DEMO_STEPS` as its description, and a message appears there only if it cannot load.
 - No cookies, analytics, or files from other sites.
 
 ## Patterns we deliberately did not adopt
