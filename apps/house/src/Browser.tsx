@@ -1870,7 +1870,8 @@ export const Browser = ({
 		if (floatingOverlayRef.current.kind === "confirm-trash") cancelTrashConfirm()
 	})
 
-	useKeyboard((key) => {
+	/** Every key, as `useKeyboard` gets it: the key table, and the branches for the open overlay. */
+	const handleKey = (key: KeyEvent): void => {
 		// Trash confirmation: only y or Y confirms; every other key cancels and changes nothing.
 		// A terminal without bracketed paste sends pasted text as keys, all in one read, so a `y`
 		// confirms only if it came in a later read than the `D` and no key follows it in its own.
@@ -2027,7 +2028,22 @@ export const Browser = ({
 			return
 		}
 		dispatch(browserBindings, ctx, key)
-	})
+	}
+	useKeyboard((key) => handleKey(key))
+
+	/**
+	 * A dialog's `onKey`. The dialog keeps its keys until React takes it off screen, so a key in the
+	 * same read after Enter ran a command (one that may open the name prompt or the trash
+	 * confirmation) still comes here: it goes to `handleKey`, where `useKeyboard` would have sent it
+	 * without the dialog, and never to the input of the dialog that is closing.
+	 */
+	const dialogKey =
+		(kind: FloatingOverlay["kind"], handle: (key: KeyEvent) => void) =>
+		(key: KeyEvent): void => {
+			if (floatingOverlayRef.current.kind === kind) return handle(key)
+			handleKey(key)
+			key.preventDefault()
+		}
 
 	// Sidebar width is a pure function of viewport (DESIGN.md §7.1). Until
 	// persistent config (#13) lands, `preferred` is derived from viewport,
@@ -2330,7 +2346,7 @@ export const Browser = ({
 						paletteInputReadyRef.current = ready
 					}}
 					onClose={closePalette}
-					onKey={handlePaletteKey}
+					onKey={dialogKey("command-palette", handlePaletteKey)}
 				/>
 			)}
 			{promptOpen && (
@@ -2351,7 +2367,7 @@ export const Browser = ({
 					}}
 					inputEnabled={!promptSubmitting}
 					onClose={() => closePrompt(true)}
-					onKey={handlePromptKey}
+					onKey={dialogKey("prompt", handlePromptKey)}
 				/>
 			)}
 			{trashConfirm && (

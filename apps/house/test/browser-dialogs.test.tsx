@@ -333,3 +333,47 @@ describe("the Rename prompt on a short terminal", () => {
 		expect(frame()).not.toContain("│  alpha.md")
 	})
 })
+
+describe("keys in the same read after the palette runs a command", () => {
+	test("New file… then a name and Enter go to the name prompt, which creates the file", async () => {
+		await withEditor(async () => {
+			const root = makeFiles(["alpha.md", "beta.md"])
+			await open({ root, launchEditor: async () => ({ ok: true, exitCode: 0 }) })
+			await press(() => setup!.mockInput.pressKey("p", { ctrl: true }))
+			await press(() => type("new file"))
+			expect(selected()).toBe("New file…")
+			await press(() => {
+				setup!.mockInput.pressEnter()
+				type("x")
+				setup!.mockInput.pressEnter()
+			})
+
+			await waitForCondition(() => existsSync(join(root, "x.md")), "x.md")
+			expect(frame()).not.toContain(PALETTE_HINTS)
+		})
+	})
+
+	test("Move to trash… then y cancels the confirmation, as a pasted y does", async () => {
+		const root = makeFiles(["alpha.md", "beta.md"])
+		const trashed: string[] = []
+		await open({
+			root,
+			trashFile: async (path) => {
+				trashed.push(path)
+				return { ok: true }
+			},
+		})
+		await press(() => setup!.mockInput.pressKey("p", { ctrl: true }))
+		await press(() => type("trash"))
+		expect(selected()).toBe("Move to trash…")
+		await press(() => {
+			setup!.mockInput.pressEnter()
+			type("y")
+		})
+
+		expect(frame()).not.toContain("any other key cancels")
+		expect(frame()).not.toContain(PALETTE_HINTS)
+		expect(trashed).toEqual([])
+		expect(existsSync(join(root, "alpha.md"))).toBe(true)
+	})
+})
