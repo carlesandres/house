@@ -241,7 +241,7 @@ The kit and OpenTUI are pinned to exact versions. The kit depends on `@opencode/
 
 ## Demo recordings
 
-`bun run record-demo` records the demo video, a short launch film of real house footage with feature names as headlines, and writes the files the web page and `README.md` use into `apps/house/recordings/out/` (git-ignored). It takes a few minutes. You need VHS 2.0.1, an `ffmpeg` with the `libx264`, `libvpx-vp9` and `libwebp_anim` encoders on `PATH` (`ffmpeg -encoders` lists what yours has; Ubuntu 26.04's package has all three, Homebrew's formula has no libwebp), the Chromium that Playwright installs (`pnpm exec playwright install chromium` in `apps/house`), and on Linux `Xvfb`. Record on the machine you sit at, not over ssh: there house hands the copied text to the terminal and says so, and the copy take waits for the footer to say it copied.
+`bun run record-demo` records the demo video, a short launch film of real house footage with feature names as headlines, and writes the files the web page and `README.md` use into `apps/house/recordings/out/` (git-ignored). It takes a few minutes. You need VHS 2.0.1, an `ffmpeg` with the `libx264`, `libvpx-vp9` and `libwebp_anim` encoders on `PATH` (`ffmpeg -encoders` lists what yours has; Ubuntu 26.04's package has all three, Homebrew's formula has no libwebp), the Chromium that Playwright installs (`pnpm exec playwright install chromium` in `apps/house`), and on Linux `Xvfb`. Record on the machine you sit at, not over ssh: over ssh, house only hands the copied text to the terminal and its footer says so, so the copy take, which waits for `copied the selection`, fails.
 
 | File | Use |
 | --- | --- |
@@ -266,7 +266,7 @@ cp house-demo.webm house-demo.mp4 house-demo-poster.png ../../../web/public/
 cp house-demo.webp ..
 ```
 
-Then update `DEMO_STEPS` in `apps/web/content/site.ts`, and `width`, `height` and the MP4's codec string there and in `components/demo.tsx` if they changed (`ffprobe` shows the profile and level). Keep each video under 3 MB and the image under 5 MB. `README.md` loads the image from `main` by its full URL, because the same README is published to npm, so GitHub and npm show the new image only after the merge.
+Then update `DEMO_STEPS` in `apps/web/content/site.ts`, `width` and `height` there, and the MP4's codec string in `apps/web/components/demo.tsx`, if they changed (`ffprobe` shows the profile and level). Keep each video under 3 MB and the image under 5 MB. `README.md` loads the image from `main` by its full URL, because the same README is published to npm, so GitHub and npm show the new image only after the merge.
 
 The takes set no font, so VHS uses a monospace font it finds on your machine, and the same takes can look slightly different elsewhere.
 
