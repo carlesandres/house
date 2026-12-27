@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.1
+
+### Patch Changes
+
+- Dragging the mouse over the title of a window, such as the command palette or the New file and Rename prompts, no longer copies the title or closes the window. This fixes the known gap in the shared dialog, through tui-kit 0.2.1.
+- The command palette and the New file and Rename prompts now use tui-kit's shared dialog. They keep their title in the top border, stay two rows clear of the top and bottom edges of the terminal, and show their keys under a line at the bottom. Command names, key hints and messages are shortened by the room they take on screen, so wide characters such as emoji or CJK text no longer push past the edge. On a short terminal the palette's list still scrolls and the selected command stays in view. Known gap: dragging the mouse over a window's title copies the title; a tui-kit update will fix it.
+
 ## 0.18.0
 
 ### Minor Changes
