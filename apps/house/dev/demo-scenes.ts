@@ -70,6 +70,7 @@ export const TAKES: readonly Take[] = [
 			"Down@90ms 6",
 			"Sleep 1s",
 			"Ctrl+]",
+			// Only a copy to this machine's clipboard says so; over ssh, house says something else.
 			"Wait+Screen /copied the selection/",
 			"Sleep 2500ms",
 		],

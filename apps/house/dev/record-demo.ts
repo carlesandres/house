@@ -51,14 +51,27 @@ const run = (cmd: readonly string[], cwd: string, env = process.env): void => {
 	if (!result.success) throw new Error(`${cmd[0]} failed (${result.exitCode})`)
 }
 
-const checkTools = (): void => {
-	const wanted = process.env[VHS_VERSION_ENV] || VHS_VERSION
-	for (const tool of ["vhs", "ffmpeg", "ffprobe"]) {
-		if (Bun.which(tool) === null) fail(`${tool} is not on PATH (VHS must be version ${wanted})`)
+/** What composing needs: also checked before recording, which takes minutes. */
+const checkComposeTools = (): void => {
+	for (const tool of ["ffmpeg", "ffprobe"]) {
+		if (Bun.which(tool) === null) fail(`${tool} is not on PATH`)
 	}
 	if (!existsSync(chromium.executablePath())) {
-		fail("Playwright's Chromium is not installed: run pnpm exec playwright install chromium in apps/house")
+		fail(
+			"Playwright's Chromium is not installed: run pnpm exec playwright install chromium in apps/house",
+		)
 	}
+	const encoders = Bun.spawnSync(["ffmpeg", "-hide_banner", "-encoders"]).stdout.toString()
+	for (const encoder of ["libx264", "libvpx-vp9", "libwebp_anim"]) {
+		if (!new RegExp(`\\s${encoder}\\s`).test(encoders)) {
+			fail(`this ffmpeg has no ${encoder} encoder (see CONTRIBUTING.md)`)
+		}
+	}
+}
+
+const checkRecordTools = (): void => {
+	const wanted = process.env[VHS_VERSION_ENV] || VHS_VERSION
+	if (Bun.which("vhs") === null) fail(`vhs is not on PATH (it must be version ${wanted})`)
 	// Without a display, house cannot copy on Linux and its footer would say something else.
 	if (process.platform === "linux" && Bun.which("Xvfb") === null) {
 		fail("Xvfb is not on PATH: on Linux, house copies the dragged text to its display")
@@ -71,28 +84,26 @@ const checkTools = (): void => {
 				`To try another version, set ${VHS_VERSION_ENV}=<version>.`,
 		)
 	}
-	// Some ffmpeg builds lack an encoder, and the files are only made after the whole recording.
-	const encoders = Bun.spawnSync(["ffmpeg", "-hide_banner", "-encoders"]).stdout.toString()
-	for (const encoder of ["libx264", "libvpx-vp9", "libwebp_anim"]) {
-		if (!new RegExp(`\\s${encoder}\\s`).test(encoders)) {
-			fail(`this ffmpeg has no ${encoder} encoder (see CONTRIBUTING.md)`)
-		}
-	}
 }
 
 /**
  * Fixed ages, because house lists the most recently modified file first and groups files by day.
- * Each file sits at the same time of its day, no later than noon, a second apart from the next.
+ * Older files sit at noon of their day; today's at the current time, no later than noon. Files of
+ * the same day are a second apart.
  */
 const copySamples = async (notes: string): Promise<void> => {
 	await cp(join(recordings, "samples"), notes, { recursive: true })
 	const files = (await readdir(notes, { recursive: true })).filter((path) => path.endsWith(".md"))
 	const unaged = files.filter((path) => SAMPLE_AGES[path] === undefined)
 	if (unaged.length > 0) throw new Error(`no age in SAMPLE_AGES for ${unaged.join(", ")}`)
-	const midnight = new Date().setHours(0, 0, 0, 0) / 1000
-	const timeOfDay = Math.min(Date.now() / 1000 - midnight, 12 * 3600)
+	const now = new Date()
+	const noon = (days: number) =>
+		new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, 12).getTime() / 1000
+	// A minute after midnight at the earliest, so that today's files all stay in today.
+	const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000
+	const today = Math.min(noon(0), Math.max(now.getTime() / 1000, midnight + 60))
 	for (const [index, [path, days]] of Object.entries(SAMPLE_AGES).entries()) {
-		const time = midnight - days * 86_400 + timeOfDay - (index + 1)
+		const time = (days === 0 ? today : noon(days)) - (index + 1)
 		await utimes(join(notes, path), time, time)
 	}
 }
@@ -113,6 +124,8 @@ const writeHouseCommand = async (bin: string, home: string, take: string): Promi
 		[
 			"#!/bin/sh",
 			`export HOME=${shellQuote(home)} XDG_CONFIG_HOME=${shellQuote(join(home, ".config"))}`,
+			// The trash and the update check use these: they stay in the temporary home too.
+			`export XDG_DATA_HOME=${shellQuote(join(home, ".local/share"))} XDG_CACHE_HOME=${shellQuote(join(home, ".cache"))}`,
 			"export NO_UPDATE_NOTIFIER=1",
 			`exec ${bun} ${pty} ${take} ${bun} ${shellQuote(join(app, "src/index.tsx"))} "$@"`,
 			"",
@@ -259,6 +272,8 @@ const recordPreview = async (root: string): Promise<void> => {
 				...process.env,
 				HOME: home,
 				XDG_CONFIG_HOME: join(home, ".config"),
+				XDG_DATA_HOME: join(home, ".local/share"),
+				XDG_CACHE_HOME: join(home, ".cache"),
 				NO_UPDATE_NOTIFIER: "1",
 			},
 			stdout: "pipe",
@@ -315,7 +330,7 @@ const checkStillColours = (still: string): void => {
 }
 
 const record = async (): Promise<void> => {
-	checkTools()
+	checkRecordTools()
 	await rm(outDir, { recursive: true, force: true })
 	await mkdir(takesDir, { recursive: true })
 	// realpath, so house can shorten the folder to ~/notes where the temporary folder is a symlink.
@@ -336,6 +351,7 @@ const record = async (): Promise<void> => {
 }
 
 try {
+	checkComposeTools()
 	if (!process.argv.includes("--compose")) await record()
 	await compose(takesDir, outDir)
 	for (const name of OUTPUTS) {
