@@ -512,8 +512,9 @@ describe("Browser — command palette", () => {
 			setup = await renderBrowser(
 				<Browser root={files} readFile={makeReader({ "README.md": "x" })} onQuit={() => {}} />,
 				// Height must fit every empty-query row (commands + category
-				// headers + spacers), including Reload file, Rename… and Move to trash… in the File group.
-				{ width: 120, height: 45 },
+				// headers + spacers), including Reload file, Rename… and Move to trash… in the File group,
+				// plus the query and blank rows, the dialog's border, rule and hints, and its 2-row margins.
+				{ width: 120, height: 47 },
 			)
 		})
 		await stepFrame(setup!.renderOnce)

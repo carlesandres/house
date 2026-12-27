@@ -1,16 +1,18 @@
 /**
- * PromptModal — centered overlay for a single-line prompt.
+ * PromptModal — the window for a single-line prompt, on tui-kit's `Dialog`.
  *
- * Render-only: Browser owns the value, status messages, and keyboard.
- * Overlay grammar matches CommandPalette (scrim + bordered box).
+ * Render-only: Browser owns the value, status messages, and keys: the dialog hands each key to
+ * `onKey`, and Esc to `onClose`.
  * Optional `context` shows an Action Target path (Rename) under the title.
  *
  * ADR: Basename Rename via reused PromptModal
  * See: docs/adr/0003-rename-basename-prompt.md
  */
 
-import { ModalFrame } from "./ModalFrame.tsx"
+import { Dialog, truncateText } from "@carlesandres/tui-kit"
+import type { KeyEvent } from "@opentui/core"
 import { dialogColors } from "./theme/colors.ts"
+import { DIALOG_CONTENT_INSET, dialogContentRows, dialogWidth } from "./ui/dialog.ts"
 import { middleTruncate } from "./ui/middleTruncate.ts"
 import { PromptRow } from "./PromptRow.tsx"
 
@@ -34,26 +36,8 @@ export interface PromptModalProps {
 	readonly onQueryChange: (value: string) => void
 	readonly onInputReady?: (ready: boolean) => void
 	readonly inputEnabled?: boolean
-}
-
-const PromptStatusLine = ({
-	kind,
-	text,
-	width,
-}: {
-	readonly kind: PromptStatusKind
-	readonly text: string
-	readonly width: number
-}) => {
-	const content = text.length <= width ? text : text.slice(0, Math.max(0, width - 1)) + "…"
-	return (
-		<text
-			selectable={false}
-			wrapMode="none"
-			content={content}
-			style={{ fg: dialogColors().text.feedback[kind].base }}
-		/>
-	)
+	readonly onClose: () => void
+	readonly onKey: (key: KeyEvent) => void
 }
 
 export const PromptModal = ({
@@ -68,31 +52,33 @@ export const PromptModal = ({
 	onQueryChange,
 	onInputReady,
 	inputEnabled = true,
+	onClose,
+	onKey,
 }: PromptModalProps) => {
 	const theme = dialogColors()
-	const overlayWidth = Math.min(viewportWidth - 4, 64)
+	const width = dialogWidth(viewportWidth)
+	const rowWidth = width - DIALOG_CONTENT_INSET
 	const statusLines = status?.lines ?? []
-	const statusHeight = Math.max(1, statusLines.length)
-	const contextHeight = context !== undefined && context.length > 0 ? 1 : 0
-	const overlayHeight = 2 + contextHeight + 1 + statusHeight + 1
-	const rowWidth = Math.max(4, overlayWidth - 4)
-
-	const fit = (s: string, width: number): string =>
-		s.length === width
-			? s
-			: s.length > width
-				? s.slice(0, Math.max(0, width - 1)) + "…"
-				: s + " ".repeat(width - s.length)
+	// The dialog cuts what doesn't fit at the bottom; with room for one row only, the path goes so
+	// that the name field stays.
+	const showContext =
+		context !== undefined && context.length > 0 && dialogContentRows(viewportHeight) >= 2
 
 	return (
-		<ModalFrame
+		<Dialog
 			title={title}
-			width={overlayWidth}
-			height={overlayHeight}
-			viewportWidth={viewportWidth}
-			viewportHeight={viewportHeight}
+			titlePosition="border"
+			width={width}
+			hints={
+				<text selectable={false} wrapMode="none" fg={theme.text.muted}>
+					{truncateText(hints, rowWidth)}
+				</text>
+			}
+			onClose={onClose}
+			onKey={onKey}
 		>
-			{context !== undefined && context.length > 0 && (
+			{showContext && (
+				// The end of a path is the file's name, so it is shortened in the middle.
 				<text
 					selectable={false}
 					wrapMode="none"
@@ -114,15 +100,15 @@ export const PromptModal = ({
 				<text selectable={false} content=" " />
 			) : (
 				statusLines.map((line, i) => (
-					<PromptStatusLine key={i} kind={status.kind} text={line} width={rowWidth} />
+					<text
+						selectable={false}
+						key={i}
+						wrapMode="none"
+						content={truncateText(line, rowWidth)}
+						style={{ fg: theme.text.feedback[status.kind].base }}
+					/>
 				))
 			)}
-			<text
-				selectable={false}
-				wrapMode="none"
-				content={fit(hints, rowWidth)}
-				style={{ fg: theme.text.muted }}
-			/>
-		</ModalFrame>
+		</Dialog>
 	)
 }

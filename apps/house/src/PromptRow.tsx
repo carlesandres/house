@@ -4,12 +4,12 @@
  *
  * While editing, the body is OpenTUI `<input>` so left/right/home/end and
  * in-place insert/delete work. Overlay chords (Esc, Enter, Up/Down, ctrl+p, ctrl+c)
- * stay in Browser's useKeyboard branch and call preventDefault.
+ * stay in Browser, which calls preventDefault on them.
  *
  * Idle / applied filter state stays render-only text (no native input).
  */
 
-import type { ResolvedTheme } from "@carlesandres/tui-kit"
+import { type ResolvedTheme, truncateText } from "@carlesandres/tui-kit"
 import { useLayoutEffect } from "react"
 import { colors } from "./theme/colors.ts"
 
@@ -77,7 +77,7 @@ export const PromptRow = ({
 
 	const rawBody = query.length > 0 ? query : placeholder
 	const bodyFg = query.length > 0 ? fieldFg : theme.text.muted
-	const body = rawBody.length <= bodyBudget ? rawBody : rawBody.slice(0, bodyBudget - 1) + "…"
+	const body = truncateText(rawBody, bodyBudget)
 
 	return (
 		<text selectable={false} wrapMode="none">

@@ -279,7 +279,7 @@ Choose a token by what it means, never by which one looks closest. Do not read `
 
 V2 has no token for three things, so house uses the nearest meaning:
 
-- **The layer that dims the page behind a dialog** is `background.base`, partly see-through (`scrimColor()`).
+- **The layer that dims the page behind a dialog** is `background.base`, partly see-through. tui-kit's `Dialog` draws it for the command palette and the name prompts, and `scrimColor()` gives it to the trash confirmation.
 - **The border of the scan warning popover** is `text.feedback.warning`, because V2 has a single border colour.
 - **A muted text colour on the focused row**: the row uses one text colour.
 
@@ -307,6 +307,8 @@ Layer priority is intentionally simple:
 3. Floating popovers: compact status/details panels.
 4. Modal overlays: command palette, name prompts (New file / Rename), the trash confirmation, and future help modals.
 5. Future blocking overlays: fatal/error recovery flows, if needed.
+
+**Keys in the palette and the name prompts.** Both are tui-kit's `Dialog`, with the title in the top border. While one is on screen it takes every key except ctrl+c before house's `useKeyboard` and anything focused behind it, and hands each to its `onKey` (Browser's `handlePaletteKey` or `handlePromptKey`), then to Esc, then to its input. So no key typed into it reaches a house shortcut or the panes. Keys that arrive in the same read as the key that opened it (`ctrl+p`, `N`, `R`) come before the dialog is listening; `useKeyboard` passes them to the same handler and stops them there. ctrl+c reaches `useKeyboard` too, and does nothing while one is open. Until the input has focus, the handler itself types into the query and deletes from it. While a create or rename runs, every key but Esc is ignored; Esc closes the prompt and the result comes as a Notice.
 
 Because only one floating overlay is rendered at a time, the layer list is a policy guide rather than a stack allocator. If a future feature truly needs nested floating surfaces, add that feature deliberately with tests for render order, keyboard ownership, and dismissal. Do not let unrelated components each manage their own independent `open` boolean.
 
@@ -362,7 +364,7 @@ Selecting the Reader File again, running Open file on it, or pressing `r` loads 
 
 House captures the mouse, so the terminal's own selection never sees a drag. OpenTUI 0.9.17 highlights a drag and emits a `selection` event on release, but never copies: the Browser copies the selected text on that event (HOU-311). The highlight stays after copying. A plain click, or a drag that selects nothing or only blank cells, copies nothing and shows nothing.
 
-- **Only the reader is a source.** The text of the Reader (front matter and Markdown body, its empty state and its load error) is selectable; every other `<text>` and `<input>` sets OpenTUI's `selectable={false}`: the header, the sidebar (in `packages/ui` too), the footer, the palette, the prompts, the confirmation and the status popover. A drag that starts there selects nothing; a drag from the reader into them highlights and copies only the reader's text. New text outside the reader needs `selectable={false}` as well.
+- **Only the reader is a source.** The text of the Reader (front matter and Markdown body, its empty state and its load error) is selectable; every other `<text>` and `<input>` sets OpenTUI's `selectable={false}`: the header, the sidebar (in `packages/ui` too), the footer, the palette, the prompts, the confirmation and the status popover. A drag that starts there selects nothing; a drag from the reader into them highlights and copies only the reader's text. New text outside the reader needs `selectable={false}` as well. One exception house can't fix itself: tui-kit 0.2.0's `Dialog` draws the title of the palette and the name prompts as selectable text, so a drag over it copies the title and the Notice closes the window. A `test.failing` in `apps/house/test/browser-copy-selection.test.tsx` marks it until a kit release fixes it.
 - **One path for every copy.** The selection and the palette's **Copy file contents** both go through `apps/house/src/io/clipboard.ts`, OpenTUI's `createClipboard` with `createHostClipboard` and `createRendererClipboardAdapter`, and the destination `best-available`. On a local terminal it writes to the clipboard of the machine through OpenTUI's native library (the pasteboard on macOS; Wayland or X11 on Linux, with no `wl-copy` or `xclip`), and falls back to OSC 52 when that clipboard is missing or fails; a write that times out does not fall back and is a failed copy. On a remote terminal (OpenTUI sees `SSH_TTY`, `SSH_CONNECTION` or `SSH_CLIENT`) it sends only OSC 52, so the text reaches the computer the user sits at, never the remote machine's clipboard. Under tmux, OpenTUI wraps OSC 52 for passthrough, so it gets out only with tmux's `allow-passthrough on` (README). The service starts on the first copy and lives until house exits, because on Linux the process that copied serves the text to other apps.
 - **Notices.** The machine's clipboard took it: Success Notice `copied <what>`. Only the terminal got it, which never confirms: Success Notice `asked the terminal to copy <what>`, which claims no more than house knows. Neither: Error Notice `copy failed: no clipboard available`, in fixed words, never raw error output. `<what>` is `the selection` or the file's path.
 - **Known limit.** OpenTUI joins the selected blocks with one line break and drops the blank lines between them, which are layout gaps, not text. House does not rebuild the text itself.
@@ -422,7 +424,9 @@ apps/house/src/
 ├── serve/                 browser-preview shell, loopback server, reload, embedded assets
 ├── Browser.tsx            orchestration, focus, immediate filter input, reader, overlays
 ├── commands/              palette commands: KeyBinding[] plus palette-only commands
-├── CommandPalette.tsx     searchable command palette (replaces the v1 help overlay)
+├── CommandPalette.tsx     searchable command palette on tui-kit's `Dialog` (replaces the v1 help overlay)
+├── PromptModal.tsx        the New file and Rename prompt on tui-kit's `Dialog`
+├── ui/dialog.ts           width, content rows and cell fitting shared by those two windows
 └── index.tsx              entry: parseArgv → a command (`house serve`, `house upgrade`) or resolve root/query (and `house open`'s file) → <Browser>
 ```
 
@@ -561,6 +565,11 @@ Inline `// TODO(revisit: <topic>)` markers in the code point here from the relev
   - What it is: per-view keymaps that compose via `Keymap.scope(predicate)` so modal bindings stack on top of base bindings without giant if/else routing in one handler.
   - Why deferred: routing-by-state in our single `useKeyboard` is still readable, and the current overlay fix is state coordination rather than full key-routing composition.
   - Trigger: when the third overlay surface lands, OR when the focus-routing `if` chain in `Browser.tsx` gets uncomfortable to read.
+
+- **Scrolling inside the shared dialog**
+  - What it is: the command palette shows its list in tui-kit's `Dialog`, which cuts content that doesn't fit and doesn't scroll (tui-kit 0.2.0). House works out how many rows the dialog leaves (`dialogContentRows` in `apps/house/src/ui/dialog.ts`, a copy of the kit's sizing rule) and shows the slice of the list around the selected command. On a terminal with room for one row, the query moves into the title so the selected command stays.
+  - Why deferred: scrolling belongs in the kit (TUI-28), and until then the palette must keep its selected row on screen.
+  - Trigger: a tui-kit release whose `Dialog` scrolls its content and keeps a chosen row in view, or tells the app how many rows it has. Then drop `dialogContentRows` and the palette's own windowing.
 
 - **User-configurable sidebar width**
   - What it is: a setting (CLI flag and/or config file) that overrides the sidebar width heuristic. Power users with strong layout preferences want this; the heuristic alone won't satisfy everyone.
