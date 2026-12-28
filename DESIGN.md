@@ -598,3 +598,5 @@ Inline `// TODO(revisit: <topic>)` markers in the code point here from the relev
 - opentui — https://github.com/anomalyco/opentui (rendering core; in `reference/opentui/`)
 - Effect — https://effect.website
 - remark / mdast — https://github.com/remarkjs/remark
+
+<!-- HOU-328 proof: docs-only change. Do not merge. -->
