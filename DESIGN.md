@@ -16,7 +16,7 @@ It is explicitly **not** glow rewritten in TypeScript: glow's center of gravity 
 - Take full advantage of `opentui`'s layout primitives — typographic, whitespace-rich presentation rather than the dense terminal aesthetic glow inherits from its rendering stack.
 - Provide a foundation that can grow into a documentation explorer (cross-file navigation, search) without architectural rework.
 - Serve as a learning vehicle for [Effect](https://effect.website) — the author has not used it before and wants to build production familiarity with it on a realistic but bounded codebase. In practice Effect ended up in only a few files, and the Effect architecture once planned (§9.3) was not adopted; see §8.
-- **Show it running.** house has its own web page and a demo video, and the video appears both on that page and near the top of the GitHub README. We record it with [VHS](https://github.com/charmbracelet/vhs), on its newest release whenever possible, in true colour so the themes look as they do in the terminal.
+- **Show it running.** house has its own web page with a demo video of the real app, and near the top of the README a smaller looping image of the same video. `CONTRIBUTING.md` ("Demo recordings") says how to record it with VHS and publish it.
 
 ## 3. Non-Goals
 
