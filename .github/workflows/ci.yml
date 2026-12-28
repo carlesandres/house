@@ -52,13 +52,44 @@ jobs:
             echo "> [!WARNING]"$'\n'"> ${message}" >> "${GITHUB_STEP_SUMMARY}"
           fi
 
+  # On a pull request, says whether it changes anything but docs. Only "code=false" skips work: the
+  # jobs below skip their slow steps, and opentui-native doesn't run. Any other result, a failure
+  # or no run at all (push, workflow_dispatch, the version pull request) runs everything. The list
+  # is of paths no test, build or release reads: README.md, .changeset/, the changelogs, test
+  # fixtures and .github/pull_request_template.md (check-pr-pictures.test.ts) are not on it.
+  # --no-renames lists both ends of a move, so moving a file into docs/ still counts as code.
+  changes:
+    if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Look for changes outside the docs
+        id: diff
+        run: |
+          set -euo pipefail
+          changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+          docs='^(docs/.+|plans/.+|AGENTS\.md|CONTEXT\.md|CONTRIBUTING\.md|DESIGN\.md|\.agents/skills/.+\.md)$'
+          if [ -n "${changed}" ] && ! grep -Evq "${docs}" <<< "${changed}"; then
+            echo "Only docs changed: the jobs below skip their slow steps."
+            echo "code=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "code=true" >> "${GITHUB_OUTPUT}"
+          fi
+
   # Runs only on the version pull request, which changes nothing but release files. Its result decides
   # what the jobs below do. "skipped" means any other run: they do their full work. "success" means
   # they skip that work, because it runs on the merged commit before release.yml tags it. On any
   # other result they fail. A fork's branch with the same name gets "skipped", so the full work.
   # A skipped matrix job reports one check under its plain name, not the names main's ruleset
   # requires, and a skipped job has no result for release-status to mirror. So the jobs behind the
-  # required checks always run, and skip their steps.
+  # required checks always run, and skip their steps. A docs-only pull request (see changes) skips
+  # the same steps, the same way.
   version-pr-scope:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref_name == 'changeset-release/main') ||
@@ -110,8 +141,10 @@ jobs:
   # the two in step.
   opentui-native:
     name: opentui-native ${{ matrix.target }}
-    needs: version-pr-scope
-    if: ${{ !cancelled() && needs.version-pr-scope.result == 'skipped' }}
+    needs: [version-pr-scope, changes]
+    if: >-
+      ${{ !cancelled() && needs.version-pr-scope.result == 'skipped' &&
+        needs.changes.outputs.code != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -176,7 +209,7 @@ jobs:
           retention-days: 7
 
   check:
-    needs: [version-pr-scope, opentui-native]
+    needs: [version-pr-scope, changes, opentui-native]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -191,48 +224,51 @@ jobs:
             exit 1
           fi
           echo "Version pull request: skipping the other steps. They run on the merged commit."
+      - name: Note that only docs changed
+        if: needs.changes.outputs.code == 'false'
+        run: echo "Only docs changed, so the other steps are skipped."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: pnpm install --frozen-lockfile
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - name: Audit shipped dependencies
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         env:
           HOUSE_AUDIT_BLOCKING: ${{ env.VERSION_COMMIT }}
         run: bun run --cwd apps/house audit:shipped
       - run: bun run typecheck
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run lint
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run format:check
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run test
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: pnpm exec playwright install --with-deps chromium
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         working-directory: apps/house
       - run: bun run test:preview
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run test:pty
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run verify:github
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - name: Download the OpenTUI native library
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opentui-native-linux-x64
           path: ${{ runner.temp }}/opentui-native-download
       - name: Check the OpenTUI native library's hash and unpack it
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         env:
           OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs.sha256-linux-x64 }}
           TARGET: linux-x64
@@ -240,13 +276,13 @@ jobs:
           sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
             "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - run: bun run build:standalone
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run --cwd apps/house smoke:preview:artifact standalone
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run --cwd apps/house smoke:file-navigator:standalone
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run npm:pack
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - name: Upload main npm package
         if: env.VERSION_COMMIT == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -256,7 +292,7 @@ jobs:
           if-no-files-found: error
 
   npm-install-smoke:
-    needs: [version-pr-scope, opentui-native]
+    needs: [version-pr-scope, changes, opentui-native]
     # Runs, and fails, when opentui-native fails: a skipped job would pass as a required check.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -277,30 +313,33 @@ jobs:
             exit 1
           fi
           echo "Version pull request: skipping the other steps. They run on the merged commit."
+      - name: Note that only docs changed
+        if: needs.changes.outputs.code == 'false'
+        run: echo "Only docs changed, so the other steps are skipped."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           node-version: 26
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: pnpm install --frozen-lockfile
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - name: Download the OpenTUI native library
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opentui-native-linux-x64
           path: ${{ runner.temp }}/opentui-native-download
       - name: Check the OpenTUI native library's hash and unpack it
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         env:
           OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs.sha256-linux-x64 }}
           TARGET: linux-x64
@@ -308,7 +347,7 @@ jobs:
           sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
             "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - name: Build npm tarball
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         run: |
           bun run build:standalone linux-x64
           bun run build:npm-packages linux-x64
@@ -317,11 +356,11 @@ jobs:
           npm pack ./apps/house/dist/npm/main --pack-destination .
       # Build with the repo's Node, then install and run with the Node under test.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           node-version: ${{ matrix.node-version }}
       - name: Enforce engine compatibility
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         env:
           NODE_UNDER_TEST: ${{ matrix.node-version }}
         run: |
@@ -331,7 +370,7 @@ jobs:
           esac
           npm config set engine-strict true
       - name: Global install smoke test from tarball
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         run: |
           version="$(node -p "require('./apps/house/package.json').version")"
           npm install -g \
@@ -347,10 +386,11 @@ jobs:
 
   # Same targets and runners as publish.yml's build-binary, so a binary that breaks on one
   # platform fails the pull request, or at the latest the version commit before it is tagged.
-  # On the version pull request no step needs the target's own runner, so a Linux one reports.
+  # On the version pull request or a docs-only one no step needs the target's own runner, so a Linux
+  # one reports.
   target-smoke:
     name: smoke ${{ matrix.target }}
-    needs: [version-pr-scope, opentui-native]
+    needs: [version-pr-scope, changes, opentui-native]
     # Runs, and fails, when opentui-native fails: a skipped job would pass as a required check.
     if: ${{ !cancelled() }}
     strategy:
@@ -365,7 +405,9 @@ jobs:
             runner: ubuntu-24.04-arm
           - target: linux-x64
             runner: ubuntu-24.04
-    runs-on: ${{ needs.version-pr-scope.result == 'skipped' && matrix.runner || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false' &&
+        matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Require the scope check on the version pull request
@@ -378,30 +420,33 @@ jobs:
             exit 1
           fi
           echo "Version pull request: skipping the other steps. They run on the merged commit."
+      - name: Note that only docs changed
+        if: needs.changes.outputs.code == 'false'
+        run: echo "Only docs changed, so the other steps are skipped."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           node-version: 26
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         with:
           bun-version-file: .bun-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: pnpm install --frozen-lockfile
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - name: Download the OpenTUI native library
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opentui-native-${{ matrix.target }}
           path: ${{ runner.temp }}/opentui-native-download
       - name: Check the OpenTUI native library's hash and unpack it
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         env:
           OPENTUI_NATIVE_SHA256: ${{ needs.opentui-native.outputs[format('sha256-{0}', matrix.target)] }}
           TARGET: ${{ matrix.target }}
@@ -409,16 +454,16 @@ jobs:
           sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \
             "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"
       - run: bun run build:standalone ${{ matrix.target }}
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - name: Run TUI startup and File Navigator mutation smoke on the standalone binary
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         run: bun run --cwd apps/house smoke:file-navigator:standalone
       - run: bun run build:npm-packages ${{ matrix.target }}
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - run: bun run build:npm-main
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
       - name: Install the npm tarballs and run the same smoke on the installed house
-        if: needs.version-pr-scope.result == 'skipped'
+        if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'
         run: bun run --cwd apps/house smoke:file-navigator:installed
       - name: Upload npm binary package
         if: env.VERSION_COMMIT == 'true'
