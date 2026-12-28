@@ -226,6 +226,7 @@ const releaseJobs = () =>
 
 type CiJob = WorkflowJob & {
 	needs?: string | string[]
+	outputs?: Record<string, string>
 	uses?: string
 	with?: Record<string, string>
 	secrets?: unknown
@@ -247,8 +248,9 @@ const requiredChecks = [
 ]
 const requiredJobs = ["check", "npm-install-smoke", "target-smoke"]
 
-// True in every run except the version pull request's.
-const fullRun = "needs.version-pr-scope.result == 'skipped'"
+// True in every run except the version pull request's and a docs-only pull request's.
+const fullRun =
+	"needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'"
 
 const oneLine = (expression?: string) => expression?.replace(/\s+/g, " ").trim()
 
@@ -469,6 +471,42 @@ const runScopeCheck = (change: (repo: ReturnType<typeof createReleaseRepo>) => v
 		).run!
 		const result = Bun.spawnSync(["bash", "-c", run], { cwd: repo })
 		return { exitCode: result.exitCode, stdout: result.stdout.toString() }
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+// Runs ci.yml's changes step on a pull request's merge commit, made by `change` on top of a base
+// with a few files. Returns the step's exit code and what it wrote to $GITHUB_OUTPUT.
+const runChangesStep = (change: (git: (...args: string[]) => void, repo: string) => void) => {
+	const dir = mkdtempSync(join(tmpdir(), "house-ci-changes-"))
+	try {
+		const repo = join(dir, "repo")
+		const output = join(dir, "output")
+		mkdirSync(join(repo, "apps/house/src"), { recursive: true })
+		mkdirSync(join(repo, "docs"))
+		for (const path of ["DESIGN.md", "README.md", "docs/a.md", "apps/house/src/a.ts"])
+			writeFileSync(join(repo, path), `${path}\n`)
+		const git = (...args: string[]) => {
+			const result = Bun.spawnSync(
+				["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+				{ cwd: repo },
+			)
+			if (result.exitCode !== 0) throw new Error(result.stderr.toString())
+		}
+		git("init", "-q")
+		git("add", "--all")
+		git("commit", "-q", "--no-verify", "-m", "base")
+		change(git, repo)
+		git("add", "--all")
+		git("commit", "-q", "--no-verify", "--allow-empty", "-m", "change")
+		writeFileSync(output, "")
+		const step = stepNamed(ciJobs().changes!, "Look for changes outside the docs")
+		const result = Bun.spawnSync(["bash", "-c", step.run!], {
+			cwd: repo,
+			env: { ...process.env, GITHUB_OUTPUT: output },
+		})
+		return { exitCode: result.exitCode, output: readFileSync(output, "utf8") }
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}
@@ -1100,12 +1138,12 @@ describe("release", () => {
 		const matrix = smoke.strategy.matrix.include
 		expect(matrix.map((entry) => entry.target)).toEqual(releaseTargets.map((target) => target.id))
 		expect(matrix).toEqual(publish.jobs["build-binary"]!.strategy.matrix.include)
-		expect(smoke["runs-on"]).toBe(`\${{ ${fullRun} && matrix.runner || 'ubuntu-latest' }}`)
+		expect(oneLine(smoke["runs-on"])).toBe(`\${{ ${fullRun} && matrix.runner || 'ubuntu-latest' }}`)
 		// Runs when opentui-native fails, so the required check fails instead of passing as skipped.
 		expect(smoke.if).toBe("${{ !cancelled() }}")
 		expect(smoke["continue-on-error"]).toBeUndefined()
 		expect(smoke.steps.filter((step) => "continue-on-error" in step)).toEqual([])
-		expect(smoke.steps.slice(1).flatMap((step) => step.run ?? [])).toEqual([
+		expect(smoke.steps.slice(2).flatMap((step) => step.run ?? [])).toEqual([
 			"pnpm install --frozen-lockfile",
 			'sh apps/house/dev/ci-unpack-opentui-native.sh "${TARGET}" \\\n' +
 				'  "${RUNNER_TEMP}/opentui-native-download/opentui-native-${TARGET}.tar"\n',
@@ -1130,6 +1168,65 @@ describe("release", () => {
 		expect(step.slice(0, step.indexOf("run:"))).not.toContain("continue-on-error")
 	})
 
+	test("skips the slow work only on a pull request that changes nothing but docs", () => {
+		const job = ciJobs().changes!
+		// Never on a push, workflow_dispatch or the version pull request: no output runs everything.
+		expect(job.if).toBe(
+			"github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'",
+		)
+		expect(job.outputs).toEqual({ code: "${{ steps.diff.outputs.code }}" })
+
+		const write = (repo: string, path: string) => {
+			mkdirSync(join(repo, path, ".."), { recursive: true })
+			writeFileSync(join(repo, path), "changed\n")
+		}
+		const writing =
+			(...paths: string[]) =>
+			(_: unknown, repo: string) => {
+				for (const path of paths) write(repo, path)
+			}
+		const docsOnly = { exitCode: 0, output: "code=false\n" }
+		const code = { exitCode: 0, output: "code=true\n" }
+
+		const docs = [
+			"DESIGN.md",
+			"AGENTS.md",
+			"CONTEXT.md",
+			"CONTRIBUTING.md",
+			"docs/a.md",
+			"docs/adr/0009-new.md",
+			"plans/010-next.md",
+			".agents/skills/release-house/SKILL.md",
+		]
+		for (const path of docs) expect([path, runChangesStep(writing(path))]).toEqual([path, docsOnly])
+		expect(runChangesStep(writing(...docs))).toEqual(docsOnly)
+		expect(runChangesStep((git) => git("rm", "-q", "docs/a.md"))).toEqual(docsOnly)
+
+		// Markdown that tests, builds or the release read, and paths that only look like docs.
+		const notDocs = [
+			"README.md",
+			"CHANGELOG.md",
+			"apps/house/CHANGELOG.md",
+			".changeset/new-thing.md",
+			".github/pull_request_template.md",
+			"apps/house/test/fixtures/a.md",
+			"apps/house/docs/a.md",
+			"plans",
+			"DESIGN.md.ts",
+			".agents/skills/release-house/run.sh",
+			"apps/house/src/a.ts",
+		]
+		for (const path of notDocs) expect([path, runChangesStep(writing(path))]).toEqual([path, code])
+		expect(runChangesStep(writing("DESIGN.md", "apps/house/src/a.ts"))).toEqual(code)
+		// A move into docs/ also deletes the file it moved.
+		expect(runChangesStep((git) => git("mv", "apps/house/src/a.ts", "docs/a.ts"))).toEqual(code)
+		expect(runChangesStep(() => {})).toEqual(code)
+		// A diff that fails writes no output, so everything runs.
+		const lonely = runChangesStep((git) => git("checkout", "-q", "--orphan", "lonely"))
+		expect(lonely.exitCode).not.toBe(0)
+		expect(lonely.output).toBe("")
+	})
+
 	test("runs every required check's job on the version pull request, with its work skipped", () => {
 		const jobs = ciJobs()
 		// Dispatched, or a pull request from this repo: a fork's branch of that name gets the full run.
@@ -1138,7 +1235,8 @@ describe("release", () => {
 				"(github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && " +
 				"github.event.pull_request.head.repo.full_name == github.repository)",
 		)
-		expect(jobs["opentui-native"]!.if).toBe(`\${{ !cancelled() && ${fullRun} }}`)
+		expect(oneLine(jobs["opentui-native"]!.if)).toBe(`\${{ !cancelled() && ${fullRun} }}`)
+		expect(jobs["opentui-native"]!.needs).toEqual(["version-pr-scope", "changes"])
 
 		// The names the jobs report under, matrix included.
 		expect(requiredJobs.map((id) => jobs[id]!.name)).toEqual([
@@ -1157,8 +1255,10 @@ describe("release", () => {
 		for (const id of requiredJobs) {
 			const job = jobs[id]!
 			expect([id, job.if]).toEqual([id, "${{ !cancelled() }}"])
-			expect([id, job.needs]).toEqual([id, ["version-pr-scope", "opentui-native"]])
-			const [gate, ...work] = job.steps
+			expect([id, job.needs]).toEqual([id, ["version-pr-scope", "changes", "opentui-native"]])
+			const [gate, docsNote, ...work] = job.steps
+			expect([id, docsNote!.if]).toEqual([id, "needs.changes.outputs.code == 'false'"])
+			expect([id, docsNote!.uses]).toEqual([id, undefined])
 			expect(gate!.if).toBe("needs.version-pr-scope.result != 'skipped'")
 			const result = (scope: string) =>
 				Bun.spawnSync(["bash", "-c", gate!.run!], {

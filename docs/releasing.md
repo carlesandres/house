@@ -20,7 +20,7 @@ CI on the merged version commit is the release gate: `release.yml`'s `release` j
 
 ## Rules for editing the release workflows
 
-- In `ci.yml`, the jobs behind the required checks (`check`, `npm-install-smoke`, `target-smoke`) always run, and on the version pull request they skip their steps one by one. Give every step you add to them `if: needs.version-pr-scope.result == 'skipped'`. Never skip one of these jobs with a job-level `if:`: a skipped matrix job reports one check under its plain name, not the names the ruleset requires. `release.test.ts` checks this.
+- In `ci.yml`, the jobs behind the required checks (`check`, `npm-install-smoke`, `target-smoke`) always run, and on the version pull request and on a pull request that changes only docs they skip their steps one by one. Give every step you add to them `if: needs.version-pr-scope.result == 'skipped' && needs.changes.outputs.code != 'false'`. Never skip one of these jobs with a job-level `if:`: a skipped matrix job reports one check under its plain name, not the names the ruleset requires. `release.test.ts` checks this.
 - When `main`'s required checks change, update `RELEASE_REQUIRED_CHECKS` in `ci.yml` too, or version pull requests stay blocked.
 - In `release.yml`, only the `version` job installs dependencies and runs the Changesets CLI, and its token has no `actions` permission, so dependency code there can't dispatch `publish.yml`. No `release.yml` job has `id-token`, so none can publish to npm.
 - The `release` job refuses a version set by any commit other than the version pull request's ("chore: version packages"). That subject check catches an accidental version bump, not a determined committer.
