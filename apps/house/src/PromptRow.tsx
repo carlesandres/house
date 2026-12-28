@@ -4,15 +4,18 @@
  *
  * While editing, the body is OpenTUI `<input>` so left/right/home/end and
  * in-place insert/delete work. Overlay chords (Esc, Enter, Up/Down, ctrl+p, ctrl+c)
- * stay in Browser's useKeyboard branch and call preventDefault.
+ * stay in Browser, which calls preventDefault on them.
  *
  * Idle / applied filter state stays render-only text (no native input).
  */
 
+import { type ResolvedTheme, truncateText } from "@carlesandres/tui-kit"
 import { useLayoutEffect } from "react"
 import { colors } from "./theme/colors.ts"
 
 export interface PromptRowProps {
+	/** Tokens of the surface the row sits on. Defaults to the page. */
+	readonly theme?: ResolvedTheme
 	readonly query: string
 	/** True while the input is focused — uses OpenTUI `<input>` for editing. */
 	readonly editing: boolean
@@ -31,6 +34,7 @@ export interface PromptRowProps {
 const PREFIX = "> "
 
 export const PromptRow = ({
+	theme = colors,
 	query,
 	editing,
 	placeholder = "",
@@ -40,7 +44,7 @@ export const PromptRow = ({
 	onEditingReady,
 }: PromptRowProps) => {
 	const bodyBudget = Math.max(1, width - PREFIX.length)
-	const prefixFg = editing ? colors.secondary : colors.primary
+	const fieldFg = theme.text.formfield[editing ? "focused" : "base"]
 
 	useLayoutEffect(() => {
 		onEditingReady?.(editing)
@@ -50,20 +54,21 @@ export const PromptRow = ({
 	if (editing) {
 		return (
 			<box style={{ flexDirection: "row", width, height: 1, flexShrink: 0 }}>
-				<text wrapMode="none">
-					<span style={{ fg: prefixFg }}>{PREFIX}</span>
+				<text selectable={false} wrapMode="none">
+					<span style={{ fg: fieldFg }}>{PREFIX}</span>
 				</text>
 				<input
+					selectable={false}
 					focused
 					value={query}
 					placeholder={showPlaceholderWhileEditing ? placeholder : ""}
 					{...(onInput === undefined ? {} : { onInput })}
 					backgroundColor="transparent"
 					focusedBackgroundColor="transparent"
-					textColor={colors.primary}
-					focusedTextColor={colors.primary}
-					cursorColor={colors.primary}
-					placeholderColor={colors.textMuted}
+					textColor={fieldFg}
+					focusedTextColor={fieldFg}
+					cursorColor={fieldFg}
+					placeholderColor={theme.text.muted}
 					width={bodyBudget}
 				/>
 			</box>
@@ -71,12 +76,12 @@ export const PromptRow = ({
 	}
 
 	const rawBody = query.length > 0 ? query : placeholder
-	const bodyFg = query.length > 0 ? colors.text : colors.textMuted
-	const body = rawBody.length <= bodyBudget ? rawBody : rawBody.slice(0, bodyBudget - 1) + "…"
+	const bodyFg = query.length > 0 ? fieldFg : theme.text.muted
+	const body = truncateText(rawBody, bodyBudget)
 
 	return (
-		<text wrapMode="none">
-			<span style={{ fg: prefixFg }}>{PREFIX}</span>
+		<text selectable={false} wrapMode="none">
+			<span style={{ fg: fieldFg }}>{PREFIX}</span>
 			<span style={{ fg: bodyFg }}>{body}</span>
 		</text>
 	)

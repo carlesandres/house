@@ -7,7 +7,6 @@
 		"build:npm-main": "turbo run build:npm-main --filter=@carlesandres/house",
 		"build:npm-packages": "turbo run build:npm-packages --filter=@carlesandres/house --",
 		"build:standalone": "turbo run build:standalone --filter=@carlesandres/house --",
-		"build:themes": "turbo run build:themes --filter=@carlesandres/house --",
 		"changeset": "changeset",
 		"dev": "bun run --cwd apps/house dev",
 		"format": "turbo run format",
@@ -18,14 +17,14 @@
 		"repro:pty-codeblocks": "turbo run repro:pty-codeblocks --filter=@carlesandres/house --",
 		"start": "bun run --cwd apps/house start",
 		"test": "turbo run test --concurrency=1",
-		"test:preview": "turbo run test:preview --filter=@carlesandres/house",
+		"test:preview": "turbo run test:preview --filter=@carlesandres/house --filter=@house/web",
 		"test:pty": "turbo run test:pty --filter=@carlesandres/house",
 		"typecheck": "turbo run typecheck",
 		"verify:github": "turbo run verify:github --filter=@carlesandres/house",
 		"prepare": "git config core.hooksPath .githooks 2>/dev/null || true"
 	},
 	"devDependencies": {
-		"@changesets/cli": "3.1.0",
+		"@changesets/cli": "3.2.0",
 		"turbo": "2.11.14"
 	},
 	"packageManager": "pnpm@12.14.0"

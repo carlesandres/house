@@ -226,6 +226,9 @@ const releaseJobs = () =>
 
 type CiJob = WorkflowJob & {
 	needs?: string | string[]
+	uses?: string
+	with?: Record<string, string>
+	secrets?: unknown
 	strategy?: { matrix: { "node-version"?: (string | number)[]; include?: { target: string }[] } }
 }
 
@@ -523,11 +526,17 @@ describe("release", () => {
 		])
 	})
 
-	test("generates a static Parcel host before importing House", () => {
+	test("generates a Parcel host that loads the watcher under the lock, before importing House", () => {
 		const source = generateStandaloneHost(releaseTargets[0]!)
-		expect(source).toContain('import binding from "@parcel/watcher-darwin-arm64"')
+		const lock = source.indexOf("lockNativeLibraries()")
+		const binding = source.indexOf('await import("@parcel/watcher-darwin-arm64").finally(unlock)')
 		expect(source).toContain('import { createWrapper } from "@parcel/watcher/wrapper"')
-		expect(source.indexOf("createWrapper")).toBeLessThan(source.indexOf("await import"))
+		expect(lock).toBeGreaterThan(-1)
+		expect(binding).toBeGreaterThan(lock)
+		expect(source.indexOf("createWrapper(binding.default)")).toBeGreaterThan(binding)
+		expect(source.indexOf("createWrapper(binding.default)")).toBeLessThan(
+			source.indexOf('await import("../../../src/standalone.ts")'),
+		)
 		expect(source).toContain("__house_file_navigator_watcher_factory__")
 	})
 
@@ -535,7 +544,7 @@ describe("release", () => {
 		const ci = repoFile(".github/workflows/ci.yml")
 		const publish = repoFile(".github/workflows/publish.yml")
 		const release = repoFile(".github/workflows/release.yml")
-		expect(repoFile(".bun-version").trim()).toBe("1.3.14")
+		expect(repoFile(".bun-version").trim()).toBe("1.4.5")
 		expect(ci.match(/bun-version-file: \.bun-version/g)).toHaveLength(3)
 		expect(publish.match(/bun-version-file: \.bun-version/g)).toHaveLength(3)
 		expect(release).not.toContain("oven-sh/setup-bun@")
@@ -572,7 +581,7 @@ describe("release", () => {
 	})
 
 	test("keeps the job token out of every checkout's git config", () => {
-		for (const workflow of ["ci.yml", "publish.yml", "release.yml"]) {
+		for (const workflow of ["ci.yml", "publish.yml", "release.yml", "startup-timing.yml"]) {
 			const steps = repoFile(`.github/workflows/${workflow}`).split(/\n(?= +- )/)
 			const checkouts = steps.filter((step) => step.includes("uses: actions/checkout@"))
 			expect(checkouts.length).toBeGreaterThan(0)
@@ -580,13 +589,16 @@ describe("release", () => {
 		}
 	})
 
-	test("sets a timeout on every CI, release and publish job", () => {
-		for (const workflow of ["ci.yml", "publish.yml", "release.yml"]) {
+	test("sets a timeout on every job of every workflow", () => {
+		for (const workflow of ["ci.yml", "publish.yml", "release.yml", "startup-timing.yml"]) {
 			const { jobs } = Bun.YAML.parse(repoFile(`.github/workflows/${workflow}`)) as {
-				jobs: Record<string, { "timeout-minutes"?: unknown }>
+				jobs: Record<string, { "timeout-minutes"?: unknown; uses?: string }>
 			}
-			expect(Object.keys(jobs).length).toBeGreaterThan(2)
+			expect(Object.keys(jobs).length).toBeGreaterThan(0)
 			for (const [id, job] of Object.entries(jobs)) {
+				// GitHub allows no timeout on a job that calls a workflow. That workflow's jobs, checked
+				// here too, set their own.
+				if (job.uses === "./.github/workflows/startup-timing.yml") continue
 				const minutes = job["timeout-minutes"]
 				expect([`${workflow} ${id}`, typeof minutes]).toEqual([`${workflow} ${id}`, "number"])
 				expect(minutes as number).toBeGreaterThan(0)
@@ -656,6 +668,36 @@ describe("release", () => {
 		)
 	})
 
+	test("restores no cache in publish.yml or release.yml, Bun's included", () => {
+		// Any job on main can save a cache that a tag run restores, and the contents aren't checked.
+		const release = (
+			Bun.YAML.parse(repoFile(".github/workflows/release.yml")) as {
+				jobs: Record<string, WorkflowJob>
+			}
+		).jobs
+		const setups: string[] = []
+		for (const [id, job] of [...Object.entries(publishJobs()), ...Object.entries(release)]) {
+			for (const step of job.steps) {
+				const uses = step.uses ?? ""
+				expect([id, uses.startsWith("actions/cache")]).toEqual([id, false])
+				expect([id, uses, step.with?.cache]).toEqual([id, uses, undefined])
+				if (uses.startsWith("oven-sh/setup-bun@")) {
+					setups.push(id)
+					// YAML reads `true` as a boolean, whatever WorkflowStep says.
+					expect([id, step.with?.["no-cache"] as unknown]).toEqual([id, true])
+				}
+			}
+		}
+		expect(setups).toEqual(["verify", "build-binary", "verify-published"])
+		// The parser keeps the last of two equal keys; GitHub refuses the file.
+		expect(repoFile(".github/workflows/publish.yml").match(/no-cache:/g)).toHaveLength(3)
+		// setup-node caches by itself when package.json's devEngines.packageManager or packageManager
+		// names npm.
+		const manifest = JSON.parse(repoFile("package.json"))
+		expect(manifest.packageManager).toStartWith("pnpm@")
+		expect(manifest.devEngines?.packageManager).toBeUndefined()
+	})
+
 	test("dry-runs publish.yml's exact npm publish steps on the version commit without a publish token", () => {
 		type Job = WorkflowJob & {
 			if?: string
@@ -673,7 +715,7 @@ describe("release", () => {
 		expect(dryRun.permissions).toEqual({ contents: "read" })
 		expect(dryRun.environment).toBeUndefined()
 		expect(dryRun.env).toEqual({ npm_config_dry_run: "true" })
-		expect(dryRun.needs).toEqual(["check", "target-smoke"])
+		expect(dryRun.needs).toEqual(["check", "target-smoke", "startup-timing"])
 
 		const publishSteps = [
 			"Restore binary permissions",
@@ -703,7 +745,8 @@ describe("release", () => {
 
 		expect(oneLine(dryRun.if)).toBe(
 			`\${{ !cancelled() && ${versionCommit} && ` +
-				"needs.check.result == 'success' && needs.target-smoke.result == 'success' }}",
+				"needs.check.result == 'success' && needs.target-smoke.result == 'success' && " +
+				"needs.startup-timing.result == 'success' }}",
 		)
 		const upload = (job: Job, name: string) =>
 			stepNamed(job, name) as WorkflowStep & { if?: string }
@@ -714,6 +757,20 @@ describe("release", () => {
 			expect(upload(job, name).with).toEqual(upload(publishJob, name).with)
 			expect(upload(job, name).if).toBe("env.VERSION_COMMIT == 'true'")
 		}
+	})
+
+	test("times startup against the last release, only on the version commit", () => {
+		const jobs = ciJobs()
+		const { if: condition, ...job } = jobs["startup-timing"]!
+		expect(oneLine(condition)).toBe(versionCommit)
+		// Nothing else: no secrets, no continue-on-error, and no needs that could skip it.
+		expect(job as unknown).toEqual({
+			uses: "./.github/workflows/startup-timing.yml",
+			permissions: { contents: "read" },
+			with: { "compare-with": "last-release" },
+		})
+		for (const [id, other] of Object.entries(jobs))
+			if (id !== "startup-timing") expect([id, other.uses]).toEqual([id, undefined])
 	})
 
 	test("names only the published package in changesets", () => {
@@ -750,7 +807,8 @@ describe("release", () => {
 		expect(released.stdout).toBe(`v1.2.3 is released at ${released.target}.\n`)
 	})
 
-	test("refuses, in one line, to publish from main a version that was not released", () => {
+	// Each case builds a repo and runs the guard, which starts Node twice: one test per case.
+	describe("refuses, in one line, to publish from main a version that was not released", () => {
 		type Change = NonNullable<Parameters<typeof runMainGuard>[0]>
 		const cases: {
 			name: string
@@ -819,8 +877,7 @@ describe("release", () => {
 				name: "release lookup failure",
 				change: ({ releaseFile }) =>
 					writeFileSync(`${releaseFile}.error`, "gh: Bad Gateway (HTTP 502)\n"),
-				reason: () =>
-					"could not look up the GitHub Release of v1.2.3 (gh: Bad Gateway (HTTP 502))",
+				reason: () => "could not look up the GitHub Release of v1.2.3 (gh: Bad Gateway (HTTP 502))",
 			},
 			{
 				name: "history lookup failure",
@@ -830,7 +887,7 @@ describe("release", () => {
 		]
 		const after =
 			". A version is published from main only after release.yml's release job has tagged it."
-		for (const { name, version = "1.2.3", change, reason } of cases) {
+		test.each(cases)("$name", ({ name, version = "1.2.3", change, reason }) => {
 			const before = `::error title=Publish refused::Not publishing ${version} from main: `
 			const { exitCode, stdout, stderr, target } = runMainGuard(change)
 			expect({ name, exitCode, stdout }).toEqual({ name, exitCode: 1, stdout: "" })
@@ -841,7 +898,7 @@ describe("release", () => {
 			const expected = reason(target)
 			if (typeof expected === "string") expect(said).toBe(expected)
 			else expect(said).toMatch(expected)
-		}
+		})
 	})
 
 	test("checks only main dispatches for a release, before installing dependencies", () => {
@@ -889,7 +946,8 @@ describe("release", () => {
 		expect(rerun.calls).toEqual(rerun.released)
 	})
 
-	test("refuses to tag, in one line, when ci.yml failed or did not run on the version commit", () => {
+	// Each case builds a repo and runs the release step, which starts Node twice: one test per case.
+	describe("refuses to tag, in one line, when ci.yml failed or did not run on the version commit", () => {
 		const url = "https://github.com/carlesandres/house/actions/runs/42"
 		const ended = (conclusion: string) => (target: string) =>
 			`ci.yml ended with "${conclusion}" on ${target}; rerun it if the failure was temporary: ${url}`
@@ -926,7 +984,7 @@ describe("release", () => {
 				reason: () => `publish-dry-run did not pass in ${url}`,
 			},
 		]
-		for (const { name, ci, listed, reason } of cases) {
+		test.each(cases)("$name", ({ name, ci, listed, reason }) => {
 			const { exitCode, calls, stderr, target } = runReleaseStep(ci, { listed })
 			expect({ name, exitCode, calls }).toEqual({ name, exitCode: 1, calls: [] })
 			const lines = stderr.split("\n").filter((line) => line && !line.startsWith("gh: "))
@@ -934,7 +992,7 @@ describe("release", () => {
 				name,
 				lines: [`::error title=Release refused::Not releasing v1.2.3: ${reason(target)}`],
 			})
-		}
+		})
 	})
 
 	test("waits for a ci.yml run that has not finished on the version commit", () => {
@@ -996,8 +1054,11 @@ describe("release", () => {
 		expect(oneLine(ci.env.VERSION_COMMIT)).toBe(`\${{ ${versionCommit} }}`)
 	})
 
-	test("limits the version pull request to release files", () => {
-		expect(runScopeCheck(() => {})).toEqual({ exitCode: 0, stdout: "" })
+	// Each case builds a repo and runs the scope check: one test per case.
+	describe("limits the version pull request to release files", () => {
+		test("accepts a version commit that changes only release files", () => {
+			expect(runScopeCheck(() => {})).toEqual({ exitCode: 0, stdout: "" })
+		})
 		const cases: Record<string, (repo: ReturnType<typeof createReleaseRepo>) => void> = {
 			"single commit": ({ commitAll, write }) => {
 				commitAll("chore: version packages")
@@ -1011,14 +1072,14 @@ describe("release", () => {
 					'{\n\t"name": "@carlesandres/house",\n\t"version": "1.2.3",\n\t"private": false\n}\n',
 				),
 		}
-		for (const [message, change] of Object.entries(cases)) {
+		test.each(Object.entries(cases))("refuses: %s", (message, change) => {
 			const { exitCode, stdout } = runScopeCheck(change)
 			expect({ message, exitCode, stdout }).toEqual({
 				message,
 				exitCode: 1,
 				stdout: expect.stringContaining(message),
 			})
-		}
+		})
 	})
 
 	test("smokes the standalone and installed binary on every release target", () => {
@@ -1174,6 +1235,41 @@ describe("release", () => {
 			)
 			expect(result.calls).toHaveLength(requiredChecks.length - 1)
 			expect(result.calls.join("\n")).not.toContain("context=check")
+		}
+	})
+
+	test("passes the picture check on the version pull request, where it never runs", () => {
+		const job = ciJobs()["release-status"]!
+		const step = stepNamed(
+			job,
+			"Pass the picture check: the version pull request changes no app code",
+		)
+		expect(step.if).toBe("needs.version-pr-scope.result == 'success'")
+		// First, because the next step exits with an error when a required job has no result.
+		expect(job.steps[0]).toBe(step)
+		const workflow = Bun.YAML.parse(repoFile(".github/workflows/pr-pictures.yml")) as {
+			jobs: Record<string, WorkflowJob>
+		}
+		const check = workflow.jobs["pr-pictures"]!.name ?? "pr-pictures"
+		const dir = mkdtempSync(join(tmpdir(), "house-version-pr-pictures-"))
+		try {
+			const gh = writeFakeGh(dir)
+			const result = Bun.spawnSync(["bash", "-c", step.run!], {
+				cwd: dir,
+				env: {
+					...process.env,
+					...gh.env,
+					GITHUB_REPOSITORY: "carlesandres/house",
+					GITHUB_SHA: "a".repeat(40),
+				},
+			})
+			expect(result.exitCode).toBe(0)
+			expect(gh.calls()).toEqual([
+				`api --method POST repos/carlesandres/house/statuses/${"a".repeat(40)} -f state=success ` +
+					`-f context=${check} -f description=The version pull request changes no app code`,
+			])
+		} finally {
+			rmSync(dir, { recursive: true, force: true })
 		}
 	})
 
@@ -1348,6 +1444,8 @@ describe("release", () => {
 		}
 	})
 
+	// The stuck case runs about 26 polls of four packages, around 500 small programs, which can
+	// take over 5 seconds on a busy CI runner.
 	test("waits for npm to serve every platform package before publishing the main package", () => {
 		const wait = "Wait for npm to serve the platform packages"
 		const served = runPublishStep(wait, (state) => {
@@ -1391,7 +1489,7 @@ describe("release", () => {
 			`Dry run: publishing would wait up to 45 min for: ${platformPackages.join(" ")}`,
 		)
 		for (const pkg of platformPackages) expect(dryRun.views(pkg)).toBe(1)
-	})
+	}, 30_000)
 
 	test("lets a rerun pass a package npm accepted earlier but does not list yet", () => {
 		const republish = (state: string, pkg: string) =>

@@ -1,53 +1,43 @@
+import {
+	createClipboard,
+	createHostClipboard,
+	createRendererClipboardAdapter,
+	type ClipboardService,
+	type HostClipboardService,
+	type RendererClipboardBoundary,
+} from "@opentui/core"
+
+/** `copied`: the clipboard of this machine took the text. `sent`: only the terminal got it, as
+ *  OSC 52, and it never says whether it copied. `failed`: neither could be used. */
+export type CopyOutcome = "copied" | "sent" | "failed"
+
+export type CopyText = (text: string) => Promise<CopyOutcome>
+
 /**
- * Best-effort clipboard write for macOS/Linux.
- *
- * The selected tool is fed through stdin so large or multiline markdown can be
- * copied without shell quoting issues.
+ * Every copy in house goes through here. `best-available` writes to the clipboard of this machine
+ * when the terminal is local and falls back to OSC 52 when that clipboard is missing or fails (not
+ * when it times out); on a remote session (ssh) it sends only OSC 52, so the text reaches the
+ * computer the user sits at.
+ * The service starts on the first copy and is never disposed: on Linux it serves the copied text
+ * to other apps until house exits.
  */
-
-export interface ClipboardCommand {
-	readonly cmd: string
-	readonly args: readonly string[]
-}
-
-type WhichFn = (command: string) => string | null | undefined
-
-interface CopyToClipboardDeps {
-	readonly platform?: NodeJS.Platform
-	readonly which?: WhichFn
-	readonly spawn?: (command: ClipboardCommand, text: string) => Promise<number>
-}
-
-export const resolveClipboardCommand = (
-	platform: NodeJS.Platform,
-	which: WhichFn,
-): ClipboardCommand | null => {
-	if (platform === "darwin") return { cmd: "pbcopy", args: [] }
-	if (platform !== "linux") return null
-	if (which("wl-copy")) return { cmd: "wl-copy", args: [] }
-	if (which("xclip")) return { cmd: "xclip", args: ["-selection", "clipboard"] }
-	return null
-}
-
-const spawnClipboardCommand = async (command: ClipboardCommand, text: string): Promise<number> => {
-	const proc = Bun.spawn([command.cmd, ...command.args], {
-		stdin: new Response(text),
-		stdout: "ignore",
-		stderr: "ignore",
-	})
-	return await proc.exited
-}
-
-export const copyTextToClipboard = async (
-	text: string,
-	{
-		platform = process.platform,
-		which = Bun.which.bind(Bun),
-		spawn = spawnClipboardCommand,
-	}: CopyToClipboardDeps = {},
-): Promise<void> => {
-	const command = resolveClipboardCommand(platform, which)
-	if (!command) throw new Error("no clipboard tool found")
-	const exitCode = await spawn(command, text)
-	if (exitCode !== 0) throw new Error("clipboard command failed")
+export const createCopyText = (
+	renderer: RendererClipboardBoundary,
+	createHost: () => HostClipboardService = createHostClipboard,
+): CopyText => {
+	let clipboard: ClipboardService | null = null
+	return async (text) => {
+		try {
+			clipboard ??= createClipboard({
+				host: createHost(),
+				terminal: createRendererClipboardAdapter(renderer),
+			})
+			const result = await clipboard.writeText(text, { destination: "best-available" })
+			if (result.host.status === "written") return "copied"
+			if (result.terminal.status === "attempted") return "sent"
+		} catch {
+			// Text the clipboard refuses (too large, a NUL) or a native failure: nothing was copied.
+		}
+		return "failed"
+	}
 }

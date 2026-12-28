@@ -247,7 +247,7 @@ bun run --cwd packages/ui typecheck
 bun run --cwd packages/ui lint
 bun run --cwd packages/ui format:check
 for run in 1 2 3 4 5; do bun run --cwd packages/ui test || exit 1; done
-bun test apps/house/test/browser.test.tsx
+bun test apps/house/test/browser-*.test.tsx
 bun test apps/house/test/discovery-root.test.ts
 bun test apps/house/test/standalone.test.ts apps/house/test/npm-bin.test.ts
 bun run typecheck

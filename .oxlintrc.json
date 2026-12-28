@@ -1,6 +1,20 @@
 {
 	"plugins": ["unicorn", "typescript", "oxc", "import"],
+	// tui-kit's rule (its export `@carlesandres/tui-kit/lint/oxlint-theme-colors.mjs`), from house's
+	// install, because pnpm doesn't link the kit into the root node_modules.
+	"jsPlugins": ["./apps/house/node_modules/@carlesandres/tui-kit/src/lint/oxlint-theme-colors.mjs"],
 	"rules": {
 		"import/no-cycle": "error"
-	}
+	},
+	"overrides": [
+		{
+			"files": ["apps/house/src/**", "packages/ui/src/**"],
+			"rules": { "theme/no-hard-coded-color": "error" }
+		},
+		{
+			// The web pages house produces, which have their own colours.
+			"files": ["apps/house/src/serve/**", "apps/house/src/markdown-html/**"],
+			"rules": { "theme/no-hard-coded-color": "off" }
+		}
+	]
 }

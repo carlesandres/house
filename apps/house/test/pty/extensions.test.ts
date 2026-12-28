@@ -43,7 +43,7 @@ async function launchHouse(
 			"run",
 			HOUSE_ENTRY,
 			"--focus=sidebar",
-			"--root",
+			"open",
 			cwd,
 			...(options.extArg ? ["--ext", options.extArg] : []),
 		],

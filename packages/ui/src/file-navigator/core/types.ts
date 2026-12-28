@@ -38,13 +38,7 @@ export interface FileMetadata {
 export interface ScanOptions {
 	readonly signal?: AbortSignal
 	readonly metadata?: (path: string) => FileMetadata | Promise<FileMetadata>
-	readonly onBatch?: (
-		files: readonly FileRecord[],
-		complete: boolean,
-		withdrawn?: boolean,
-	) => void | Promise<void>
 	readonly onWatchRoot?: (physicalPath: string) => void | Promise<void>
-	readonly batchSize?: number
 	readonly barrier?: (
 		phase: "before-read" | "after-read",
 		directory: string,

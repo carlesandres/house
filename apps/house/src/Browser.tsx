@@ -10,10 +10,16 @@
  * sidebar collapse with `\`.
  */
 
-import { join } from "node:path"
+import { join, relative } from "node:path"
+import { getThemeDefinition, themeDefinitions } from "@carlesandres/tui-kit"
 import { SyntaxStyle } from "@opentui/core"
-import type { BorderSides, CliRenderer } from "@opentui/core"
-import { nextFooterValue } from "@house/options"
+import type {
+	BorderSides,
+	CliRenderer,
+	KeyEvent,
+	MarkdownRenderable,
+	ScrollBoxRenderable,
+} from "@opentui/core"
 import {
 	type BrowseOrder,
 	type DiscoveryPolicy,
@@ -21,7 +27,13 @@ import {
 	type FileNavigatorHandle,
 	type FileNavigatorSnapshot,
 } from "@house/ui/file-navigator"
-import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+import {
+	useKeyboard,
+	usePaste,
+	useRenderer,
+	useSelectionHandler,
+	useTerminalDimensions,
+} from "@opentui/react"
 import { useAtomValue, useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import {
@@ -37,13 +49,21 @@ import { buildCommands } from "./commands/buildCommands.ts"
 import { formatFatalDiscoveryStatus, formatLiveUpdateStatus } from "./discovery/status.ts"
 import { clampSelectedIndex, filterCommands } from "./commands/score.ts"
 import { CommandPalette, orderCommandsForPalette } from "./CommandPalette.tsx"
+import { ConfirmModal } from "./ConfirmModal.tsx"
 import { PromptModal, type PromptStatus } from "./PromptModal.tsx"
 import { parseFrontmatter } from "./markdown/frontmatter.ts"
 import { BRAND, BRAND_NAME } from "./brand.ts"
 import { Footer, type FooterProps } from "./Footer.tsx"
-import { createNotify, UPDATE_NOTICE_DISPLAY_MS, type Notice } from "./notice.ts"
+import {
+	createNotify,
+	READER_FILE_NOTICE_DISPLAY_MS,
+	UPDATE_NOTICE_DISPLAY_MS,
+	type Notice,
+} from "./notice.ts"
 import { Header } from "./Header.tsx"
-import { copyTextToClipboard } from "./io/clipboard.ts"
+import { notifyReaderFileChange, type ReaderFileChange } from "./readerFileChange.ts"
+import { readerPlace, restoreReaderPlace, type ReaderPlace } from "./readerPlace.ts"
+import { createCopyText, type CopyOutcome, type CopyText } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import {
 	editorClosedNotice,
@@ -55,12 +75,13 @@ import {
 	type FindExecutable,
 	type OpenInEditorOptions,
 } from "./io/editor.ts"
-import { readFileText } from "./io/readFile.ts"
+import { isMissingFileError, readFileText } from "./io/readFile.ts"
 import {
 	renameMarkdownFile,
 	type RenameFileRequest,
 	type RenameFileResult,
 } from "./io/renameFile.ts"
+import { moveToTrash, trashFailedNotice, type TrashFile } from "./io/trash.ts"
 import { queryWouldShowRelativePath } from "./new-file/queryWouldShow.ts"
 import { resolveMarkdownBasename, type ResolveNameMode } from "./new-file/resolveName.ts"
 import {
@@ -80,17 +101,24 @@ import { StatusPopoverPanel } from "./StatusPopover.tsx"
 import { buildReaderEmptyStateTips, pickTipByRotation } from "./tips.ts"
 import { openInBrowser } from "./serve/openBrowser.ts"
 import type { ServerHandle, startServer } from "./serve/server.ts"
-import { colors, setActiveTheme } from "./theme/colors.ts"
+import { colors, setActiveTheme, syntaxStyles } from "./theme/colors.ts"
 import { themeAtom } from "./theme/atom.ts"
-import { themeDefinitions, getThemeDefinition } from "./theme/registry.ts"
-import { footerControlsFromSession } from "./config/footerControls.ts"
-import { FILE_NAVIGATOR_ORDERS, houseOptions, type FileNavigatorOrder } from "./config/options.ts"
+import {
+	FILE_NAVIGATOR_ORDERS,
+	houseOptions,
+	READER_ALIGNS,
+	type FileNavigatorOrder,
+	type ReaderAlign,
+} from "./config/options.ts"
 import { persistHouseOption } from "./config/persist.ts"
 
 const asFileNavigatorOrder = (value: BrowseOrder | string): FileNavigatorOrder =>
 	typeof value === "string" && (FILE_NAVIGATOR_ORDERS as readonly string[]).includes(value)
 		? (value as FileNavigatorOrder)
 		: "recently-modified"
+
+const asReaderAlign = (value: string): ReaderAlign =>
+	READER_ALIGNS.find((align) => align === value) ?? "left"
 
 export type StartupFocus = "sidebar" | "reader" | "filter"
 
@@ -101,10 +129,16 @@ export interface BrowserProps {
 	readonly initialIndex?: number
 	/** Initial applied filter query seeded from `--filter`. */
 	readonly initialQuery?: string
+	/** Absolute path of the file to select at launch, from `house open <file>`. It is selected
+	 *  once the scan lists it, even when other files rank ahead of it, and only if the query
+	 *  matches it: the sidebar still shows the discovery root and the query (DESIGN.md §7.4). */
+	readonly initialSelectedPath?: string | null
 	/** Reader wrap width used when wrapping is enabled. */
 	readonly wrapWidth?: number
 	/** Initial reader wrap mode. Runtime toggles are session-only. */
 	readonly initialWrap?: boolean
+	/** Where the reader column starts out in its pane. Runtime changes are session-only. */
+	readonly initialAlign?: ReaderAlign
 	/** Hide the sidebar after an explicit Open file action. Startup-only. */
 	readonly initialAutoHideSidebar?: boolean
 	/** Canonical discovery root label used anywhere the UI names the scan scope. */
@@ -126,8 +160,8 @@ export interface BrowserProps {
 	readonly onQuit?: () => void
 	/** Test seam: replaces the file reader. */
 	readonly readFile?: (path: string) => Promise<string>
-	/** Test seam: replaces the system clipboard writer. */
-	readonly copyToClipboard?: (text: string) => Promise<void>
+	/** Test seam: replaces the clipboard, so tests never touch a real one. */
+	readonly copyText?: CopyText
 	/** Optional one-shot Info Notice shown on first appearance (the "update
 	 *  available" nudge). It stays up longer than other Notices so the user has
 	 *  time to read it; any later Notice (theme cycle, etc.) replaces it in the
@@ -136,6 +170,9 @@ export interface BrowserProps {
 	/** Display time (ms) for the update Info Notice. Exposed so tests can use a
 	 *  small value instead of sleeping for the production 10s window. */
 	readonly updateNoticeDisplayMs?: number
+	/** Display time (ms) for the Notice about a change to the Reader File on disk. Exposed so
+	 *  tests can use a short value. */
+	readonly readerFileNoticeDisplayMs?: number
 	/** Test seam: Notices stay up until replaced instead of clearing themselves. */
 	readonly disableNoticeAutoClear?: boolean
 	/** Test seam: fires once the File Navigator finishes its initial scan. */
@@ -157,6 +194,8 @@ export interface BrowserProps {
 	readonly createEmptyFile?: (path: string) => Promise<CreateEmptyFileResult>
 	/** Test seam: replaces basename rename. */
 	readonly renameFile?: (request: RenameFileRequest) => Promise<RenameFileResult>
+	/** Test seam: replaces moving a file to the system trash. */
+	readonly trashFile?: TrashFile
 	/** Test seam: override the post-create/rename File Navigator membership wait. */
 	readonly newFileMembershipTimeoutMs?: number
 	/** Test seam: seed the HTML preview server handle (skips startServer / `O`). */
@@ -165,6 +204,7 @@ export interface BrowserProps {
 }
 
 const defaultReadFile = (path: string): Promise<string> => Effect.runPromise(readFileText(path))
+const defaultTrashFile: TrashFile = (path) => moveToTrash(path)
 const defaultLoadPreviewServer = async () => (await import("./serve/server.ts")).startServer
 
 const defaultDiscoveryPolicy: DiscoveryPolicy = {
@@ -218,17 +258,26 @@ const isPartialDiscoveryWarning = (status: string | null | undefined): boolean =
 const isSkippedDirectory = (diagnostic: Diagnostic): boolean =>
 	diagnostic.error.message.startsWith("skipped directory:")
 
+/** The file the trash confirmation names. Captured when it opens, so that exactly this path is
+ *  trashed whatever the list, the selection or the Reader do meanwhile. */
+interface TrashTarget {
+	readonly absolutePath: string
+	readonly relativePath: string
+}
+
 type FloatingOverlay =
 	| { readonly kind: "none" }
 	| { readonly kind: "command-palette" }
 	| { readonly kind: "prompt" }
+	| { readonly kind: "confirm-trash"; readonly target: TrashTarget }
 	| { readonly kind: "status-popover"; readonly content: string }
 
 type FloatingOverlayAction =
 	| { readonly type: "close" }
 	| { readonly type: "open-command-palette" }
 	| { readonly type: "open-prompt" }
-	| { readonly type: "toggle-status-popover"; readonly content: string }
+	| { readonly type: "open-confirm-trash"; readonly target: TrashTarget }
+	| { readonly type: "open-status-popover"; readonly content: string }
 	| { readonly type: "update-status-popover"; readonly content: string }
 
 const noFloatingOverlay: FloatingOverlay = { kind: "none" }
@@ -244,10 +293,10 @@ const floatingOverlayReducer = (
 			return { kind: "command-palette" }
 		case "open-prompt":
 			return { kind: "prompt" }
-		case "toggle-status-popover":
-			return state.kind === "status-popover"
-				? noFloatingOverlay
-				: { kind: "status-popover", content: action.content }
+		case "open-confirm-trash":
+			return { kind: "confirm-trash", target: action.target }
+		case "open-status-popover":
+			return { kind: "status-popover", content: action.content }
 		case "update-status-popover":
 			return state.kind === "status-popover"
 				? { kind: "status-popover", content: action.content }
@@ -261,8 +310,10 @@ export const Browser = ({
 	watch = true,
 	initialIndex = 0,
 	initialQuery = "",
+	initialSelectedPath = null,
 	wrapWidth = 80,
 	initialWrap = false,
+	initialAlign = "left",
 	initialAutoHideSidebar = true,
 	rootLabel = "current root",
 	discoveryStatus = null,
@@ -274,9 +325,10 @@ export const Browser = ({
 	disableReaderEmptyStateRotation = false,
 	onQuit,
 	readFile = defaultReadFile,
-	copyToClipboard = copyTextToClipboard,
+	copyText,
 	updateNotice = null,
 	updateNoticeDisplayMs = UPDATE_NOTICE_DISPLAY_MS,
+	readerFileNoticeDisplayMs = READER_FILE_NOTICE_DISPLAY_MS,
 	disableNoticeAutoClear = false,
 	onNavigatorIdle,
 	onToggleAll,
@@ -286,6 +338,7 @@ export const Browser = ({
 	findExecutable,
 	createEmptyFile = createEmptyFileExclusive,
 	renameFile = renameMarkdownFile,
+	trashFile = defaultTrashFile,
 	newFileMembershipTimeoutMs = NEW_FILE_MEMBERSHIP_TIMEOUT_MS,
 	initialPreviewServer = null,
 	loadPreviewServer = defaultLoadPreviewServer,
@@ -295,9 +348,13 @@ export const Browser = ({
 	const theme = useAtomValue(themeAtom)
 	const setTheme = useAtomSet(themeAtom)
 	const syntaxStyle = useMemo(
-		() => SyntaxStyle.fromStyles(colors.syntax, renderer.nativeScene),
+		() => SyntaxStyle.fromStyles(syntaxStyles(), renderer.nativeScene),
 		[renderer, theme],
 	)
+	// Text selected with the mouse, in every component.
+	useLayoutEffect(() => {
+		renderer.setSelectionColors(colors.background.selection, colors.text.selection)
+	}, [renderer, theme])
 
 	const optionsSession = useRef<ReturnType<typeof houseOptions.createSession> | null>(null)
 	if (optionsSession.current === null) {
@@ -305,6 +362,7 @@ export const Browser = ({
 			{
 				...houseOptions.defaults,
 				wrap: initialWrap,
+				align: initialAlign,
 				autoHideSidebar: initialAutoHideSidebar,
 				width: wrapWidth,
 				theme: theme.id,
@@ -317,20 +375,59 @@ export const Browser = ({
 	const wrapEnabled = useSyncExternalStore(optionsSession.current.subscribe, () =>
 		optionsSession.current!.get("wrap"),
 	)
+	const readerAlign = useSyncExternalStore(optionsSession.current.subscribe, () =>
+		asReaderAlign(optionsSession.current!.get("align")),
+	)
 	const browseOrder = useSyncExternalStore(optionsSession.current.subscribe, () =>
 		asFileNavigatorOrder(optionsSession.current!.get("order")),
 	)
 	const toggleWrap = () => {
 		const session = optionsSession.current
 		if (session === null) return
-		void session.set("wrap", nextFooterValue(houseOptions.specs.wrap, session.get("wrap")))
+		void session.set("wrap", !session.get("wrap"))
 	}
 	const [loaded, setLoaded] = useState<{ path: string; content: string; epoch: number } | null>(
 		null,
 	)
+	// Mirrors `loaded` for checks that resolve between renders.
+	const loadedRef = useRef(loaded)
+	loadedRef.current = loaded
 	const [error, setError] = useState<string | null>(null)
+	// How the reader's file on disk differs from the text the reader shows. The reader keeps its text
+	// until the user asks for the new one (see `checkReaderFileOnDisk`); a Notice says what happened.
+	const [readerFileChange, setReaderFileChangeState] = useState<ReaderFileChange | null>(null)
+	const readerFileChangeRef = useRef(readerFileChange)
+	// Counts the times the Notice should show: a new change, or the terminal regaining focus while
+	// the text is still out of date. The same change seen again (rapid saves) shows nothing new.
+	const [readerFileNoticeWanted, setReaderFileNoticeWanted] = useState(0)
+	const showReaderFileNoticeAgainRef = useRef(false)
+	const setReaderFileChange = (next: ReaderFileChange | null): void => {
+		const previous = readerFileChangeRef.current
+		const again = showReaderFileNoticeAgainRef.current
+		showReaderFileNoticeAgainRef.current = false
+		readerFileChangeRef.current = next
+		setReaderFileChangeState(next)
+		if (next !== null && (again || previous?.path !== next.path || previous.kind !== next.kind))
+			setReaderFileNoticeWanted((count) => count + 1)
+	}
 	const readFileRef = useRef(readFile)
 	readFileRef.current = readFile
+	const readerScrollRef = useRef<ScrollBoxRenderable | null>(null)
+	const readerMarkdownRef = useRef<MarkdownRenderable | null>(null)
+	// The reader's place to keep through the next text shown for its file (`reloadReader`).
+	const keepReaderPlaceRef = useRef<ReaderPlace | null>(null)
+	// The new text is in the Markdown once React commits it; its blocks have their new rows after the
+	// next layout, and a scroll made then shows in that same frame.
+	useLayoutEffect(() => {
+		const place = keepReaderPlaceRef.current
+		keepReaderPlaceRef.current = null
+		const scrollbox = readerScrollRef.current
+		if (place === null || scrollbox === null) return
+		scrollbox.afterLayout(() => {
+			const markdown = readerMarkdownRef.current
+			if (markdown !== null && !markdown.isDestroyed) restoreReaderPlace(scrollbox, markdown, place)
+		})
+	}, [loaded])
 	// `shown` is the user's sticky interactive preference. The sidebar starts
 	// visible; after launch, `s`/`tab`/`/` may hide or reveal it. Visibility is
 	// derived: `visible = shown || focus === "sidebar"`. See DESIGN.md §7.1.
@@ -375,7 +472,24 @@ export const Browser = ({
 	const [renderedPath, setRenderedPath] = useState<string | null>(selected?.absolutePath ?? null)
 	const activeReaderPathRef = useRef<string | null>(renderedPath)
 	const selectedReaderPathRef = useRef<string | null>(selected?.absolutePath ?? null)
-	const pendingReaderInvalidationsRef = useRef(new Set<string>())
+	// The reader's file left the list (deleted, moved, or saved by renaming), so the navigator
+	// selected another file. The reader keeps its file until the user moves the selection.
+	const [heldReader, setHeldReader] = useState<string | null>(null)
+	const heldReaderRef = useRef(heldReader)
+	const holdReader = (next: string | null): void => {
+		heldReaderRef.current = next
+		setHeldReader(next)
+	}
+	// Each check of the reader's file on disk takes a number; only the newest may set the status.
+	const diskCheckRef = useRef(0)
+	const clearReaderFileChange = (): void => {
+		diskCheckRef.current += 1
+		setReaderFileChange(null)
+	}
+	const reselectingHeldReaderRef = useRef(false)
+	// A file that `R` renames or `D` moves to the trash: it leaves the list on purpose, so the reader
+	// doesn't keep it or say that it was deleted or moved.
+	const ownMoveSourceRef = useRef<string | null>(null)
 	const readerRootRef = useRef(root)
 	const [readerRequest, setReaderRequest] = useState<{ path: string; epoch: number } | null>(null)
 	const advanceReaderEpoch = (): number => {
@@ -447,10 +561,30 @@ export const Browser = ({
 		if (newFileEditPathRef.current !== null && file?.absolutePath !== newFileEditPathRef.current) {
 			newFileEditPathRef.current = null
 		}
-		pendingReaderInvalidationsRef.current.clear()
+		const previous = selectedReaderPathRef.current
+		const readerPath = activeReaderPathRef.current
 		selectedReaderPathRef.current = file?.absolutePath ?? null
 		advanceReaderEpoch()
 		const next = navigatorRef.current?.getSnapshot()
+		const readerFileLeftList =
+			readerPath !== null &&
+			previous === readerPath &&
+			loadedRef.current?.path === readerPath &&
+			next !== undefined &&
+			!next.files.some((entry) => entry.absolutePath === readerPath)
+		if (readerFileLeftList && !followsOwnMove(readerPath)) {
+			holdReader(readerPath)
+			checkReaderFileOnDisk(readerPath)
+		} else {
+			if (heldReaderRef.current !== null) holdReader(null)
+			// Selecting the reader's file again loads its new text.
+			if (
+				file?.absolutePath === readerPath &&
+				previous !== readerPath &&
+				!reselectingHeldReaderRef.current
+			)
+				reloadIfChangedOnDisk(readerPath)
+		}
 		if (next) {
 			setNavigatorSnapshot(next)
 			return
@@ -461,16 +595,140 @@ export const Browser = ({
 			selectedIndex: file === null ? null : current.filteredFiles.indexOf(file),
 		}))
 	}
-	const invalidateSelectedReader = (file: NonNullable<FileNavigatorSnapshot["selectedFile"]>) => {
-		const epoch = advanceReaderEpoch()
-		if (file.absolutePath === activeReaderPathRef.current) {
-			pendingReaderInvalidationsRef.current.delete(file.absolutePath)
-			requestReaderRead(file.absolutePath, epoch)
+	/**
+	 * Compare the reader's file on disk with the text the reader shows, and say whether it changed
+	 * or is gone. Never replaces the text: changing it while someone reads loses their place. Until
+	 * the reader shows any text there is nothing to keep, so it loads the file as usual.
+	 */
+	const checkReaderFileOnDisk = (path: string): void => {
+		if (loadedRef.current?.path !== path) {
+			requestReaderRead(path)
 			return
 		}
-		if (file.absolutePath === selectedReaderPathRef.current) {
-			pendingReaderInvalidationsRef.current.add(file.absolutePath)
+		const check = ++diskCheckRef.current
+		const current = () =>
+			check === diskCheckRef.current &&
+			path === activeReaderPathRef.current &&
+			loadedRef.current?.path === path
+		readFileRef.current(path).then(
+			(text) => {
+				if (!current()) return
+				// The file is back, as after a save that renames the old file away. Once the list has
+				// it again, select it; until then, keep it (the effect on the files checks it again).
+				if (
+					heldReaderRef.current === path &&
+					navigator.getSnapshot().files.some((entry) => entry.absolutePath === path)
+				) {
+					reselectingHeldReaderRef.current = true
+					try {
+						navigator.selectPath(path)
+					} finally {
+						reselectingHeldReaderRef.current = false
+					}
+				}
+				setReaderFileChange(text === loadedRef.current!.content ? null : { path, kind: "changed" })
+			},
+			(err: unknown) => {
+				if (!current()) return
+				setReaderFileChange({ path, kind: isMissingFileError(err) ? "missing" : "unreadable" })
+			},
+		)
+	}
+	/** Load the reader's file again if its text on screen is out of date. */
+	const reloadIfChangedOnDisk = (path: string): void => {
+		const kind = readerFileChangeRef.current?.kind
+		if (path === activeReaderPathRef.current && (kind === "changed" || kind === "unreadable"))
+			requestReaderRead(path)
+	}
+	/**
+	 * The reader's text is up to date as of a read that started at check `checkAtRead`. A check of
+	 * the file that started while it was being read may have seen a newer save, so the file is
+	 * checked again.
+	 */
+	const readerTextIsCurrent = (path: string, checkAtRead: number): void => {
+		const checkedMeanwhile = diskCheckRef.current !== checkAtRead
+		clearReaderFileChange()
+		if (checkedMeanwhile) checkReaderFileOnDisk(path)
+	}
+	/** Show text just read for the reader's file. */
+	const showLoadedText = (path: string, text: string, epoch: number, checkAtRead: number): void => {
+		loadedRef.current = { path, content: text, epoch }
+		setLoaded(loadedRef.current)
+		setError(null)
+		readerTextIsCurrent(path, checkAtRead)
+	}
+	/**
+	 * Read the reader's file again and show its text now (`E` once the editor closes, and `r`).
+	 * Text that has not changed is left alone, so nothing moves or flickers. New text keeps the
+	 * reader's place in the document (`readerPlace.ts`, DESIGN.md §7.7). Checks of the file on disk
+	 * that started before are out of date. Resolves to `null` when the reader moved to another
+	 * file meanwhile.
+	 */
+	const reloadReader = async (
+		path: string,
+	): Promise<
+		{ readonly outcome: "changed" | "same" } | { readonly outcome: "failed"; error: unknown } | null
+	> => {
+		const epoch = advanceReaderEpoch()
+		diskCheckRef.current += 1
+		const checkAtRead = diskCheckRef.current
+		const stillShown = () =>
+			mountedRef.current && epoch === readerEpochRef.current && path === activeReaderPathRef.current
+		let text: string
+		try {
+			text = await readFileRef.current(path)
+		} catch (error) {
+			return stillShown() ? { outcome: "failed", error } : null
 		}
+		if (!stillShown()) return null
+		const shown = loadedRef.current
+		if (shown?.path === path && shown.content === text) {
+			readerTextIsCurrent(path, checkAtRead)
+			return { outcome: "same" }
+		}
+		const scrollbox = readerScrollRef.current
+		const markdown = readerMarkdownRef.current
+		if (shown?.path === path && scrollbox !== null && markdown !== null)
+			keepReaderPlaceRef.current = readerPlace(scrollbox, markdown)
+		showLoadedText(path, text, epoch, checkAtRead)
+		return { outcome: "changed" }
+	}
+	/**
+	 * `r`: load the Reader File's text from disk now. If it is gone or can't be read, the reader
+	 * keeps its text and the Notice about the change says why, at once, even if it showed before.
+	 */
+	const reloadReaderFile = (): void => {
+		const path = activeReaderPathRef.current
+		if (path === null) return
+		// No text yet, or the reader shows why the file couldn't be loaded: load it as usual.
+		if (loadedRef.current?.path !== path) {
+			requestReaderRead(path)
+			return
+		}
+		const name = relative(root, path)
+		void reloadReader(path).then((reload) => {
+			if (reload === null) return
+			if (reload.outcome !== "failed") {
+				notify.success(reload.outcome === "changed" ? `${name} reloaded` : `${name} is up to date`)
+				return
+			}
+			showReaderFileNoticeAgainRef.current = true
+			// The user asked: the answer replaces whatever Notice is showing.
+			if (noticeRef.current !== readerFileNoticeRef.current) setNotice(null)
+			setReaderFileChange({
+				path,
+				kind: isMissingFileError(reload.error) ? "missing" : "unreadable",
+			})
+		})
+	}
+	/** `R` and `D` move the reader's file on purpose: the reader doesn't keep it, once. */
+	const followsOwnMove = (path: string): boolean => {
+		if (ownMoveSourceRef.current !== path) return false
+		ownMoveSourceRef.current = null
+		return true
+	}
+	const invalidateSelectedReader = (file: NonNullable<FileNavigatorSnapshot["selectedFile"]>) => {
+		if (file.absolutePath === activeReaderPathRef.current) checkReaderFileOnDisk(file.absolutePath)
 	}
 	const [floatingOverlay, dispatchFloatingOverlayState] = useReducer(
 		floatingOverlayReducer,
@@ -485,7 +743,8 @@ export const Browser = ({
 	const closeFloatingOverlay = (): void => dispatchFloatingOverlay({ type: "close" })
 	const paletteOpen = floatingOverlay.kind === "command-palette"
 	const promptOpen = floatingOverlay.kind === "prompt"
-	const floatingModalOpen = paletteOpen || promptOpen
+	const trashConfirm = floatingOverlay.kind === "confirm-trash" ? floatingOverlay : null
+	const floatingModalOpen = paletteOpen || promptOpen || trashConfirm !== null
 	const activeStatusPopover = floatingOverlay.kind === "status-popover" ? floatingOverlay : null
 	const effectiveDiscoveryStatus = discoveryStatus ?? diagnosticStatus
 	const discoveryFailed = discoveryStatus === null && fatalDiscoveryStatus !== null
@@ -513,6 +772,15 @@ export const Browser = ({
 	const promptSubmittingRef = useRef(false)
 	const [promptSubmitting, setPromptSubmitting] = useState(false)
 	const actionTargetRef = useRef<ActionTarget | null>(null)
+	// The file whose trashing should move the selection on; user navigation clears it.
+	const trashSelectionRef = useRef<string | null>(null)
+	// Set by a `y` until the next turn of the event loop (see the confirmation's key branch).
+	const trashConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	// True from the moment the confirmation opens until the event loop turns: a `y` in the same read
+	// as the `D` was pasted, not typed in answer to the dialog.
+	const trashConfirmFreshRef = useRef(false)
+	const trashPendingRef = useRef(false)
+
 	const promptTaskGenRef = useRef(0)
 	const mountedRef = useRef(true)
 	const [readerEmptyStateTipRotation, setReaderEmptyStateTipRotation] = useState(
@@ -531,13 +799,46 @@ export const Browser = ({
 	const focusRef = useRef<"sidebar" | "reader">(focus)
 	const autoHideSidebar = optionsSession.current.get("autoHideSidebar")
 	const openSelectedFile = (): void => {
-		if (autoHideSidebar && navigator.getSnapshot().selectedFile !== null) setShown(false)
+		const file = navigator.getSnapshot().selectedFile
+		if (autoHideSidebar && file !== null) setShown(false)
+		// The reader kept a file that left the list; opening the selected one shows it instead.
+		if (file !== null && heldReaderRef.current !== null) holdReader(null)
+		// Opening the reader's file again loads its new text.
+		else if (file !== null) reloadIfChangedOnDisk(file.absolutePath)
+		focusReader()
+	}
+	const restoreFilterOnSidebarFocusRef = useRef(startInFilter)
+	/** Move to the Reader, setting an open filter aside until the Sidebar has focus again. */
+	const focusReader = (): void => {
+		if (filterOpenRef.current) restoreFilterOnSidebarFocusRef.current = true
+		filterOpenRef.current = false
+		setFilterOpen(false)
 		focusRef.current = "reader"
 		setFocus("reader")
 	}
-	const restoreFilterOnSidebarFocusRef = useRef(startInFilter)
-	const [notice, setNotice] = useState<Notice | null>(null)
+	const [notice, setNoticeState] = useState<Notice | null>(null)
+	// The newest Notice, which effects and timers decide from: one set after the last render (an
+	// editor closing, a copy finishing) may already have replaced the Notice that render showed.
+	const noticeRef = useRef(notice)
+	const setNotice = (next: Notice | null): void => {
+		noticeRef.current = next
+		setNoticeState(next)
+	}
 	const notify = createNotify(setNotice)
+	const copy = useMemo(() => copyText ?? createCopyText(renderer), [copyText, renderer])
+	// OSC 52 never says whether the terminal copied, so that Notice says only what house did.
+	const copyAndNotify = async (text: string, what: string): Promise<void> => {
+		const outcome: CopyOutcome = await copy(text)
+		if (outcome === "copied") notify.success(`copied ${what}`)
+		else if (outcome === "sent") notify.success(`asked the terminal to copy ${what}`)
+		else notify.error("copy failed: no clipboard available")
+	}
+	// OpenTUI draws a mouse selection but never copies it: copy the text when the drag ends. Only
+	// the reader's text is selectable, so a selection is always the reader's.
+	useSelectionHandler((selection) => {
+		const text = selection.getSelectedText()
+		if (text.trim()) void copyAndNotify(text, "the selection")
+	})
 	const serverRef = useRef<ServerHandle | null>(initialPreviewServer)
 	const previewRootRef = useRef<string | null>(null)
 	const pendingPreviewPathRef = useRef<string | null>(null)
@@ -576,7 +877,9 @@ export const Browser = ({
 		advanceReaderEpoch()
 		selectedReaderPathRef.current = null
 		activeReaderPathRef.current = null
-		pendingReaderInvalidationsRef.current.clear()
+		ownMoveSourceRef.current = null
+		holdReader(null)
+		clearReaderFileChange()
 		setRenderedPath(null)
 		setReaderRequest(null)
 		setLoaded(null)
@@ -590,6 +893,23 @@ export const Browser = ({
 		[],
 	)
 
+	// The watcher can miss a change (a network drive, a hard link edited elsewhere), so look at the
+	// reader's file again whenever the terminal window regains focus.
+	useEffect(() => {
+		const onTerminalFocus = () => {
+			const path = activeReaderPathRef.current
+			if (path === null) return
+			// Someone coming back may have missed the Notice: if the text is still out of date, show it
+			// again.
+			showReaderFileNoticeAgainRef.current = true
+			checkReaderFileOnDisk(path)
+		}
+		renderer.on("focus", onTerminalFocus)
+		return () => {
+			renderer.off("focus", onTerminalFocus)
+		}
+	}, [renderer])
+
 	// Stop the preview server on unmount so re-mounts (tests) and clean
 	// shutdowns don't leak a listening socket.
 	useEffect(() => {
@@ -598,6 +918,7 @@ export const Browser = ({
 			mountedRef.current = false
 			promptTaskGenRef.current += 1
 			newFileEditPathRef.current = null
+			if (trashConfirmTimerRef.current !== null) clearTimeout(trashConfirmTimerRef.current)
 			void serverRef.current?.stop()
 			serverRef.current = null
 		}
@@ -611,7 +932,9 @@ export const Browser = ({
 		if (notice === null) return
 		closeFloatingOverlay()
 		if (disableNoticeAutoClear) return
-		const timer = setTimeout(() => setNotice(null), notice.displayMs)
+		const timer = setTimeout(() => {
+			if (noticeRef.current === notice) setNotice(null)
+		}, notice.displayMs)
 		return () => clearTimeout(timer)
 	}, [disableNoticeAutoClear, notice])
 
@@ -648,14 +971,46 @@ export const Browser = ({
 
 	// The update probe resolves whenever the network answers, so the nudge waits until no Notice is
 	// showing and never replaces feedback for a key the user just pressed; it also prints on quit.
+	// `noticeShowing` only runs the effect again; the effect decides from `noticeRef`.
 	const noticeShowing = notice !== null
 	useEffect(() => {
 		if (!updateNotice) return
 		if (updateNoticeSeenRef.current === updateNotice) return
-		if (noticeShowing) return
+		if (noticeRef.current !== null) return
 		updateNoticeSeenRef.current = updateNotice
 		notify.info(updateNotice, { displayMs: updateNoticeDisplayMs })
 	}, [noticeShowing, updateNotice, updateNoticeDisplayMs])
+
+	// The Notice about a change to the reader's file on disk (DESIGN.md §7.7). The change can come at
+	// any moment and a Notice closes overlays, so it waits while an overlay or the filter is open, and
+	// while another Notice shows. Then it shows only if the text on screen is still out of date. Once
+	// the text is up to date, or the reader shows another file, the Notice goes.
+	const readerFileNoticeRef = useRef<Notice | null>(null)
+	const readerFileNoticeShownRef = useRef(0)
+	const overlayOrFilterOpen = floatingOverlay.kind !== "none" || (filterOpen && focus === "sidebar")
+	useEffect(() => {
+		const change = readerFileChange?.path === renderedPath ? readerFileChange : null
+		const current = noticeRef.current
+		const ours = current !== null && current === readerFileNoticeRef.current
+		if (change === null) {
+			readerFileNoticeShownRef.current = readerFileNoticeWanted
+			if (ours) setNotice(null)
+			return
+		}
+		if (readerFileNoticeShownRef.current === readerFileNoticeWanted) return
+		if (overlayOrFilterOpen || (current !== null && !ours)) return
+		readerFileNoticeShownRef.current = readerFileNoticeWanted
+		const show = createNotify((next) => {
+			readerFileNoticeRef.current = next
+			setNotice(next)
+		})
+		notifyReaderFileChange(
+			show,
+			relative(root, change.path),
+			change.kind,
+			readerFileNoticeDisplayMs,
+		)
+	}, [readerFileChange, readerFileNoticeWanted, renderedPath, notice, overlayOrFilterOpen])
 
 	const rememberAppearance = (op: Promise<void>) => {
 		void op.catch((err) => {
@@ -684,9 +1039,24 @@ export const Browser = ({
 	const cycleOrder = () => {
 		const session = optionsSession.current
 		if (session === null) return
-		const next = nextFooterValue(houseOptions.specs.order, session.get("order"))
+		const current = asFileNavigatorOrder(session.get("order"))
+		const next =
+			FILE_NAVIGATOR_ORDERS[
+				(FILE_NAVIGATOR_ORDERS.indexOf(current) + 1) % FILE_NAVIGATOR_ORDERS.length
+			]!
 		void session.set("order", next)
 		notify.info(`order: ${next}`)
+	}
+
+	const cycleAlign = () => {
+		const session = optionsSession.current
+		if (session === null) return
+		const current = asReaderAlign(session.get("align"))
+		const next = READER_ALIGNS[(READER_ALIGNS.indexOf(current) + 1) % READER_ALIGNS.length]!
+		void session.set("align", next)
+		if (next === "center" && !session.get("wrap")) {
+			notify.info("centering shows when wrap is on")
+		}
 	}
 
 	const toggleTone = () => {
@@ -716,6 +1086,22 @@ export const Browser = ({
 		clearPendingSelection()
 	}, [displayedFiles, liveSnapshot.files])
 
+	// A rename made with `R`, or a move to the trash with `D`, is done once the list no longer has its
+	// old path; from then on, a change at that path is an outside one.
+	useEffect(() => {
+		const source = ownMoveSourceRef.current
+		if (source !== null && !liveSnapshot.files.some((file) => file.absolutePath === source))
+			ownMoveSourceRef.current = null
+	}, [liveSnapshot.files])
+
+	// A file the reader kept after it left the list is back (a save that renamed the old file away,
+	// or a file put back): look at it again.
+	useEffect(() => {
+		const held = heldReaderRef.current
+		if (held !== null && liveSnapshot.files.some((file) => file.absolutePath === held))
+			checkReaderFileOnDisk(held)
+	}, [liveSnapshot.files])
+
 	useEffect(() => {
 		if (liveSnapshot.scanning || initialIndexRef.current === 0) return
 		navigator.selectIndex(initialIndexRef.current)
@@ -728,11 +1114,11 @@ export const Browser = ({
 	// step inside opentui's host commit — useDeferredValue can't yield once
 	// the host begins it. A real debounce gates the load itself.
 	useEffect(() => {
-		const target = selected?.absolutePath ?? null
+		const target = heldReader ?? selected?.absolutePath ?? null
 		if (target === renderedPath) return
 		const timer = setTimeout(() => {
 			const epoch = advanceReaderEpoch()
-			if (target) pendingReaderInvalidationsRef.current.delete(target)
+			clearReaderFileChange()
 			activeReaderPathRef.current = target
 			setRenderedPath(target)
 			if (target) requestReaderRead(target, epoch)
@@ -742,12 +1128,13 @@ export const Browser = ({
 			}
 		}, renderedPathDebounceMs)
 		return () => clearTimeout(timer)
-	}, [selected?.absolutePath, renderedPath, renderedPathDebounceMs])
+	}, [heldReader, selected?.absolutePath, renderedPath, renderedPathDebounceMs])
 
 	useEffect(() => {
 		if (!readerRequest) return
 		let cancelled = false
 		const { path, epoch } = readerRequest
+		const checkAtRead = diskCheckRef.current
 		readFileRef.current(path).then(
 			(text) => {
 				if (
@@ -755,8 +1142,7 @@ export const Browser = ({
 					epoch === readerEpochRef.current &&
 					path === activeReaderPathRef.current
 				) {
-					setLoaded({ path, content: text, epoch })
-					setError(null)
+					showLoadedText(path, text, epoch, checkAtRead)
 				}
 			},
 			(err: unknown) => {
@@ -766,7 +1152,11 @@ export const Browser = ({
 					path === activeReaderPathRef.current
 				) {
 					setLoaded(null)
-					setError(`Cannot read ${path}: ${String(err)}`)
+					setError(
+						isMissingFileError(err)
+							? `${relative(root, path)} was deleted or moved`
+							: `Cannot read ${path}: ${String(err)}`,
+					)
 				}
 			},
 		)
@@ -819,6 +1209,8 @@ export const Browser = ({
 			notify.error(unresolvedEditorNotice(resolution))
 			return
 		}
+		// `E` edits the selected file, so a reader that kept a file which left the list follows it.
+		if (heldReaderRef.current !== null) holdReader(null)
 		const { editor } = resolution
 		// Fire-and-forget: useKeyboard's run() is synchronous, but the
 		// editor session is naturally async. We always re-enter the
@@ -866,26 +1258,12 @@ export const Browser = ({
 			// advances.
 			if (!mountedRef.current) return
 			if (file.absolutePath === activeReaderPathRef.current) {
-				const epoch = advanceReaderEpoch()
-				try {
-					const text = await readFileRef.current(file.absolutePath)
-					if (epoch !== readerEpochRef.current || file.absolutePath !== activeReaderPathRef.current)
-						return
-					setLoaded({ path: file.absolutePath, content: text, epoch })
-					setError(null)
-				} catch (err) {
-					if (epoch !== readerEpochRef.current || file.absolutePath !== activeReaderPathRef.current)
-						return
-					const message = String(err)
-					const enoent =
-						(err as { code?: string } | null)?.code === "ENOENT" || message.includes("ENOENT")
-					if (enoent) {
-						notify.error(`${file.relativePath} no longer exists`)
-						setError(`Cannot read ${file.absolutePath}: ${message}`)
-						setLoaded(null)
-					} else {
-						notify.error(`reload failed: ${message}`)
-					}
+				// The user asked for this edit, so the reader shows the result straight away.
+				const reload = await reloadReader(file.absolutePath)
+				if (reload !== null && reload.outcome === "failed") {
+					if (isMissingFileError(reload.error))
+						setReaderFileChange({ path: file.absolutePath, kind: "missing" })
+					else notify.error(`reload failed: ${String(reload.error)}`)
 				}
 			}
 			if (!result.ok) notify.error(editorFailedNotice(editor, result))
@@ -1044,60 +1422,144 @@ export const Browser = ({
 		const task = promptTaskGenRef.current
 		const sourcePath = target.absolutePath
 		void (async () => {
-			const renamed = await renameFile({
-				discoveryRoot: root,
-				sourcePath,
-				parentDir: target.parentDir,
-				newBasename: resolved.basename,
-			})
-			if (!mountedRef.current) return
-			if (renamed.ok && !renamed.noop) {
-				retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
-				if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
-			}
-			const promptClosedWhileRenaming = task !== promptTaskGenRef.current
-			if (promptClosedWhileRenaming) {
-				if (renamed.ok) {
-					if (!renamed.noop) notify.success(`renamed to ${resolved.basename}`)
-				} else if (renamed.reason === "already-exists") {
-					notify.error(`${resolved.basename} already exists`)
-				} else notify.error(renamed.message)
-				return
-			}
-			if (!renamed.ok) {
-				promptSubmittingRef.current = false
-				setPromptSubmitting(false)
-				setPromptStatus({
-					kind: "error",
-					lines: [renamed.reason === "already-exists" ? "already exists" : renamed.message],
+			ownMoveSourceRef.current = sourcePath
+			let moved = false
+			try {
+				const renamed = await renameFile({
+					discoveryRoot: root,
+					sourcePath,
+					parentDir: target.parentDir,
+					newBasename: resolved.basename,
 				})
-				return
+				moved = renamed.ok && !renamed.noop
+				if (!mountedRef.current) return
+				if (renamed.ok && !renamed.noop) {
+					retargetPreviewIfNeeded(serverRef.current, sourcePath, dest)
+					if (pendingPreviewPathRef.current === sourcePath) pendingPreviewPathRef.current = dest
+				}
+				const promptClosedWhileRenaming = task !== promptTaskGenRef.current
+				if (promptClosedWhileRenaming) {
+					if (renamed.ok) {
+						if (!renamed.noop) notify.success(`renamed to ${resolved.basename}`)
+					} else if (renamed.reason === "already-exists") {
+						notify.error(`${resolved.basename} already exists`)
+					} else notify.error(renamed.message)
+					return
+				}
+				if (!renamed.ok) {
+					promptSubmittingRef.current = false
+					setPromptSubmitting(false)
+					setPromptStatus({
+						kind: "error",
+						lines: [renamed.reason === "already-exists" ? "already exists" : renamed.message],
+					})
+					return
+				}
+				closePrompt(false)
+				notify.success(`renamed to ${resolved.basename}`)
+				const query = filterInputRef.current
+				if (query.length > 0 && !queryWouldShowRelativePath(query, destRelative)) {
+					filterInputRef.current = resolved.basename
+					setFilterInput(resolved.basename)
+					navigator.flushSearch(resolved.basename)
+				}
+				pendingSelectionPathRef.current = dest
+				await waitForMembership({
+					dest,
+					task,
+					isArmed: () => pendingSelectionPathRef.current === dest,
+					disarm: () => {
+						if (pendingSelectionPathRef.current === dest) pendingSelectionPathRef.current = null
+					},
+					onReady: null,
+					timeoutNotice: `renamed to ${resolved.basename}, but it isn't in the file list`,
+				})
+			} finally {
+				// Nothing moved, so the old path will not leave the list: drop the mark now. A moved
+				// file's mark goes once the list drops the old path (see the effect on the files).
+				if (!moved && ownMoveSourceRef.current === sourcePath) ownMoveSourceRef.current = null
 			}
-			closePrompt(false)
-			notify.success(`renamed to ${resolved.basename}`)
-			const query = filterInputRef.current
-			if (query.length > 0 && !queryWouldShowRelativePath(query, destRelative)) {
-				filterInputRef.current = resolved.basename
-				setFilterInput(resolved.basename)
-				navigator.flushSearch(resolved.basename)
-			}
-			pendingSelectionPathRef.current = dest
-			await waitForMembership({
-				dest,
-				task,
-				isArmed: () => pendingSelectionPathRef.current === dest,
-				disarm: () => {
-					if (pendingSelectionPathRef.current === dest) pendingSelectionPathRef.current = null
-				},
-				onReady: null,
-				timeoutNotice: `renamed to ${resolved.basename}, but it isn't in the file list`,
-			})
 		})()
 	}
 
 	const submitPrompt = (): void => {
 		if (promptPurposeRef.current === "rename") submitRename()
 		else submitNewFile()
+	}
+
+	/** `D`: ask before moving a file to the trash. The Sidebar's selection, or the Reader File. */
+	const openTrashConfirm = (): void => {
+		const path =
+			focusRef.current === "reader"
+				? activeReaderPathRef.current
+				: (navigator.getSnapshot().selectedFile?.absolutePath ?? null)
+		if (path === null || trashPendingRef.current) return
+		dispatchFloatingOverlay({
+			type: "open-confirm-trash",
+			target: { absolutePath: path, relativePath: relative(root, path) },
+		})
+		trashConfirmFreshRef.current = true
+		setTimeout(() => {
+			trashConfirmFreshRef.current = false
+		}, 0)
+	}
+
+	const cancelTrashConfirm = (): void => {
+		if (trashConfirmTimerRef.current !== null) clearTimeout(trashConfirmTimerRef.current)
+		trashConfirmTimerRef.current = null
+		closeFloatingOverlay()
+	}
+
+	const trashConfirmed = async (target: TrashTarget): Promise<void> => {
+		const path = target.absolutePath
+		const before = navigator.getSnapshot()
+		const listedBefore = before.filteredFiles.map((file) => file.absolutePath)
+		trashSelectionRef.current = before.selectedFile?.absolutePath === path ? path : null
+		ownMoveSourceRef.current = path
+		trashPendingRef.current = true
+		let result
+		try {
+			result = await trashFile(path)
+		} finally {
+			trashPendingRef.current = false
+		}
+		if (!mountedRef.current) return
+		if (!result.ok) {
+			trashSelectionRef.current = null
+			if (ownMoveSourceRef.current === path) ownMoveSourceRef.current = null
+			notify.error(trashFailedNotice(target.relativePath, result))
+			return
+		}
+		// Select the next file, or the previous one if it was last, before the list drops this one.
+		// If the list already dropped it, the navigator selected its first file instead.
+		const now = navigator.getSnapshot()
+		const listed = now.filteredFiles.map((file) => file.absolutePath)
+		const stillListed = listed.includes(path)
+		const order = stillListed ? listed : listedBefore
+		const index = order.indexOf(path)
+		const neighbour =
+			index === -1
+				? undefined
+				: [...order.slice(index + 1), ...order.slice(0, index).reverse()].find((other) =>
+						listed.includes(other),
+					)
+		if (
+			trashSelectionRef.current === path &&
+			neighbour !== undefined &&
+			(!stillListed || now.selectedFile?.absolutePath === path)
+		)
+			navigator.selectPath(neighbour)
+		trashSelectionRef.current = null
+		if (heldReaderRef.current === path) holdReader(null)
+		if (activeReaderPathRef.current === path) clearReaderFileChange()
+		notify.success(`moved ${target.relativePath} to the trash`)
+		await navigator.refresh()
+		// A Reader File that had already left the list never leaves it again to clear the mark.
+		if (
+			ownMoveSourceRef.current === path &&
+			!navigator.getSnapshot().files.some((file) => file.absolutePath === path)
+		)
+			ownMoveSourceRef.current = null
 	}
 
 	// One BrowserCtx per render, reused by the keyboard handler and the
@@ -1110,6 +1572,7 @@ export const Browser = ({
 	const ctx: BrowserCtx = {
 		files: displayedFiles,
 		hasSelected: selected != null,
+		hasReaderFile: renderedPath !== null,
 		focus,
 		sidebarShown: shown,
 		filterOpen,
@@ -1125,16 +1588,19 @@ export const Browser = ({
 		// restoration) deliberately call the controller directly.
 		moveSelectionBy: (delta) => {
 			clearPendingSelection()
+			trashSelectionRef.current = null
 			newFileEditPathRef.current = null
 			navigator.moveBy(delta)
 		},
 		selectFirst: () => {
 			clearPendingSelection()
+			trashSelectionRef.current = null
 			newFileEditPathRef.current = null
 			navigator.selectFirst()
 		},
 		selectLast: () => {
 			clearPendingSelection()
+			trashSelectionRef.current = null
 			newFileEditPathRef.current = null
 			navigator.selectLast()
 		},
@@ -1200,8 +1666,15 @@ export const Browser = ({
 			dispatchFloatingOverlay({ type: "open-command-palette" })
 		},
 		toggleWrap,
+		cycleAlign,
 		cycleTheme,
 		toggleTone,
+		cycleOrder,
+		hasScanWarning: discoveryWarningStatus !== null,
+		showScanWarning: () => {
+			if (discoveryWarningStatus === null) return
+			dispatchFloatingOverlay({ type: "open-status-popover", content: discoveryWarningStatus })
+		},
 		toggleAll: () => {
 			// Snapshot the currently displayed selection unless a snapshot is
 			// already armed (a prior toggle's selection survived the re-walk
@@ -1261,8 +1734,10 @@ export const Browser = ({
 			exitAfterTeardown(renderer, 0)
 		},
 		editCurrent,
+		reloadReaderFile,
 		openNewFilePrompt,
 		openRenamePrompt,
+		openTrashConfirm,
 		copyCurrentContents: () => {
 			const file = navigator.getSnapshot().selectedFile
 			if (!file) return
@@ -1274,124 +1749,174 @@ export const Browser = ({
 					notify.error(`copy failed: cannot read ${file.relativePath}`)
 					return
 				}
-				try {
-					await copyToClipboard(text)
-					notify.success(`copied ${file.relativePath}`)
-				} catch (err) {
-					const message = err instanceof Error ? err.message : String(err)
-					notify.error(`copy failed: ${message}`)
-				}
+				await copyAndNotify(text, file.relativePath)
 			})()
 		},
 	}
 
-	useKeyboard((key) => {
-		// Command palette modal: capture keystrokes for the query input and
-		// list navigation. This branch intentionally runs before the filter
-		// branch so ctrl+p can open the palette from filter mode while the
-		// palette still owns Esc/arrows/Return until it closes.
-		if (floatingOverlayRef.current.kind === "command-palette") {
-			const closePalette = () => {
-				paletteQueryRef.current = ""
-				paletteIndexRef.current = 0
+	const closePalette = (): void => {
+		paletteQueryRef.current = ""
+		paletteIndexRef.current = 0
+		closeFloatingOverlay()
+		setPaletteQuery("")
+		setPaletteIndex(0)
+	}
+
+	/**
+	 * Every key for the command palette, from its dialog or, before the dialog listens, from
+	 * `useKeyboard`. `preventDefault` keeps a key from the query input; until the input has focus,
+	 * typing and Backspace edit the query here.
+	 */
+	const handlePaletteKey = (key: KeyEvent): void => {
+		const setPaletteIndexSync = (next: number) => {
+			paletteIndexRef.current = next
+			setPaletteIndex(next)
+		}
+		const filtered = orderCommandsForPalette(
+			filterCommands(buildCommands(ctx), paletteQueryRef.current),
+		)
+		if (key.name === "escape") {
+			key.preventDefault()
+			closePalette()
+			return
+		}
+		if (key.name === "return") {
+			key.preventDefault()
+			const picked = filtered[clampSelectedIndex(paletteIndexRef.current, filtered)]
+			closePalette()
+			picked?.run()
+			return
+		}
+		if (key.name === "up") {
+			key.preventDefault()
+			setPaletteIndexSync(Math.max(0, paletteIndexRef.current - 1))
+			return
+		}
+		if (key.name === "down") {
+			key.preventDefault()
+			setPaletteIndexSync(Math.min(Math.max(0, filtered.length - 1), paletteIndexRef.current + 1))
+			return
+		}
+		// ctrl+p again closes.
+		if (key.ctrl && !key.meta && key.name === "p") {
+			key.preventDefault()
+			closePalette()
+			return
+		}
+		if (!paletteInputReadyRef.current) {
+			key.preventDefault()
+			if (key.name === "backspace" || key.name === "delete") {
+				if (paletteQueryRef.current.length === 0) return
+				paletteQueryRef.current = paletteQueryRef.current.slice(0, -1)
+				setPaletteQuery(paletteQueryRef.current)
+				setPaletteIndexSync(0)
+				return
+			}
+			if (key.ctrl || key.meta) return
+			const char = printableFromKey(key)
+			if (char !== null) {
+				paletteQueryRef.current = paletteQueryRef.current + char
+				setPaletteQuery(paletteQueryRef.current)
+				setPaletteIndexSync(0)
+			}
+		}
+	}
+
+	/**
+	 * Every key for the name prompt (New file / Rename — dual purpose on one overlay kind; purpose
+	 * lives in promptPurposeRef; pure helpers in prompts/helpers.ts. See ADR 0003), from its dialog
+	 * or, before the dialog listens, from `useKeyboard`. Typing and caret motion live on the focused
+	 * <input>; this keeps the prompt's own keys and holds back the rest.
+	 */
+	const handlePromptKey = (key: KeyEvent): void => {
+		// Esc still closes while a create or rename runs; its result then comes as a Notice.
+		if (key.name === "escape") {
+			key.preventDefault()
+			closePrompt(true)
+			return
+		}
+		if (promptSubmittingRef.current) {
+			key.preventDefault()
+			return
+		}
+		if (key.name === "return") {
+			key.preventDefault()
+			submitPrompt()
+			return
+		}
+		if (key.name === "up" || key.name === "down") {
+			key.preventDefault()
+			return
+		}
+		if (key.ctrl && !key.meta && key.name === "p") {
+			key.preventDefault()
+			return
+		}
+		if (!promptInputReadyRef.current) {
+			key.preventDefault()
+			if (key.name === "backspace" || key.name === "delete") {
+				if (promptInputRef.current.length === 0) return
+				applyPromptInput(dropLastCodePoint(promptInputRef.current))
+				return
+			}
+			if (key.ctrl || key.meta) return
+			const char = printableFromKey(key)
+			if (char !== null) applyPromptInput(promptInputRef.current + char)
+		}
+	}
+
+	// Pasted text never confirms: with bracketed paste it arrives here, not as keys.
+	usePaste(() => {
+		if (floatingOverlayRef.current.kind === "confirm-trash") cancelTrashConfirm()
+	})
+
+	/** Every key, as `useKeyboard` gets it: the key table, and the branches for the open overlay. */
+	const handleKey = (key: KeyEvent): void => {
+		// Trash confirmation: only y or Y confirms; every other key cancels and changes nothing.
+		// A terminal without bracketed paste sends pasted text as keys, all in one read, so a `y`
+		// confirms only if it came in a later read than the `D` and no key follows it in its own.
+		const overlay = floatingOverlayRef.current
+		if (overlay.kind === "confirm-trash") {
+			key.preventDefault()
+			if (
+				trashConfirmFreshRef.current ||
+				trashConfirmTimerRef.current !== null ||
+				key.name !== "y" ||
+				key.ctrl ||
+				key.meta
+			) {
+				cancelTrashConfirm()
+				return
+			}
+			trashConfirmTimerRef.current = setTimeout(() => {
+				trashConfirmTimerRef.current = null
+				if (floatingOverlayRef.current !== overlay) return
 				closeFloatingOverlay()
-				setPaletteQuery("")
-				setPaletteIndex(0)
-			}
-			const setPaletteIndexSync = (next: number) => {
-				paletteIndexRef.current = next
-				setPaletteIndex(next)
-			}
-			const allCommands = buildCommands(ctx)
-			const filtered = orderCommandsForPalette(filterCommands(allCommands, paletteQueryRef.current))
-			if (key.name === "escape") {
-				key.preventDefault()
-				closePalette()
-				return
-			}
-			if (key.name === "return") {
-				key.preventDefault()
-				const picked = filtered[clampSelectedIndex(paletteIndexRef.current, filtered)]
-				closePalette()
-				picked?.run()
-				return
-			}
-			if (key.name === "up") {
-				key.preventDefault()
-				setPaletteIndexSync(Math.max(0, paletteIndexRef.current - 1))
-				return
-			}
-			if (key.name === "down") {
-				key.preventDefault()
-				setPaletteIndexSync(Math.min(Math.max(0, filtered.length - 1), paletteIndexRef.current + 1))
-				return
-			}
-			// ctrl+p again closes.
-			if (key.ctrl && !key.meta && key.name === "p") {
-				key.preventDefault()
-				closePalette()
-				return
-			}
-			if (!paletteInputReadyRef.current) {
-				if (key.name === "backspace" || key.name === "delete") {
-					if (paletteQueryRef.current.length === 0) return
-					paletteQueryRef.current = paletteQueryRef.current.slice(0, -1)
-					setPaletteQuery(paletteQueryRef.current)
-					setPaletteIndexSync(0)
-					return
-				}
-				if (key.ctrl || key.meta) return
-				const char = printableFromKey(key)
-				if (char !== null) {
-					paletteQueryRef.current = paletteQueryRef.current + char
-					setPaletteQuery(paletteQueryRef.current)
-					setPaletteIndexSync(0)
-				}
-			}
+				void trashConfirmed(overlay.target)
+			}, 0)
 			return
 		}
 
-		// Prompt modal (New file / Rename — dual purpose on one overlay kind;
-		// purpose lives in promptPurposeRef; pure helpers in prompts/helpers.ts.
-		// See ADR 0003). Typing and caret motion live on the focused <input>;
-		// this branch keeps overlay chords (and swallows sidebar motion).
+		// The palette and the name prompt are tui-kit dialogs, which take every key but ctrl+c once
+		// they are on screen. Keys typed in the same read as the one that opened them come here
+		// first; they go to the dialog's own handler, and never to a shortcut or the pane behind.
+		// ctrl+c lands here too, and does nothing: it doesn't quit while one is open.
+		if (floatingOverlayRef.current.kind === "command-palette") {
+			handlePaletteKey(key)
+			key.preventDefault()
+			return
+		}
 		if (floatingOverlayRef.current.kind === "prompt") {
-			if (key.name === "escape") {
-				key.preventDefault()
-				closePrompt(true)
-				return
-			}
-			if (promptSubmittingRef.current) {
-				key.preventDefault()
-				return
-			}
-			if (key.name === "return") {
-				key.preventDefault()
-				submitPrompt()
-				return
-			}
-			if (key.name === "up" || key.name === "down") {
-				key.preventDefault()
-				return
-			}
-			if (key.ctrl && !key.meta && key.name === "p") {
-				key.preventDefault()
-				return
-			}
-			if (key.ctrl && !key.meta && key.name === "c") {
-				key.preventDefault()
-				return
-			}
-			if (!promptInputReadyRef.current) {
-				if (key.name === "backspace" || key.name === "delete") {
-					if (promptInputRef.current.length === 0) return
-					applyPromptInput(dropLastCodePoint(promptInputRef.current))
-					return
-				}
-				if (key.ctrl || key.meta) return
-				const char = printableFromKey(key)
-				if (char !== null) applyPromptInput(promptInputRef.current + char)
-			}
+			handlePromptKey(key)
+			key.preventDefault()
+			return
+		}
+
+		// The scan warning's details take only Esc; every other key keeps its usual
+		// meaning, so reading them never blocks navigation.
+		if (floatingOverlayRef.current.kind === "status-popover" && key.name === "escape") {
+			key.preventDefault()
+			closeFloatingOverlay()
 			return
 		}
 
@@ -1436,11 +1961,7 @@ export const Browser = ({
 			}
 			if (key.name === "tab" || (key.ctrl && key.name === "i" && !key.shift && !key.meta)) {
 				key.preventDefault()
-				focusRef.current = "reader"
-				restoreFilterOnSidebarFocusRef.current = true
-				filterOpenRef.current = false
-				setFilterOpen(false)
-				setFocus("reader")
+				focusReader()
 				return
 			}
 			if (key.ctrl && !key.meta && key.name === "p") {
@@ -1507,7 +2028,22 @@ export const Browser = ({
 			return
 		}
 		dispatch(browserBindings, ctx, key)
-	})
+	}
+	useKeyboard((key) => handleKey(key))
+
+	/**
+	 * A dialog's `onKey`. The dialog keeps its keys until React takes it off screen, so a key in the
+	 * same read after Enter ran a command (one that may open the name prompt or the trash
+	 * confirmation) still comes here: it goes to `handleKey`, where `useKeyboard` would have sent it
+	 * without the dialog, and never to the input of the dialog that is closing.
+	 */
+	const dialogKey =
+		(kind: FloatingOverlay["kind"], handle: (key: KeyEvent) => void) =>
+		(key: KeyEvent): void => {
+			if (floatingOverlayRef.current.kind === kind) return handle(key)
+			handleKey(key)
+			key.preventDefault()
+		}
 
 	// Sidebar width is a pure function of viewport (DESIGN.md §7.1). Until
 	// persistent config (#13) lands, `preferred` is derived from viewport,
@@ -1524,15 +2060,16 @@ export const Browser = ({
 	const isNarrow = !canFitInline(width)
 	const sidebarInline = isNarrow ? sidebarActive : shown || sidebarActive
 	const readerVisible = isNarrow ? readerActive : true
-	// When fixed-width wrapping is enabled, never size markdown wider than the
-	// visible reader body. The scrollbox deliberately disables horizontal
-	// scrolling, so an over-wide markdown node clips instead of wrapping.
-	const readerPaneWidth = isNarrow || !sidebarInline ? width : Math.max(1, width - sidebarWidth)
-	const readerBodyWidth = Math.max(1, readerPaneWidth - 2) // reader padding: 1 left + 1 right
-	const markdownWidth = wrapEnabled ? Math.min(wrapWidth, readerBodyWidth) : "100%"
+	// Front matter and the markdown body both take this style, so they form one column.
+	const readerColumnStyle = {
+		width: "100%",
+		maxWidth: wrapEnabled ? wrapWidth : "100%",
+		alignSelf: readerAlign === "center" ? "center" : "flex-start",
+	} as const
 	// Currently-selected file shown in the Header (which replaced the
 	// per-pane border title that used to carry this information).
-	const currentFile = selected?.relativePath ?? null
+	const currentFile =
+		heldReader !== null ? relative(root, heldReader) : (selected?.relativePath ?? null)
 	const content = loaded?.path === renderedPath ? loaded.content : ""
 	const parsedContent = useMemo(() => parseFrontmatter(content), [content])
 	const readerEmptyStateTitle = filterHasNoMatches
@@ -1569,32 +2106,17 @@ export const Browser = ({
 		bindings: browserBindings,
 		ctx,
 		width,
+		// `?` and `q` are typed characters wherever text is entered.
+		showHints: !floatingModalOpen && !(filterOpen && focus === "sidebar"),
 		notice,
 		discoveryStatus: effectiveDiscoveryStatus,
 		discoveryFailed,
 		discoveryWarning: discoveryWarningStatus !== null,
-		indicators:
-			optionsSession.current === null
-				? []
-				: footerControlsFromSession(houseOptions, optionsSession.current, {
-						wrap: { onActivate: toggleWrap },
-						theme: { onActivate: () => cycleTheme(1) },
-						order: { onActivate: cycleOrder },
-					}),
 		...(discoverySpinnerIntervalMs === undefined ? {} : { discoverySpinnerIntervalMs }),
 		...(discoverySpinnerInitialFrameIndex === undefined
 			? {}
 			: { discoverySpinnerInitialFrameIndex }),
 		...(discoverySpinnerRegisterTick === undefined ? {} : { discoverySpinnerRegisterTick }),
-		...(discoveryWarningStatus === null
-			? {}
-			: {
-					onDiscoveryWarningToggle: () =>
-						dispatchFloatingOverlay({
-							type: "toggle-status-popover",
-							content: discoveryWarningStatus,
-						}),
-				}),
 	} satisfies FooterProps<BrowserCtx>
 	const readerEmptyStateTips = useMemo(() => buildReaderEmptyStateTips(browserBindings, ctx), [ctx])
 	const readerEmptyStateTip = useMemo(
@@ -1602,14 +2124,20 @@ export const Browser = ({
 		[readerEmptyStateTipRotation, readerEmptyStateTips],
 	)
 
-	// Pane borders draw a connected frame: each pane's top/bottom edges
-	// and the sidebar's right edge are rendered by opentui in one pass.
+	// Pane borders draw a connected frame: the sidebar's right edge is the divider, and its ends join
+	// these lines (see DIVIDER_BORDER_CHARS in Sidebar.tsx).
 	const readerBorderSides: BorderSides[] = ["top", "bottom"]
 	const INACTIVE_PANE_OPACITY = 0.62
+	const readerBackground = readerActive ? colors.background.base : colors.background.raised.base
 
 	return (
 		<box
-			style={{ width, height, flexDirection: "column", backgroundColor: colors.backgroundPanel }}
+			style={{
+				width,
+				height,
+				flexDirection: "column",
+				backgroundColor: colors.background.raised.base,
+			}}
 		>
 			<Header width={width} currentFile={currentFile} rootLabel={rootLabel} />
 			<box
@@ -1617,11 +2145,12 @@ export const Browser = ({
 					flexDirection: "row",
 					flexGrow: 1,
 					flexShrink: 1,
-					backgroundColor: colors.backgroundPanel,
+					backgroundColor: colors.background.raised.base,
 				}}
 			>
 				<Sidebar
 					root={root}
+					initialSelectedPath={initialSelectedPath}
 					policy={policy}
 					watch={watch}
 					order={browseOrder}
@@ -1680,12 +2209,12 @@ export const Browser = ({
 					<box
 						style={{
 							border: readerBorderSides,
-							borderColor: colors.border,
+							borderColor: colors.border.base,
 							flexGrow: 1,
 							flexShrink: 1,
 							flexDirection: "column",
 							// Dim by default (see sidebar note); inner body overrides when active.
-							backgroundColor: colors.backgroundPanel,
+							backgroundColor: colors.background.raised.base,
 						}}
 					>
 						<box
@@ -1694,12 +2223,12 @@ export const Browser = ({
 								flexShrink: 1,
 								flexDirection: "column",
 								padding: 1,
-								backgroundColor: readerActive ? colors.background : colors.backgroundPanel,
+								backgroundColor: readerBackground,
 								opacity: readerActive ? 1 : INACTIVE_PANE_OPACITY,
 							}}
 						>
 							{error ? (
-								<text content={error} style={{ fg: colors.error }} />
+								<text content={error} style={{ fg: colors.text.feedback.error.base }} />
 							) : !renderedPath ? (
 								// Reader empty state — no file selected. Brand mark centered as a
 								// welcome anchor; reusable tips live here too.
@@ -1709,33 +2238,45 @@ export const Browser = ({
 										flexShrink: 1,
 										alignItems: "center",
 										justifyContent: "center",
-										backgroundColor: readerActive ? colors.background : colors.backgroundPanel,
+										backgroundColor: readerBackground,
 									}}
 								>
 									<box style={{ flexDirection: "column", gap: 1, alignItems: "center" }}>
 										<text
 											content={readerEmptyStateTitle}
 											wrapMode="none"
-											style={{ fg: colors.textMuted }}
+											style={{ fg: colors.text.muted }}
 										/>
 										{readerEmptyStateTip && (
 											<text
 												key={readerEmptyStateTip.id}
 												content={readerEmptyStateTip.text}
 												wrapMode="none"
-												style={{ fg: colors.textMuted }}
+												style={{ fg: colors.text.muted }}
 											/>
 										)}
 									</box>
 								</box>
 							) : (
+								// The scrollbox doesn't scroll sideways, so text under the scrollbar is lost. Keep
+								// the last column free for the scrollbar even while it is hidden: if the text
+								// got narrower when the scrollbar appears, that alone could make it overflow.
 								<scrollbox
+									ref={readerScrollRef}
+									verticalScrollbarOptions={{
+										position: "absolute",
+										trackOptions: {
+											foregroundColor: colors.scrollbar.base,
+											backgroundColor: readerBackground,
+										},
+									}}
+									contentOptions={{ paddingRight: 1 }}
 									style={{
 										scrollY: true,
 										scrollX: false,
 										flexGrow: 1,
 										flexShrink: 1,
-										backgroundColor: readerActive ? colors.background : colors.backgroundPanel,
+										backgroundColor: readerBackground,
 									}}
 									// opentui's scrollbox consumes arrow keys at the focused-element
 									// level *before* useKeyboard fires, so a modal that handles
@@ -1746,9 +2287,12 @@ export const Browser = ({
 									// listed because it force-focuses the sidebar (readerActive
 									// is already false).
 									focused={readerActive && !floatingModalOpen}
+									// A click gives the scrollbox opentui's keyboard focus, so `focus` must follow,
+									// or one `j` would scroll here and also select the next file in the sidebar.
+									onMouseDown={focusReader}
 								>
 									{parsedContent.fields.length > 0 && (
-										<box style={{ flexDirection: "column", marginBottom: 1 }}>
+										<box style={{ ...readerColumnStyle, flexDirection: "column", marginBottom: 1 }}>
 											{parsedContent.fields.map((field) => (
 												<box
 													key={field.key}
@@ -1757,25 +2301,26 @@ export const Browser = ({
 													<text
 														content={`${field.key}:`}
 														wrapMode="word"
-														style={{ fg: colors.secondary }}
+														style={{ fg: colors.text.base }}
 													/>
 													<text
 														content={field.value}
 														wrapMode="word"
-														style={{ fg: colors.textMuted }}
+														style={{ fg: colors.text.muted }}
 													/>
 												</box>
 											))}
 										</box>
 									)}
 									<markdown
+										ref={readerMarkdownRef}
 										key={renderedPath ?? "empty"}
 										content={parsedContent.body}
 										syntaxStyle={syntaxStyle}
-										fg={colors.text}
-										bg={readerActive ? colors.background : colors.backgroundPanel}
+										fg={colors.markdown.text}
+										bg={readerBackground}
 										conceal
-										style={{ width: markdownWidth }}
+										style={readerColumnStyle}
 									/>
 								</scrollbox>
 							)}
@@ -1800,6 +2345,8 @@ export const Browser = ({
 					onInputReady={(ready) => {
 						paletteInputReadyRef.current = ready
 					}}
+					onClose={closePalette}
+					onKey={dialogKey("command-palette", handlePaletteKey)}
 				/>
 			)}
 			{promptOpen && (
@@ -1819,11 +2366,21 @@ export const Browser = ({
 						promptInputReadyRef.current = ready
 					}}
 					inputEnabled={!promptSubmitting}
+					onClose={() => closePrompt(true)}
+					onKey={dialogKey("prompt", handlePromptKey)}
 				/>
 			)}
-			{activeStatusPopover && (
-				<StatusPopoverPanel content={activeStatusPopover.content} variant="warning" />
+			{trashConfirm && (
+				<ConfirmModal
+					title="Move to trash"
+					context={trashConfirm.target.relativePath}
+					message="This file will go to the trash."
+					hints="y move to trash  any other key cancels"
+					viewportWidth={width}
+					viewportHeight={height}
+				/>
 			)}
+			{activeStatusPopover && <StatusPopoverPanel content={activeStatusPopover.content} />}
 		</box>
 	)
 }

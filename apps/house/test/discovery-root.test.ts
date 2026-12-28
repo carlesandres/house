@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -22,17 +22,18 @@ afterEach(async () => {
 })
 
 describe("resolveDiscoveryRoot", () => {
-	test("returns cliRoot when provided", async () => {
-		const resolved = await resolveDiscoveryRoot({ cliRoot: "docs", defaultRoot: "git", cwd: dir })
+	test("the folder house open names wins over defaultRoot", async () => {
+		await mkdir(join(dir, ".git"))
+		const resolved = await resolveDiscoveryRoot({ folder: "docs", defaultRoot: "git", cwd: dir })
 		expect(resolved).toBe(join(dir, "docs"))
 	})
 
-	test("normalizes equivalent cliRoot spellings to the same absolute root", async () => {
+	test("normalizes equivalent folder spellings to the same absolute root", async () => {
 		await mkdir(join(dir, "docs"))
-		const bare = await resolveDiscoveryRoot({ cliRoot: "docs", defaultRoot: "cwd", cwd: dir })
-		const dotted = await resolveDiscoveryRoot({ cliRoot: "./docs", defaultRoot: "cwd", cwd: dir })
+		const bare = await resolveDiscoveryRoot({ folder: "docs", defaultRoot: "cwd", cwd: dir })
+		const dotted = await resolveDiscoveryRoot({ folder: "./docs/", defaultRoot: "cwd", cwd: dir })
 		const absolute = await resolveDiscoveryRoot({
-			cliRoot: join(dir, "docs"),
+			folder: join(dir, "docs"),
 			defaultRoot: "cwd",
 			cwd: dir,
 		})
@@ -42,8 +43,15 @@ describe("resolveDiscoveryRoot", () => {
 		expect(absolute).toBe(bare)
 	})
 
+	test("keeps a link to a folder as typed, so the header shows the name the user gave", async () => {
+		await mkdir(join(dir, "docs"))
+		await symlink(join(dir, "docs"), join(dir, "linked"))
+		const resolved = await resolveDiscoveryRoot({ folder: "linked", defaultRoot: "cwd", cwd: dir })
+		expect(resolved).toBe(join(dir, "linked"))
+	})
+
 	test('defaultRoot="cwd" returns cwd', async () => {
-		const resolved = await resolveDiscoveryRoot({ cliRoot: null, defaultRoot: "cwd", cwd: dir })
+		const resolved = await resolveDiscoveryRoot({ folder: null, defaultRoot: "cwd", cwd: dir })
 		expect(resolved).toBe(dir)
 	})
 
@@ -51,14 +59,14 @@ describe("resolveDiscoveryRoot", () => {
 		await mkdir(join(dir, ".git"))
 		const nested = join(dir, "docs", "deep")
 		await mkdir(nested, { recursive: true })
-		const resolved = await resolveDiscoveryRoot({ cliRoot: null, defaultRoot: "git", cwd: nested })
+		const resolved = await resolveDiscoveryRoot({ folder: null, defaultRoot: "git", cwd: nested })
 		expect(resolved).toBe(dir)
 	})
 
 	test('defaultRoot="git" falls back to cwd when no repo root is found', async () => {
 		const nested = join(dir, "docs", "deep")
 		await mkdir(nested, { recursive: true })
-		const resolved = await resolveDiscoveryRoot({ cliRoot: null, defaultRoot: "git", cwd: nested })
+		const resolved = await resolveDiscoveryRoot({ folder: null, defaultRoot: "git", cwd: nested })
 		expect(resolved).toBe(nested)
 	})
 })
@@ -87,6 +95,12 @@ describe("resolveInitialQuery", () => {
 		expect(resolveInitialQuery({ filter: file, discoveryRoot: dir, cwd: dir })).toBe(
 			"docs/intro.md",
 		)
+	})
+
+	test("reads --filter relative to the working directory when house open names a folder", () => {
+		const docs = join(dir, "docs")
+		expect(resolveInitialQuery({ filter: "docs/guide", discoveryRoot: docs, cwd: dir })).toBe("guide")
+		expect(resolveInitialQuery({ filter: "guide", discoveryRoot: docs, cwd: dir })).toBe("guide")
 	})
 
 	test("preserves a path outside the discovery root", () => {
@@ -125,27 +139,35 @@ describe("validateDiscoveryRoot", () => {
 	})
 })
 
-describe("house --root", () => {
-	test("reports an invalid root on stderr before the TUI starts", async () => {
-		const file = join(dir, "README.md")
-		await writeFile(file, "x", "utf8")
-		const entry = fileURLToPath(new URL("../src/index.tsx", import.meta.url))
-		const env = Object.fromEntries(
-			Object.entries(process.env).filter(([key]) => !key.startsWith("HOUSE_")),
-		)
-		const child = Bun.spawn([process.execPath, entry, "--root", file, "--no-update-check"], {
-			cwd: dir,
-			env: { ...env, XDG_CONFIG_HOME: dir },
-			stdin: "ignore",
-			stdout: "pipe",
-			stderr: "pipe",
-		})
-		expect(await child.exited).toBe(1)
-		expect(await new Response(child.stderr).text()).toContain(
-			`house: discovery root must be a directory, got file ${file}`,
-		)
-		expect(await new Response(child.stdout).text()).toBe("")
-	})
+describe("house open <folder>", () => {
+	test.skipIf(process.getuid?.() === 0)(
+		"reports a folder it cannot read on stderr before the TUI starts",
+		async () => {
+			const locked = join(dir, "locked")
+			await mkdir(locked)
+			await chmod(locked, 0o000)
+			try {
+				const entry = fileURLToPath(new URL("../src/index.tsx", import.meta.url))
+				const env = Object.fromEntries(
+					Object.entries(process.env).filter(([key]) => !key.startsWith("HOUSE_")),
+				)
+				const child = Bun.spawn([process.execPath, entry, "open", "locked", "--no-update-check"], {
+					cwd: dir,
+					env: { ...env, XDG_CONFIG_HOME: dir },
+					stdin: "ignore",
+					stdout: "pipe",
+					stderr: "pipe",
+				})
+				expect(await child.exited).toBe(1)
+				expect(await new Response(child.stderr).text()).toContain(
+					`house: cannot read discovery root ${locked}`,
+				)
+				expect(await new Response(child.stdout).text()).toBe("")
+			} finally {
+				await chmod(locked, 0o700)
+			}
+		},
+	)
 })
 
 describe("formatPartialDiscoveryStatus", () => {

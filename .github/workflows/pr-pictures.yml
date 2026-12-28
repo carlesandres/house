@@ -1,0 +1,41 @@
+name: pr-pictures
+
+# A pull request that changes app code must have a picture uploaded to GitHub in its description, or
+# say why nothing a user sees changed (CONTRIBUTING.md, "Pictures of what changed"). The logic is in
+# apps/house/dev/check-pr-pictures.ts, its tests in apps/house/test/check-pr-pictures.test.ts.
+#
+# Its own workflow, so that editing a description reruns only this. "edited" covers changes to the
+# description and to the base branch. No path filter: a required check that never starts blocks the
+# merge forever, so it starts on every pull request and passes at once when no app code changed.
+# The version pull request never starts it (the built-in token pushes that branch), so ci.yml's
+# release-status posts its result there.
+#
+# The repo is public: pull_request only, read-only token, no secret. The description, title and
+# branch names are untrusted, so the script reads them from the event file, never through an
+# expression, and never prints them.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-pictures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Full history, so git can find where the pull request leaves its base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Check the description's pictures
+        run: bun apps/house/dev/check-pr-pictures.ts "${GITHUB_EVENT_PATH}"

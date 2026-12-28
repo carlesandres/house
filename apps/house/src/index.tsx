@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-/** house — entry point. Boots the browser TUI or `--serve` preview. */
+/** house — entry point. Runs a command, such as `house serve`, or boots the browser TUI. */
 
 import { constants } from "node:fs"
 import { access, stat } from "node:fs/promises"
 import { homedir } from "node:os"
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path"
+import { dirname, isAbsolute, relative, resolve } from "node:path"
+import { getThemeDefinition } from "@carlesandres/tui-kit"
 import { createCliRenderer } from "@opentui/core"
 import { createRoot } from "@opentui/react"
 import { RegistryProvider } from "@effect/atom-react"
@@ -12,19 +13,18 @@ import { Effect } from "effect"
 import { useState } from "react"
 import pkg from "../package.json" with { type: "json" }
 import { Browser, type StartupFocus } from "./Browser.tsx"
-import type { FileNavigatorOrder } from "./config/options.ts"
+import type { FileNavigatorOrder, ReaderAlign } from "./config/options.ts"
 import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
-import { runCommand } from "./cli/run-command.ts"
+import { isProgramCommand, runCommand } from "./cli/run-command.ts"
 import { formatConfigError, loadConfig } from "./config/load.ts"
+import { resolveOpenTarget } from "./discovery/openTarget.ts"
+import { buildDiscoveryPolicy } from "./discovery/policy.ts"
 import { parseShowList, SHOW_CATEGORIES, type ShowCategory } from "./discovery/show.ts"
 import { formatDiscoveryRootLabel } from "./discovery/rootLabel.ts"
-import type { DiscoveryPolicy } from "@house/ui/file-navigator"
-import { openInBrowser } from "./serve/openBrowser.ts"
 import { setActiveTheme } from "./theme/colors.ts"
 import { themeAtom, type ThemeState } from "./theme/atom.ts"
-import { getThemeDefinition } from "./theme/registry.ts"
 import { formatQuitNotice } from "./update/notice.ts"
-import { currentUpdateInfo, startUpdateProbe, subscribeUpdateInfo } from "./update/runtime.ts"
+import { currentUpdateInfo, startUpdateProbe } from "./update/runtime.ts"
 import { useUpdateNotice } from "./update/useUpdateNotice.ts"
 
 /**
@@ -60,15 +60,16 @@ const findGitRoot = async (cwd: string): Promise<string> => {
 }
 
 export const resolveDiscoveryRoot = async ({
-	cliRoot,
+	folder,
 	defaultRoot,
 	cwd,
 }: {
-	readonly cliRoot: string | null
+	/** The folder `house open <folder>` names, as typed, or null. */
+	readonly folder: string | null
 	readonly defaultRoot: "cwd" | "git"
 	readonly cwd: string
 }): Promise<string> => {
-	if (cliRoot !== null) return resolve(cwd, cliRoot)
+	if (folder !== null) return resolve(cwd, folder)
 	if (defaultRoot === "git") return findGitRoot(cwd)
 	return cwd
 }
@@ -90,6 +91,15 @@ export const validateDiscoveryRoot = async (root: string): Promise<void> => {
 	}
 }
 
+const validateRootOrExit = async (root: string): Promise<void> => {
+	try {
+		await validateDiscoveryRoot(root)
+	} catch (err) {
+		console.error(`house: ${err instanceof Error ? err.message : String(err)}`)
+		process.exit(1)
+	}
+}
+
 export const formatPartialDiscoveryStatus = ({
 	skippedCount,
 	lastSkippedPath,
@@ -103,39 +113,11 @@ export const formatPartialDiscoveryStatus = ({
 	return `scan incomplete: skipped ${skippedCount} ${noun}${suffix}`
 }
 
-const buildDiscoveryPolicy = (
-	show: readonly ShowCategory[],
-	extensions: readonly string[],
-): DiscoveryPolicy => {
-	const showHidden = show.includes("hidden")
-	const allowed = new Set([
-		".md",
-		".markdown",
-		...extensions.map((ext) => (ext.startsWith(".") ? ext : `.${ext}`).toLowerCase()),
-	])
-	const hardSkips = new Set(["node_modules", ".git", ".venv"])
-	const visiblePath = (path: string): boolean =>
-		showHidden || !path.split(/[\\/]/).some((part) => part.startsWith("."))
-	return {
-		revision: `${show.join(",")}|${[...allowed].sort().join(",")}`,
-		recursive: true,
-		followSymlinks: false,
-		respectGitignore: !show.includes("gitignored"),
-		includeFile: (path) => {
-			const name = basename(path)
-			return (
-				allowed.has(name.slice(name.lastIndexOf(".")).toLowerCase()) &&
-				visiblePath(path) &&
-				!path.split(/[\\/]/).some((part) => hardSkips.has(part))
-			)
-		},
-		includeDirectory: (path) => !hardSkips.has(basename(path)) && visiblePath(path),
-	}
-}
-
 interface DiscoverShellProps {
 	readonly target: string
 	readonly initialQuery: string
+	/** The file `house open` names, as an absolute path, or null. */
+	readonly initialSelectedPath?: string | null
 	/** Resolved discovery vocabulary from the config layer. The shift+a
 	 *  toggle (#145) is session-only sugar that flips between this set
 	 *  and the full vocabulary; the underlying categories remain
@@ -145,6 +127,7 @@ interface DiscoverShellProps {
 	readonly extensions: readonly string[]
 	readonly wrapWidth: number
 	readonly initialWrap: boolean
+	readonly initialAlign: ReaderAlign
 	readonly initialAutoHideSidebar: boolean
 	readonly startupFocus: StartupFocus
 	readonly order?: FileNavigatorOrder
@@ -153,11 +136,13 @@ interface DiscoverShellProps {
 export const DiscoverShell = ({
 	target,
 	initialQuery,
+	initialSelectedPath = null,
 	initialShow,
 	rootLabel = target,
 	extensions,
 	wrapWidth,
 	initialWrap,
+	initialAlign,
 	initialAutoHideSidebar,
 	startupFocus,
 	order = "recently-modified",
@@ -170,8 +155,10 @@ export const DiscoverShell = ({
 			root={target}
 			policy={policy}
 			initialQuery={initialQuery}
+			initialSelectedPath={initialSelectedPath}
 			wrapWidth={wrapWidth}
 			initialWrap={initialWrap}
+			initialAlign={initialAlign}
 			initialAutoHideSidebar={initialAutoHideSidebar}
 			rootLabel={rootLabel}
 			startupFocus={startupFocus}
@@ -210,21 +197,9 @@ export const resolveInitialQuery = ({
 
 let updateExitHookRegistered = false
 
-/** `--serve` counterpart of the TUI's update Info Notice. There is no footer
- *  to show it in and the terminal isn't in alternate-screen mode, so print the
- *  quit-time block to stderr as soon as the probe resolves; it stays in
- *  scrollback and stdout stays reserved for the URL lines. Fire and forget:
- *  shutdown calls `process.exit` without waiting on the probe. The
- *  `NO_UPDATE_NOTIFIER` and `CI` opt-outs apply inside `checkForUpdate`;
- *  the caller gates on `--no-update-check`. */
-const startServeUpdateNotice = (): void => {
-	subscribeUpdateInfo((info) => process.stderr.write(formatQuitNotice(info)))
-	void startUpdateProbe(pkg.name, pkg.version)
-}
-
 export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise<void> {
-	const args = parseAndHandleFastExit(argv)
-	await runCommand(args)
+	const { args, command } = parseAndHandleFastExit(argv)
+	if (command !== null && isProgramCommand(command)) await runCommand(command, args)
 
 	// Parse --show eagerly so an invalid token fails fast with the CLI-style
 	// "house: ..." message, before any I/O work in loadConfig kicks off.
@@ -269,6 +244,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 								return n
 							})(),
 				wrap: args.wrap,
+				align: args.align,
 				autoHideSidebar: args.autoHideSidebar,
 			},
 		}),
@@ -285,6 +261,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 		defaultRoot,
 		width: wrapWidth,
 		wrap: initialWrap,
+		align: initialAlign,
 		autoHideSidebar: initialAutoHideSidebar,
 		order,
 	} = config
@@ -297,64 +274,44 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 	setActiveTheme(themeDef, tone)
 
 	const cwd = process.cwd()
-	const discoveryRoot = await resolveDiscoveryRoot({ cliRoot: args.root, defaultRoot, cwd })
+	// Every other command has run and exited by now.
+	const open = command !== null && !isProgramCommand(command) ? command : null
+	const folder = open !== null && "folder" in open ? open.folder : null
+	let discoveryRoot = await resolveDiscoveryRoot({ folder, defaultRoot, cwd })
 	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
-
-	if (args.serve !== null) {
-		const target = args.serve
-		let stats: Awaited<ReturnType<typeof stat>>
-		try {
-			stats = await stat(target)
-		} catch (err) {
-			console.error(`house: cannot access ${target}: ${String(err)}`)
-			process.exit(1)
-		}
-		if (stats.isDirectory()) {
-			console.error(`house: --serve requires a file, got directory ${target}`)
-			process.exit(2)
-		}
-		let port = 0
-		if (args.port !== null) {
-			const n = Number.parseInt(args.port, 10)
-			if (!Number.isFinite(n) || n < 0 || n > 65535) {
-				console.error(`house: --port must be 0-65535, got "${args.port}"`)
-				process.exit(2)
-			}
-			port = n
-		}
-		const { startServer } = await import("./serve/server.ts")
-		const handle = startServer({
-			path: target,
-			port,
-			...(args.root === null ? {} : { root: discoveryRoot }),
-		})
-		console.log(`house serving ${target} at ${handle.url}`)
-		console.log("press ctrl+c to stop")
-		openInBrowser(handle.url)
-		if (!args.noUpdateCheck) startServeUpdateNotice()
-		const shutdown = async () => {
-			await handle.stop()
-			process.exit(0)
-		}
-		process.on("SIGINT", shutdown)
-		process.on("SIGTERM", shutdown)
-		// Bun.serve keeps the event loop alive until stop().
-	} else {
-		await runTui({
+	let initialSelectedPath: string | null = null
+	if (open !== null && "file" in open) {
+		const target = await resolveOpenTarget({
+			file: open.file,
+			cwd,
 			discoveryRoot,
-			initialQuery,
-			themeId,
-			tone,
-			wrapWidth,
-			initialWrap,
-			initialAutoHideSidebar,
 			show,
 			extensions,
-			startupFocus,
-			order,
-			updateCheck: !args.noUpdateCheck,
 		})
+		if ("error" in target) {
+			console.error(`house: ${target.error}`)
+			process.exit(2)
+		}
+		discoveryRoot = target.root
+		initialSelectedPath = target.path
 	}
+
+	await runTui({
+		discoveryRoot,
+		initialQuery,
+		initialSelectedPath,
+		themeId,
+		tone,
+		wrapWidth,
+		initialWrap,
+		initialAlign,
+		initialAutoHideSidebar,
+		show,
+		extensions,
+		startupFocus,
+		order,
+		updateCheck: !args.noUpdateCheck,
+	})
 }
 
 if (import.meta.main) await main()
@@ -362,10 +319,12 @@ if (import.meta.main) await main()
 interface TuiBootOptions {
 	readonly discoveryRoot: string
 	readonly initialQuery: string
+	readonly initialSelectedPath: string | null
 	readonly themeId: string
 	readonly tone: "dark" | "light"
 	readonly wrapWidth: number
 	readonly initialWrap: boolean
+	readonly initialAlign: ReaderAlign
 	readonly initialAutoHideSidebar: boolean
 	readonly show: readonly ShowCategory[]
 	readonly extensions: readonly string[]
@@ -379,10 +338,12 @@ interface TuiBootOptions {
 async function runTui({
 	discoveryRoot,
 	initialQuery,
+	initialSelectedPath,
 	themeId,
 	tone,
 	wrapWidth,
 	initialWrap,
+	initialAlign,
 	initialAutoHideSidebar,
 	show,
 	extensions,
@@ -390,12 +351,7 @@ async function runTui({
 	order,
 	updateCheck,
 }: TuiBootOptions): Promise<void> {
-	try {
-		await validateDiscoveryRoot(discoveryRoot)
-	} catch (err) {
-		console.error(`house: ${err instanceof Error ? err.message : String(err)}`)
-		process.exit(1)
-	}
+	await validateRootOrExit(discoveryRoot)
 
 	if (updateCheck) {
 		// Fire the npm-registry probe in the background. Result lands in a
@@ -428,11 +384,13 @@ async function runTui({
 			<DiscoverShell
 				target={discoveryRoot}
 				initialQuery={initialQuery}
+				initialSelectedPath={initialSelectedPath}
 				initialShow={show}
 				rootLabel={formatDiscoveryRootLabel({ discoveryRoot, home: homedir() })}
 				extensions={extensions}
 				wrapWidth={wrapWidth}
 				initialWrap={initialWrap}
+				initialAlign={initialAlign}
 				initialAutoHideSidebar={initialAutoHideSidebar}
 				startupFocus={startupFocus}
 				order={order}

@@ -1,16 +1,32 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { chmod, mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { tmpdir } from "node:os"
+import { TextRenderable } from "@opentui/core"
+import { TestRecorder } from "@opentui/core/testing"
 import { testRender } from "@opentui/react/test-utils"
 import { act, createRef, startTransition, Suspense, useLayoutEffect, useState } from "react"
 import { FileNavigator } from "../src/file-navigator/index.ts"
 import type {
+	FileNavigatorAppearance,
 	FileNavigatorHandle,
 	FileNavigatorSnapshot,
 	ParcelEvent,
 } from "../src/file-navigator/index.ts"
+import type { BrowseOrder, FileRecord } from "../src/file-navigator/index.ts"
+import { fileHeadings } from "../src/file-navigator/row.tsx"
+import { frameLanded } from "./helpers/frame-landed.ts"
 import { holdReaddir } from "./helpers/readdir-gate.ts"
+
+const appearance: FileNavigatorAppearance = {
+	borderColor: "#654321",
+	backgroundColor: "#000000",
+	panelColor: "#111111",
+	textColor: "#cccccc",
+	mutedTextColor: "#888888",
+	selectedColor: "#123456",
+	selectedTextColor: "#ffffff",
+}
 
 beforeAll(() => {
 	// @ts-expect-error React's act environment flag is intentionally global.
@@ -77,6 +93,7 @@ const createRoot = async (): Promise<string> => {
 
 const waitFor = async (predicate: () => boolean, label: string): Promise<void> => {
 	for (let i = 0; i < 200; i++) {
+		if (setup) await frameLanded(setup)
 		if (predicate()) return
 		await act(async () => {
 			await new Promise<void>((resolve) => setTimeout(resolve, 10))
@@ -101,6 +118,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -115,6 +133,7 @@ describe("public FileNavigator", () => {
 			selected = handle.current!.selectLast()
 		})
 		expect(selected!.selectedFile?.relativePath).toBe("docs/guide.md")
+		await frameLanded(setup!)
 		expect(setup!.captureCharFrame()).toContain("guide.md")
 	})
 
@@ -134,6 +153,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -147,6 +167,7 @@ describe("public FileNavigator", () => {
 		})
 		expect(handle.current!.getSnapshot().scanning).toBe(true)
 		expect(handle.current!.getSnapshot().files).toEqual([])
+		await frameLanded(setup!)
 		const during = setup!.captureCharFrame()
 		expect(during).toContain("Scanning…")
 		expect(during).not.toContain("No files found.")
@@ -158,9 +179,120 @@ describe("public FileNavigator", () => {
 			"README.md",
 			"docs/guide.md",
 		])
+		await frameLanded(setup!)
 		const after = setup!.captureCharFrame()
 		expect(after).toContain("README.md")
 		expect(after).not.toContain("Scanning…")
+	})
+
+	// `a/` holds enough files for several scanner batches and is read before `z/`, so a scan held
+	// at `z/` has found most files but not all.
+	const createLargeRoot = async (directory: string): Promise<void> => {
+		await mkdir(join(directory, "a"), { recursive: true })
+		await mkdir(join(directory, "z"))
+		for (let index = 0; index < 150; index++)
+			await writeFile(join(directory, "a", `note-${String(index).padStart(3, "0")}.md`), "")
+		await writeFile(join(directory, "z", "latest.md"), "")
+	}
+
+	test("shows no rows or selection from a partial first scan and selects only the initial file", async () => {
+		installFakeWatcher()
+		root = await realpath(await mkdtemp(join(tmpdir(), "house-file-navigator-ui-large-")))
+		await createLargeRoot(root)
+		const initial = join(root, "z", "latest.md")
+		const handle = createRef<FileNavigatorHandle>()
+		const selections: (string | null)[] = []
+		const held = holdReaddir(join(root, "z"))
+		releaseReaddir = held.release
+		await act(async () => {
+			setup = await testRender(
+				<FileNavigator
+					ref={handle}
+					root={root!}
+					query=""
+					order="tree"
+					initialSelectedPath={initial}
+					width={32}
+					height={8}
+					active
+					visible
+					onSelectionChange={(file) => selections.push(file?.relativePath ?? null)}
+					appearance={appearance}
+				/>,
+				{ width: 32, height: 8 },
+			)
+		})
+		await held.entered
+		await act(async () => setup!.renderOnce())
+		const during = handle.current!.getSnapshot()
+		expect(during.scanning).toBe(true)
+		expect(during.files).toEqual([])
+		expect(during.filteredFiles).toEqual([])
+		expect(during.selectedFile).toBeNull()
+		expect(selections).toEqual([])
+		await frameLanded(setup!)
+		const frame = setup!.captureCharFrame()
+		expect(frame).toContain("Scanning…")
+		expect(frame).not.toContain("No files found.")
+		expect(frame).not.toContain("note-")
+
+		held.release()
+		await waitFor(() => !handle.current!.getSnapshot().scanning, "the first scan to finish")
+		expect(handle.current!.getSnapshot().files).toHaveLength(151)
+		expect(handle.current!.getSnapshot().selectedFile?.absolutePath).toBe(initial)
+		expect(selections).toEqual(["z/latest.md"])
+	})
+
+	test("shows no rows from a partial first scan of a new root", async () => {
+		installFakeWatcher()
+		root = await realpath(await mkdtemp(join(tmpdir(), "house-file-navigator-ui-new-root-")))
+		const first = join(root, "first")
+		const second = join(root, "second")
+		await mkdir(first)
+		await writeFile(join(first, "old.md"), "old")
+		await createLargeRoot(second)
+		const handle = createRef<FileNavigatorHandle>()
+		const selections: (string | null)[] = []
+		let setRoot: ((root: string) => void) | null = null
+		const Harness = () => {
+			const [directory, updateRoot] = useState(first)
+			setRoot = updateRoot
+			return (
+				<FileNavigator
+					ref={handle}
+					root={directory}
+					query=""
+					order="tree"
+					width={32}
+					height={8}
+					active
+					visible
+					onSelectionChange={(file) => selections.push(file?.relativePath ?? null)}
+					appearance={appearance}
+				/>
+			)
+		}
+		await act(async () => {
+			setup = await testRender(<Harness />, { width: 32, height: 8 })
+		})
+		await waitFor(() => !handle.current!.getSnapshot().scanning, "the first root's scan")
+		selections.length = 0
+		const held = holdReaddir(join(second, "z"))
+		releaseReaddir = held.release
+		await act(async () => setRoot!(second))
+		await held.entered
+		await act(async () => setup!.renderOnce())
+		const during = handle.current!.getSnapshot()
+		expect(during.files).toEqual([])
+		expect(during.selectedFile).toBeNull()
+		expect(selections).toEqual([])
+		await frameLanded(setup!)
+		expect(setup!.captureCharFrame()).toContain("Scanning…")
+
+		held.release()
+		await waitFor(() => !handle.current!.getSnapshot().scanning, "the new root's scan")
+		expect(handle.current!.getSnapshot().files).toHaveLength(151)
+		expect(selections).toEqual(["a/note-000.md"])
 	})
 
 	// Root can read a mode-0 directory, so the scanner would not skip it.
@@ -190,6 +322,7 @@ describe("public FileNavigator", () => {
 							active
 							visible
 							onDiagnostic={(diagnostic) => diagnostics.push(diagnostic.error.message)}
+							appearance={appearance}
 						/>,
 						{ width: 32, height: 8 },
 					)
@@ -232,6 +365,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -280,6 +414,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -326,6 +461,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -368,6 +504,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -380,10 +517,15 @@ describe("public FileNavigator", () => {
 		)
 		expect(handle.current!.getSnapshot().files.map((file) => file.relativePath)).toEqual(["old.md"])
 
+		// Hold the second scan, or it can finish before the pending state is read. The scanner reads
+		// the real path, which on macOS differs from the temp folder's path.
+		const held = holdReaddir(await realpath(second))
+		releaseReaddir = held.release
 		await act(async () => setRoot!(second))
 		const pending = handle.current!.getSnapshot()
 		expect(pending.root).toBe(second)
 		expect(pending.files).toEqual([])
+		held.release()
 		await waitFor(() => handle.current!.getSnapshot().files.length === 2, "second root files")
 		expect(handle.current!.getSnapshot().files.map((file) => file.relativePath)).toEqual([
 			"a.md",
@@ -435,6 +577,7 @@ describe("public FileNavigator", () => {
 						height={8}
 						active
 						visible
+						appearance={appearance}
 					/>
 					<BlockCandidate active={candidate} />
 				</Suspense>
@@ -493,6 +636,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>
 			)
 		}
@@ -539,6 +683,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -566,7 +711,7 @@ describe("public FileNavigator", () => {
 					query=""
 					watch={false}
 					header={<text content="CUSTOM HEADER" />}
-					appearance={{ selectedColor: "#123456", selectedTextColor: "#ffffff" }}
+					appearance={appearance}
 					renderFile={({ file, selected, width, appearance }) => {
 						rows.push({ path: file.relativePath, selected, width })
 						return (
@@ -585,6 +730,7 @@ describe("public FileNavigator", () => {
 		})
 		await waitFor(() => rows.some((row) => row.path === "README.md"), "custom file rows")
 		await act(async () => setup!.renderOnce())
+		await frameLanded(setup!)
 		const frame = setup!.captureCharFrame()
 		expect(frame).toContain("CUSTOM HEADER")
 		expect(frame).toContain("custom:README.md:selected:#123456")
@@ -598,7 +744,16 @@ describe("public FileNavigator", () => {
 		await writeFile(join(parent, "readme.md"), "readme")
 		await act(async () => {
 			setup = await testRender(
-				<FileNavigator root={root!} query="" watch={false} width={18} height={6} active visible />,
+				<FileNavigator
+					root={root!}
+					query=""
+					watch={false}
+					width={18}
+					height={6}
+					active
+					visible
+					appearance={appearance}
+				/>,
 				{ width: 18, height: 6 },
 			)
 		})
@@ -625,6 +780,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -652,6 +808,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -682,6 +839,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -689,6 +847,7 @@ describe("public FileNavigator", () => {
 		await waitFor(() => contexts.at(-1)?.reason === "error", "error empty state")
 		await act(async () => setup!.renderOnce())
 		expect(contexts.at(-1)?.error).toBeInstanceOf(Error)
+		await frameLanded(setup!)
 		expect(setup!.captureCharFrame()).toContain("empty:error")
 	})
 
@@ -709,6 +868,7 @@ describe("public FileNavigator", () => {
 					height={8}
 					active
 					visible
+					appearance={appearance}
 				/>,
 				{ width: 32, height: 8 },
 			)
@@ -731,5 +891,260 @@ describe("public FileNavigator", () => {
 			selectedNew = handle.current!.selectPath(join(directory, "new.md"))
 		})
 		expect(selectedNew!.selectedFile?.absolutePath).toBe(join(directory, "new.md"))
+	})
+})
+
+// Each file at a local calendar day before today (0 is today), at noon.
+const writeFilesOnDays = async (files: Record<string, number>): Promise<string> => {
+	root = await mkdtemp(join(tmpdir(), "house-file-navigator-headings-"))
+	const now = new Date()
+	for (const [path, daysBack] of Object.entries(files)) {
+		await mkdir(join(root, dirname(path)), { recursive: true })
+		await writeFile(join(root, path), path)
+		const time = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack, 12)
+		await utimes(join(root, path), time, time)
+	}
+	return root
+}
+
+// The rows inside the navigator frame (no border on the left, padding of one).
+const navigatorRows = (frame: string): string[] =>
+	frame
+		.split("\n")
+		.filter((line) => line.startsWith(" ") || line.startsWith("│"))
+		.map((line) => line.replace(/│$/, "").slice(1).trimEnd())
+		.filter((line) => line !== "")
+
+const waitForRows = async (expected: readonly string[]): Promise<void> => {
+	let rows: string[] = []
+	try {
+		await waitFor(() => {
+			rows = navigatorRows(setup!.captureCharFrame())
+			return JSON.stringify(rows) === JSON.stringify(expected)
+		}, "rows")
+	} catch {
+		expect(rows).toEqual([...expected])
+	}
+}
+
+describe("FileNavigator headings", () => {
+	const mount = async (
+		directory: string,
+		props: { order: BrowseOrder; query?: string; width?: number; height?: number },
+	) => {
+		await act(async () => {
+			setup = await testRender(
+				<FileNavigator
+					root={directory}
+					query={props.query ?? ""}
+					order={props.order}
+					watch={false}
+					width={props.width ?? 30}
+					height={props.height ?? 14}
+					active
+					visible
+					appearance={{ ...appearance, border: ["top", "bottom", "right"] }}
+				/>,
+				{ width: props.width ?? 30, height: props.height ?? 14 },
+			)
+		})
+	}
+
+	test("tree order puts files under their folder's path, root files first with none", async () => {
+		const directory = await writeFilesOnDays({
+			"README.md": 0,
+			"notes.md": 0,
+			"docs/guide.md": 0,
+			"docs/api/ref.md": 0,
+			"docs/api/intro.md": 0,
+			"zeta/z.md": 0,
+		})
+		await mount(directory, { order: "tree" })
+		await waitForRows([
+			"README.md",
+			"notes.md",
+			"docs",
+			"  guide.md",
+			"docs/api",
+			"  intro.md",
+			"  ref.md",
+			"zeta",
+			"  z.md",
+		])
+	})
+
+	test("recently-modified order groups files by day and names only repeated files' folders", async () => {
+		const directory = await writeFilesOnDays({
+			"today.md": 0,
+			"work/todo.md": 1,
+			"home/todo.md": 3,
+			"week.md": 6,
+			"old/archive.md": 7,
+		})
+		await mount(directory, { order: "recently-modified" })
+		await waitForRows([
+			"Today",
+			"  today.md",
+			"Yesterday",
+			"  todo.md work",
+			"This week",
+			"  todo.md home",
+			"  week.md",
+			"Older",
+			"  archive.md",
+		])
+	})
+
+	test("shows no headings and the usual rows while a filter is applied", async () => {
+		const directory = await writeFilesOnDays({ "README.md": 0, "docs/guide.md": 2 })
+		for (const order of ["tree", "recently-modified"] as const) {
+			await mount(directory, { order, query: "guide" })
+			await waitForRows(["guide.md docs"])
+			await act(async () => setup!.renderer.destroy())
+			setup = null
+		}
+	})
+
+	test("shortens a very long folder heading in a narrow pane", async () => {
+		const directory = await writeFilesOnDays({
+			"projects/2026/a-very-long-folder-name-for-notes/plan.md": 0,
+		})
+		await mount(directory, { order: "tree", width: 20, height: 5 })
+		await waitForRows(["projects/…or-notes", "  plan.md"])
+	})
+
+	test("switching order never shows headings of one order over the other's list", async () => {
+		// In tree order these alternate between days, so day headings over that list would repeat.
+		const directory = await writeFilesOnDays({
+			"a/one.md": 0,
+			"a/two.md": 9,
+			"b/four.md": 9,
+			"b/three.md": 0,
+		})
+		const tree = ["a", "  one.md", "  two.md", "b", "  four.md", "  three.md"]
+		const recent = ["Today", "  one.md", "  three.md", "Older", "  two.md", "  four.md"]
+		let setOrder: ((order: BrowseOrder) => void) | null = null
+		// The text of every renderable right after each commit of the harness, before effects run:
+		// this sees a render that never reaches the screen.
+		const commits: string[][] = []
+		const textsOf = (node: { getChildren(): unknown[] }): string[] =>
+			node
+				.getChildren()
+				.flatMap((child) => [
+					...(child instanceof TextRenderable ? [child.plainText] : []),
+					...textsOf(child as { getChildren(): unknown[] }),
+				])
+		const CommitProbe = () => {
+			useLayoutEffect(() => {
+				if (setup) commits.push(textsOf(setup.renderer.root))
+			})
+			return null
+		}
+		const Harness = () => {
+			const [order, setOrderState] = useState<BrowseOrder>("tree")
+			setOrder = setOrderState
+			return (
+				<>
+					<CommitProbe />
+					<FileNavigator
+						root={directory}
+						query=""
+						order={order}
+						watch={false}
+						width={30}
+						height={10}
+						active
+						visible
+						appearance={{ ...appearance, border: ["top", "bottom", "right"] }}
+					/>
+				</>
+			)
+		}
+		await act(async () => {
+			setup = await testRender(<Harness />, { width: 30, height: 10 })
+		})
+		await waitForRows(tree)
+		const recorder = new TestRecorder(setup!.renderer)
+		recorder.rec()
+		for (const [order, rows] of [
+			["recently-modified", recent],
+			["tree", tree],
+			["recently-modified", recent],
+			["tree", tree],
+		] as const) {
+			await act(async () => setOrder!(order))
+			await waitForRows(rows)
+		}
+		recorder.stop()
+		for (const { frame } of recorder.recordedFrames) {
+			const rows = navigatorRows(frame)
+			expect([JSON.stringify(tree), JSON.stringify(recent)]).toContain(JSON.stringify(rows))
+		}
+		expect(commits.length).toBeGreaterThanOrEqual(4)
+		for (const texts of commits) {
+			const headings = texts.filter((text) => ["a", "b", "Today", "Older"].includes(text))
+			expect(headings).toEqual([...new Set(headings)])
+		}
+	})
+})
+
+describe("fileHeadings", () => {
+	const file = (relativePath: string, mtimeMs = 0): FileRecord =>
+		({ relativePath, basename: relativePath.split("/").pop()!, mtimeMs }) as FileRecord
+
+	test("tree order: the folder path, or none for a file in the root", () => {
+		const heading = fileHeadings("tree", new Date())!
+		expect(heading(file("README.md"))).toBeNull()
+		expect(heading(file("docs/guide.md"))).toBe("docs")
+		expect(heading(file("docs/api/ref.md"))).toBe("docs/api")
+	})
+
+	test("a custom order has no headings", () => {
+		expect(fileHeadings({ id: "custom", compare: () => 0 }, new Date())).toBeUndefined()
+	})
+
+	const inZone = (zone: string, run: () => void) => {
+		const previous = process.env.TZ
+		process.env.TZ = zone
+		try {
+			run()
+		} finally {
+			if (previous === undefined) delete process.env.TZ
+			else process.env.TZ = previous
+		}
+	}
+	const dayOf = (now: Date, at: Date) =>
+		fileHeadings("recently-modified", now)!(file("x.md", at.getTime()))
+
+	test("recently-modified order: local calendar days around midnight, not 24-hour periods", () => {
+		inZone("America/New_York", () => {
+			const now = new Date(2026, 5, 10, 0, 5)
+			expect(dayOf(now, new Date(2026, 5, 11, 9, 0))).toBe("Today")
+			expect(dayOf(now, new Date(2026, 5, 10, 0, 0))).toBe("Today")
+			expect(dayOf(now, new Date(2026, 5, 9, 23, 59))).toBe("Yesterday")
+			expect(dayOf(now, new Date(2026, 5, 9, 0, 0))).toBe("Yesterday")
+			expect(dayOf(now, new Date(2026, 5, 8, 23, 59))).toBe("This week")
+			expect(dayOf(now, new Date(2026, 5, 4, 0, 0))).toBe("This week")
+			expect(dayOf(now, new Date(2026, 5, 3, 23, 59))).toBe("Older")
+			const lateNow = new Date(2026, 5, 10, 23, 55)
+			expect(dayOf(lateNow, new Date(2026, 5, 10, 0, 1))).toBe("Today")
+			expect(dayOf(lateNow, new Date(2026, 5, 9, 23, 59))).toBe("Yesterday")
+		})
+	})
+
+	test("recently-modified order: days stay calendar days across a daylight saving change", () => {
+		inZone("Europe/Madrid", () => {
+			// 29 March 2026 has 23 hours, 25 October 2026 has 25.
+			const afterSpring = new Date(2026, 2, 30, 0, 30)
+			expect(dayOf(afterSpring, new Date(2026, 2, 29, 0, 10))).toBe("Yesterday")
+			expect(dayOf(afterSpring, new Date(2026, 2, 28, 23, 50))).toBe("This week")
+			expect(dayOf(afterSpring, new Date(2026, 2, 24, 0, 0))).toBe("This week")
+			expect(dayOf(afterSpring, new Date(2026, 2, 23, 23, 59))).toBe("Older")
+			const afterAutumn = new Date(2026, 9, 26, 0, 30)
+			expect(dayOf(afterAutumn, new Date(2026, 9, 25, 0, 10))).toBe("Yesterday")
+			expect(dayOf(afterAutumn, new Date(2026, 9, 24, 23, 50))).toBe("This week")
+			expect(dayOf(afterAutumn, new Date(2026, 9, 20, 0, 0))).toBe("This week")
+			expect(dayOf(afterAutumn, new Date(2026, 9, 19, 23, 59))).toBe("Older")
+		})
 	})
 })

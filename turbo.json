@@ -21,9 +21,6 @@
 			"passThroughEnv": ["HOUSE_OPENTUI_LIB_DIR"],
 			"outputs": ["dist/standalone/**", "dist/release/**"]
 		},
-		"build:themes": {
-			"cache": false
-		},
 		"dev": {
 			"cache": false,
 			"persistent": true
@@ -33,14 +30,19 @@
 		},
 		"format:check": {},
 		"lint": {
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.oxlintrc.json"]
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/.oxlintrc.json",
+				"$TURBO_ROOT$/apps/house/package.json"
+			]
 		},
 		"npm:pack": {
 			"dependsOn": ["build:npm-main"],
 			"outputs": []
 		},
 		"record-demo": {
-			"cache": false
+			"cache": false,
+			"passThroughEnv": ["HOUSE_DEMO_KEEP_FRAMES", "HOUSE_DEMO_VHS_VERSION"]
 		},
 		"repro:pty-codeblocks": {
 			"cache": false
@@ -49,7 +51,13 @@
 			"cache": false,
 			"persistent": true
 		},
-		"test": {},
+		"test": {
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/.oxlintrc.json",
+				"$TURBO_ROOT$/apps/house/package.json"
+			]
+		},
 		"test:preview": {
 			"cache": false
 		},

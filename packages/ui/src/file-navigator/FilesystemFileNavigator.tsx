@@ -19,7 +19,7 @@ import type {
 	ParcelEvent,
 	SearchStrategy,
 } from "./core/types.ts"
-import { DefaultFileRow } from "./row.tsx"
+import { DefaultFileRow, fileHeadings } from "./row.tsx"
 import { normalizeRoot } from "./core/scanner.ts"
 import { getFileNavigatorWatcher } from "./watcher.ts"
 
@@ -64,7 +64,11 @@ export interface FileNavigatorHandle {
 	readonly refresh: () => Promise<void>
 }
 
-/** Passed to `renderFile` for each visible row. */
+/**
+ * Passed to `renderFile` for each visible row. In `tree` and `recently-modified` order with no filter
+ * applied, rows can sit under folder or day headings; a row under a heading gets a `width` already
+ * reduced by its indent.
+ */
 export interface FileNavigatorRowContext {
 	readonly file: FileRecord
 	readonly index: number
@@ -102,7 +106,7 @@ export interface FileNavigatorProps {
 	readonly header?: ReactNode
 	readonly renderFile?: (context: FileNavigatorRowContext) => ReactNode
 	readonly renderEmpty?: (context: FileNavigatorEmptyContext) => ReactNode
-	readonly appearance?: FileNavigatorAppearance
+	readonly appearance: FileNavigatorAppearance
 	readonly ref?: Ref<FileNavigatorHandle>
 }
 
@@ -434,9 +438,24 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 			: snapshot.appliedQuery
 				? "no-results"
 				: "no-files"
+	// The engine's order, not the prop: after a change the prop leads by one render, and headings
+	// for one order over a list sorted in the other would repeat.
+	const shownOrder = currentEngineForRoot(normalizedRoot)?.order
+	const headingOf =
+		snapshot.appliedQuery === "" && shownOrder !== undefined
+			? fileHeadings(shownOrder, new Date())
+			: undefined
+	const names = new Set<string>()
+	const repeatedNames = new Set<string>()
+	if (headingOf && shownOrder === "recently-modified")
+		for (const { basename } of snapshot.filteredFiles) {
+			if (names.has(basename)) repeatedNames.add(basename)
+			names.add(basename)
+		}
 	return (
 		<Sidebar
 			items={snapshot.filteredFiles}
+			{...(headingOf === undefined ? {} : { getHeading: headingOf })}
 			selectedId={snapshot.selectedFile?.absolutePath ?? null}
 			getId={(file) => file.absolutePath}
 			width={width}
@@ -449,6 +468,7 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 					renderEmpty({ reason: emptyReason, query: snapshot.appliedQuery, error: snapshot.error })
 				) : (
 					<text
+						selectable={false}
 						content={
 							{
 								scanning: "Scanning…",
@@ -457,6 +477,7 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 								error: "Unable to load files.",
 							}[emptyReason]
 						}
+						style={{ fg: appearance.mutedTextColor }}
 					/>
 				)
 			}
@@ -465,22 +486,18 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 					renderFile({ file: item, index, selected, width: rowWidth, appearance: resolved })
 				) : (
 					<DefaultFileRow
-						path={item.relativePath}
+						path={
+							headingOf === undefined || repeatedNames.has(item.basename)
+								? item.relativePath
+								: item.basename
+						}
 						selected={selected}
 						width={rowWidth}
-						theme={{
-							background: resolved.backgroundColor ?? "#111827",
-							backgroundPanel: resolved.panelColor ?? "#1f2937",
-							backgroundElement: resolved.selectedColor ?? "#374151",
-							text: resolved.selectedTextColor ?? "#f9fafb",
-							textMuted: resolved.borderColor ?? "#4b5563",
-							border: resolved.borderColor ?? "#4b5563",
-							selectedListItemText: resolved.selectedTextColor ?? "#f9fafb",
-						}}
+						appearance={resolved}
 					/>
 				)
 			}
-			{...(appearance === undefined ? {} : { appearance })}
+			appearance={appearance}
 		/>
 	)
 }

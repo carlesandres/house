@@ -30,20 +30,17 @@ const policy = (overrides: Partial<DiscoveryPolicy> = {}): DiscoveryPolicy => ({
 })
 
 describe("File Navigator core scanner", () => {
-	test("prunes the root, streams files before directories, and cancels", async () => {
+	test("prunes the root and cancels", async () => {
 		await withRoot(async (root) => {
 			await mkdir(join(root, "dir"))
 			await writeFile(join(root, "z.txt"), "z")
 			await writeFile(join(root, "a.txt"), "a")
 			await writeFile(join(root, "dir", "nested.txt"), "n")
-			const batches: string[] = []
-			await scanFiles(root, policy(), {
-				batchSize: 1,
-				onBatch: (files) => {
-					batches.push(...files.map((file) => file.relativePath))
-				},
-			})
-			expect(batches).toEqual(["a.txt", "z.txt", "dir/nested.txt"])
+			expect((await scanFiles(root, policy())).files.map((file) => file.relativePath)).toEqual([
+				"a.txt",
+				"dir/nested.txt",
+				"z.txt",
+			])
 			expect((await scanFiles(root, policy({ includeDirectory: () => false }))).files).toHaveLength(
 				0,
 			)
@@ -112,20 +109,20 @@ describe("File Navigator core scanner", () => {
 			await writeFile(join(external, "outside.txt"), "outside")
 			await symlink(physical, lexical, "dir")
 			await symlink(external, join(physical, "link"), "dir")
-			const roots: string[] = []
-			const batches: string[] = []
+			const steps: string[] = []
 			const result = await scanFiles(lexical, policy({ followSymlinks: true }), {
-				batchSize: 1,
 				onWatchRoot: (path) => {
-					roots.push(path)
+					steps.push(`watch ${path}`)
 				},
-				onBatch: (files) => {
-					batches.push(...files.map((file) => file.relativePath))
+				barrier: (phase, directory) => {
+					if (phase === "before-read") steps.push(`read ${directory}`)
 				},
 			})
-			expect(roots).toEqual([await realpath(external)])
-			expect(batches.indexOf("root.txt")).toBeGreaterThanOrEqual(0)
-			expect(batches.indexOf("link/outside.txt")).toBeGreaterThan(batches.indexOf("root.txt"))
+			expect(steps).toEqual([
+				`read ${lexical}`,
+				`watch ${await realpath(external)}`,
+				`read ${join(lexical, "link")}`,
+			])
 			expect(result.watchRoots).toEqual([await realpath(lexical), await realpath(external)])
 		})
 	})
@@ -150,11 +147,10 @@ describe("File Navigator core scanner", () => {
 		})
 	})
 
-	test("withdraws streamed batches when a policy callback throws", async () => {
+	test("rejects when a policy callback throws", async () => {
 		await withRoot(async (root) => {
 			await writeFile(join(root, "a.txt"), "a")
 			await writeFile(join(root, "b.txt"), "b")
-			const batches: FileRecord[][] = []
 			await expect(
 				scanFiles(
 					root,
@@ -164,15 +160,8 @@ describe("File Navigator core scanner", () => {
 							return true
 						},
 					}),
-					{
-						batchSize: 1,
-						onBatch: (files) => {
-							batches.push(files as FileRecord[])
-						},
-					},
 				),
 			).rejects.toThrow("policy failed")
-			expect(batches.length).toBeGreaterThan(0)
 		})
 	})
 
@@ -481,7 +470,7 @@ describe("File Navigator synchronization", () => {
 		})
 	})
 
-	test("snapshots policy by revision and withdraws failed initial batches", async () => {
+	test("snapshots policy by revision and lists nothing after a failed first scan", async () => {
 		await withRoot(async (root) => {
 			await writeFile(join(root, "a.md"), "a")
 			let currentPolicy: DiscoveryPolicy = policy({ includeFile: () => true })
@@ -495,7 +484,6 @@ describe("File Navigator synchronization", () => {
 			expect(core.files).toHaveLength(0)
 			await core.close()
 
-			const withdrawn: boolean[] = []
 			const failed = new FileNavigatorCore({
 				root,
 				watch: false,
@@ -505,12 +493,9 @@ describe("File Navigator synchronization", () => {
 						return true
 					},
 				}),
-				onBatch: (_files, _complete, wasWithdrawn) => {
-					if (wasWithdrawn) withdrawn.push(true)
-				},
 			})
 			await expect(failed.start()).rejects.toThrow("failed")
-			expect(withdrawn).toEqual([true])
+			expect(failed.files).toEqual([])
 			await failed.close()
 		})
 	})
@@ -680,7 +665,7 @@ describe("File Navigator synchronization", () => {
 		})
 	})
 
-	test("does not deliver batches from a superseded candidate", async () => {
+	test("publishes nothing from a first scan that a policy change supersedes", async () => {
 		await withRoot(async (root) => {
 			const nested = join(root, "nested")
 			await mkdir(nested)
@@ -688,23 +673,18 @@ describe("File Navigator synchronization", () => {
 			const watcher = new FakeWatcher()
 			const gates: Array<{ release: () => void }> = []
 			let blocked = false
-			const batches: string[][] = []
-			const withdrawals: boolean[] = []
+			const snapshots: string[][] = []
 			const core = new FileNavigatorCore(
 				{
 					root,
 					policy: policy(),
-					batchSize: 1,
 					consistencyIntervalMs: null,
 					barrier: async (phase, directory) => {
 						if (phase !== "after-read" || directory !== nested) return
 						blocked = true
 						await new Promise<void>((resolve) => gates.push({ release: resolve }))
 					},
-					onBatch: (files, _complete, withdrawn) => {
-						batches.push(files.map((file) => file.relativePath))
-						if (withdrawn) withdrawals.push(true)
-					},
+					onSnapshot: (files) => snapshots.push(files.map((file) => file.relativePath)),
 				},
 				watcher,
 			)
@@ -716,8 +696,8 @@ describe("File Navigator synchronization", () => {
 			await expect(initial).rejects.toThrow("stale generation")
 			gates[1]!.release()
 			await replacement
-			expect(batches).toContainEqual(["stale.md"])
-			expect(withdrawals).toEqual([true])
+			expect(snapshots).toEqual([[]])
+			expect(core.files).toEqual([])
 			await core.close()
 		})
 	})
@@ -747,42 +727,12 @@ describe("File Navigator synchronization", () => {
 		})
 	})
 
-	test("streams the initial watch batch before readiness", async () => {
-		await withRoot(async (root) => {
-			await writeFile(join(root, "initial.md"), "initial")
-			const watcher = new FakeWatcher()
-			const observed: string[][] = []
-			let ready = false
-			const core = new FileNavigatorCore(
-				{
-					root,
-					policy: policy(),
-					batchSize: 1,
-					consistencyIntervalMs: null,
-					onBatch: (files) => {
-						observed.push(files.map((file) => file.relativePath))
-					},
-					onSnapshot: (files) => {
-						if (files.length) expect(ready).toBe(false)
-					},
-				},
-				watcher,
-			)
-			const started = core.start()
-			await started
-			ready = true
-			expect(observed[0]).toEqual(["initial.md"])
-			expect(observed.at(-1)).toEqual([])
-			expect(core.watching).toBe(true)
-			await core.close()
-		})
-	})
-
-	test("disabling watch during a blocked candidate prevents activation and closes subscriptions", async () => {
+	test("disabling watch during a root change finishes the new root's scan without watching", async () => {
 		await withRoot(async (root) => {
 			const nextRoot = join(root, "candidate")
 			await mkdir(nextRoot)
 			await writeFile(join(root, "old.md"), "old")
+			await writeFile(join(nextRoot, "new.md"), "new")
 			const watcher = new FakeWatcher()
 			let release!: () => void
 			let started = false
@@ -807,16 +757,17 @@ describe("File Navigator synchronization", () => {
 			while (!blocked) await Bun.sleep(0)
 			await core.setWatch(false)
 			release()
-			await expect(replacement).rejects.toThrow("stale generation")
+			await replacement
 			expect(core.watching).toBe(false)
-			expect(core.files.map((file) => file.relativePath)).toEqual(["old.md"])
+			expect(core.files.map((file) => file.relativePath)).toEqual(["new.md"])
+			expect(core.selected?.relativePath).toBe("new.md")
 			expect(watcher.activeSubscriptions).toBe(0)
 			await core.close()
 		})
 	})
 })
 
-// Enough files that discovery streams several batches (the scanner's default batch is 64).
+// More files than one batch of the scanner's metadata reads (64).
 // Older files sit in `a/`, which the scanner walks first; the newest file is in `z/`, walked last.
 const LARGE_ROOT_OLD_FILES = 150
 const writeLargeRoot = async (root: string): Promise<void> => {
@@ -837,7 +788,6 @@ describe("File Navigator default selection", () => {
 		test(`selects the first row of the final list on a large root (${watch ? "watch" : "static"})`, async () => {
 			await withRoot(async (root) => {
 				await writeLargeRoot(root)
-				const batches: number[] = []
 				const announced: (string | null)[] = []
 				const core = new FileNavigatorCore(
 					{
@@ -847,15 +797,11 @@ describe("File Navigator default selection", () => {
 						order: "recently-modified",
 						consistencyIntervalMs: null,
 						metadata: largeRootMetadata,
-						onBatch: (files) => {
-							if (files.length) batches.push(files.length)
-						},
 						onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
 					},
 					watch ? new FakeWatcher() : undefined,
 				)
 				await core.start()
-				expect(batches.length).toBeGreaterThan(1)
 				expect(core.projection[0]?.relativePath).toBe("z/latest.md")
 				expect(core.selectedIndex).toBe(0)
 				expect(core.selected?.relativePath).toBe("z/latest.md")
@@ -865,7 +811,7 @@ describe("File Navigator default selection", () => {
 		})
 	}
 
-	test("keeps following the first row when the filter re-selects it while files stream in", async () => {
+	test("keeps following the first row when the filter re-selects it during the first scan", async () => {
 		await withRoot(async (root) => {
 			await writeLargeRoot(root)
 			const core: FileNavigatorCore = new FileNavigatorCore(
@@ -876,39 +822,13 @@ describe("File Navigator default selection", () => {
 					consistencyIntervalMs: null,
 					metadata: largeRootMetadata,
 					// What Browser does on every filter keystroke.
-					onBatch: () => core.selectIndex(0),
+					barrier: () => core.selectIndex(0),
 				},
 				new FakeWatcher(),
 			)
 			await core.start()
 			expect(core.selectedIndex).toBe(0)
 			expect(core.selected?.relativePath).toBe("z/latest.md")
-			await core.close()
-		})
-	})
-
-	test("keeps the initial file selected from the moment it streams in", async () => {
-		await withRoot(async (root) => {
-			await writeLargeRoot(root)
-			const initial = join(root, "a", "note-100.md")
-			const afterListed: (string | null)[] = []
-			const core: FileNavigatorCore = new FileNavigatorCore({
-				root,
-				policy: policy(),
-				watch: false,
-				order: "recently-modified",
-				consistencyIntervalMs: null,
-				metadata: largeRootMetadata,
-				initialSelectedPath: initial,
-				onSnapshot: (files) => {
-					if (files.some((file) => file.absolutePath === initial))
-						afterListed.push(core.selected?.relativePath ?? null)
-				},
-			})
-			await core.start()
-			expect(afterListed.length).toBeGreaterThan(1)
-			expect(new Set(afterListed)).toEqual(new Set(["a/note-100.md"]))
-			expect(core.selected?.absolutePath).toBe(initial)
 			await core.close()
 		})
 	})
@@ -927,8 +847,8 @@ describe("File Navigator default selection", () => {
 					consistencyIntervalMs: null,
 					metadata: largeRootMetadata,
 					initialSelectedPath: initial,
-					onBatch: () => {
-						replaced ??= core.updatePolicy(policy({ revision: 2 }))
+					barrier: (phase) => {
+						if (phase === "after-read") replaced ??= core.updatePolicy(policy({ revision: 2 }))
 					},
 					onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
 				},
@@ -942,33 +862,253 @@ describe("File Navigator default selection", () => {
 			await core.close()
 		})
 	})
+})
 
-	for (const initialSelectedPath of [undefined, "a/note-100.md"]) {
-		test(`keeps a file the user picks while files stream in (${initialSelectedPath ? "with" : "without"} an initial file)`, async () => {
+/** Holds the scan before it reads `directory`. `reached` resolves once the scan is waiting there. */
+const holdBefore = (directory: string) => {
+	let markReached!: () => void
+	let open!: () => void
+	const reached = new Promise<void>((resolve) => (markReached = resolve))
+	const opened = new Promise<void>((resolve) => (open = resolve))
+	let armed = true
+	return {
+		reached,
+		release: () => open(),
+		barrier: async (phase: "before-read" | "after-read", path: string) => {
+			if (!armed || phase !== "before-read" || path !== directory) return
+			armed = false
+			markReached()
+			await opened
+		},
+	}
+}
+const firstRowOf = (order: "tree" | "recently-modified"): string =>
+	order === "tree" ? "a/note-000.md" : "z/latest.md"
+
+// The scanner walks `a/` (150 files, several batches) before `z/`, so a scan held before `z/` has
+// read most of the files but not all of them.
+describe("File Navigator first scan", () => {
+	for (const watch of [true, false])
+		for (const order of ["tree", "recently-modified"] as const)
+			test(`shows nothing until the first scan finishes, then the whole list once (${watch ? "watch" : "static"}, ${order})`, async () => {
+				await withRoot(async (root) => {
+					await writeLargeRoot(root)
+					const hold = holdBefore(join(root, "z"))
+					const snapshots: number[] = []
+					const announced: (string | null)[] = []
+					const core = new FileNavigatorCore(
+						{
+							root,
+							policy: policy(),
+							watch,
+							order,
+							consistencyIntervalMs: null,
+							metadata: largeRootMetadata,
+							barrier: hold.barrier,
+							onSnapshot: (files) => snapshots.push(files.length),
+							onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
+						},
+						watch ? new FakeWatcher() : undefined,
+					)
+					const started = core.start()
+					await hold.reached
+					expect(snapshots).toEqual([])
+					expect(core.files).toEqual([])
+					expect(core.projection).toEqual([])
+					expect(core.selected).toBeNull()
+					expect(announced).toEqual([])
+					hold.release()
+					await started
+					expect(snapshots).toEqual([LARGE_ROOT_OLD_FILES + 1])
+					expect(core.projection[0]?.relativePath).toBe(firstRowOf(order))
+					expect(announced).toEqual([firstRowOf(order)])
+					await core.close()
+				})
+			})
+
+	test("shows nothing until a git folder's first scan finishes", async () => {
+		await withRoot(async (root) => {
+			await writeLargeRoot(root)
+			Bun.spawnSync(["git", "init", "-q"], { cwd: root })
+			const latest = join(root, "z", "latest.md")
+			let markReached!: () => void
+			let open!: () => void
+			const reached = new Promise<void>((resolve) => (markReached = resolve))
+			const opened = new Promise<void>((resolve) => (open = resolve))
+			const snapshots: number[] = []
+			const core = new FileNavigatorCore(
+				{
+					root,
+					policy: policy({ respectGitignore: true, includeFile: (path) => path.endsWith(".md") }),
+					consistencyIntervalMs: null,
+					// Git lists the folder, so the scan never reads a directory: hold it on the last file.
+					metadata: async (path) => {
+						if (path === latest) {
+							markReached()
+							await opened
+						}
+						return largeRootMetadata(path)
+					},
+					onSnapshot: (files) => snapshots.push(files.length),
+				},
+				new FakeWatcher(),
+			)
+			const started = core.start()
+			await reached
+			expect(snapshots).toEqual([])
+			expect(core.projection).toEqual([])
+			expect(core.selected).toBeNull()
+			open()
+			await started
+			expect(snapshots).toEqual([LARGE_ROOT_OLD_FILES + 1])
+			expect(core.selected?.relativePath).toBe("a/note-000.md")
+			await core.close()
+		})
+	})
+
+	for (const watch of [true, false])
+		test(`selects only the initial file, never a partial list's first row (${watch ? "watch" : "static"})`, async () => {
 			await withRoot(async (root) => {
 				await writeLargeRoot(root)
-				const picked = join(root, "a", "note-010.md")
-				const core: FileNavigatorCore = new FileNavigatorCore(
+				const hold = holdBefore(join(root, "z"))
+				const initial = join(root, "a", "note-100.md")
+				const announced: (string | null)[] = []
+				const core = new FileNavigatorCore(
 					{
 						root,
 						policy: policy(),
+						watch,
 						order: "recently-modified",
 						consistencyIntervalMs: null,
 						metadata: largeRootMetadata,
-						initialSelectedPath: initialSelectedPath ? join(root, initialSelectedPath) : null,
-						onBatch: () => {
-							if (core.projection.some((file) => file.absolutePath === picked))
-								core.selectPath(picked)
-						},
+						initialSelectedPath: initial,
+						barrier: hold.barrier,
+						onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
 					},
-					new FakeWatcher(),
+					watch ? new FakeWatcher() : undefined,
 				)
-				await core.start()
-				expect(core.selected?.absolutePath).toBe(picked)
+				const started = core.start()
+				await hold.reached
+				expect(core.selected).toBeNull()
+				expect(core.selectedIndex).toBeNull()
+				expect(announced).toEqual([])
+				hold.release()
+				await started
+				expect(core.selected?.absolutePath).toBe(initial)
+				expect(announced).toEqual(["a/note-100.md"])
 				await core.close()
 			})
 		})
-	}
+
+	test("finishes the first scan and keeps the initial file when live updates turn off during it", async () => {
+		await withRoot(async (root) => {
+			await writeLargeRoot(root)
+			const hold = holdBefore(join(root, "z"))
+			const watcher = new FakeWatcher()
+			const snapshots: number[] = []
+			const announced: (string | null)[] = []
+			const core = new FileNavigatorCore(
+				{
+					root,
+					policy: policy(),
+					order: "tree",
+					consistencyIntervalMs: null,
+					metadata: largeRootMetadata,
+					// Not listed yet when live updates turn off.
+					initialSelectedPath: join(root, "z", "latest.md"),
+					barrier: hold.barrier,
+					onSnapshot: (files) => snapshots.push(files.length),
+					onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
+				},
+				watcher,
+			)
+			const started = core.start()
+			await hold.reached
+			await core.setWatch(false)
+			expect(snapshots).toEqual([])
+			expect(announced).toEqual([])
+			hold.release()
+			await started
+			expect(core.files).toHaveLength(LARGE_ROOT_OLD_FILES + 1)
+			expect(snapshots).toEqual([LARGE_ROOT_OLD_FILES + 1])
+			expect(core.selected?.relativePath).toBe("z/latest.md")
+			expect(announced).toEqual(["z/latest.md"])
+			expect(core.watching).toBe(false)
+			expect(watcher.activeSubscriptions).toBe(0)
+			await core.close()
+		})
+	})
+
+	test("a policy change after live updates turn off during the first scan wins", async () => {
+		await withRoot(async (root) => {
+			await writeLargeRoot(root)
+			const hold = holdBefore(join(root, "z"))
+			const watcher = new FakeWatcher()
+			const core = new FileNavigatorCore(
+				{
+					root,
+					policy: policy(),
+					consistencyIntervalMs: null,
+					metadata: largeRootMetadata,
+					barrier: hold.barrier,
+				},
+				watcher,
+			)
+			const started = core.start()
+			await hold.reached
+			await core.setWatch(false)
+			await core.updatePolicy(
+				policy({ revision: 2, includeFile: (path) => path.endsWith("latest.md") }),
+			)
+			hold.release()
+			await expect(started).rejects.toThrow("stale generation")
+			expect(core.files.map((file) => file.relativePath)).toEqual(["z/latest.md"])
+			expect(core.selected?.relativePath).toBe("z/latest.md")
+			expect(watcher.activeSubscriptions).toBe(0)
+			await core.close()
+		})
+	})
+
+	for (const watch of [true, false])
+		test(`shows nothing from a partial scan of a new root (${watch ? "watch" : "static"})`, async () => {
+			await withRoot(async (container) => {
+				const first = join(container, "first")
+				const second = join(container, "second")
+				await mkdir(first)
+				await mkdir(second)
+				await writeFile(join(first, "old.md"), "old")
+				await writeLargeRoot(second)
+				const hold = holdBefore(join(second, "z"))
+				const snapshots: number[] = []
+				const announced: (string | null)[] = []
+				const core = new FileNavigatorCore(
+					{
+						root: first,
+						policy: policy(),
+						watch,
+						order: "recently-modified",
+						consistencyIntervalMs: null,
+						metadata: largeRootMetadata,
+						barrier: hold.barrier,
+						onSnapshot: (files) => snapshots.push(files.length),
+						onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
+					},
+					watch ? new FakeWatcher() : undefined,
+				)
+				await core.start()
+				snapshots.length = 0
+				announced.length = 0
+				const changed = core.updateRoot(second)
+				await hold.reached
+				expect(snapshots).toEqual([])
+				expect(announced).toEqual([])
+				hold.release()
+				await changed
+				expect(snapshots).toEqual([LARGE_ROOT_OLD_FILES + 1])
+				expect(announced).toEqual(["z/latest.md"])
+				await core.close()
+			})
+		})
 })
 
 describe("Parcel binding adapter", () => {

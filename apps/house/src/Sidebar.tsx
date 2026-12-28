@@ -1,3 +1,4 @@
+import { BorderChars } from "@opentui/core"
 import { FileNavigator } from "@house/ui/file-navigator"
 import type {
 	BrowseOrder,
@@ -15,6 +16,7 @@ import { colors } from "./theme/colors.ts"
 /** Inputs for the House-specific file navigator adapter. */
 export interface SidebarProps {
 	readonly root: string
+	readonly initialSelectedPath: string | null
 	readonly policy: DiscoveryPolicy
 	readonly watch: boolean
 	readonly debounceMs: number
@@ -40,9 +42,36 @@ export interface SidebarProps {
 
 const HORIZONTAL_PADDING = 1
 
+// The right border is the divider, drawn only when the reader is beside the sidebar. A corner would
+// stop in the middle of its cell and leave a gap before the reader's lines, so draw a joint instead.
+const DIVIDER_BORDER_CHARS = {
+	...BorderChars.single,
+	topRight: BorderChars.single.topT,
+	bottomRight: BorderChars.single.bottomT,
+}
+
+/**
+ * The active theme as the navigator's colours. The open file's row is "focused" while the keyboard
+ * moves it, and only "selected" while another pane has the keyboard.
+ */
+export const navigatorColors = (active: boolean) => {
+	const { background, border, text } = colors
+	const state = active ? "focused" : "selected"
+	return {
+		borderColor: border.base,
+		backgroundColor: background.base,
+		panelColor: background.raised.base,
+		textColor: text.action.primary.base,
+		mutedTextColor: text.muted,
+		selectedColor: background.action.primary[state],
+		selectedTextColor: text.action.primary[state],
+	}
+}
+
 /** Maps House product copy, dimensions, and theme tokens into the shared navigator. */
 export const Sidebar = ({
 	root,
+	initialSelectedPath,
 	policy,
 	watch,
 	debounceMs,
@@ -79,6 +108,7 @@ export const Sidebar = ({
 	return (
 		<FileNavigator
 			root={root}
+			initialSelectedPath={initialSelectedPath}
 			query={filterInput}
 			policy={policy}
 			watch={watch}
@@ -124,19 +154,17 @@ export const Sidebar = ({
 								}}
 							>
 								<text
+									selectable={false}
 									content={`${emptyState.label}: "${emptyState.value}"`}
-									style={{ fg: colors.textMuted }}
+									style={{ fg: colors.text.muted }}
 								/>
 							</box>
 						),
 					})}
 			appearance={{
 				border: narrow ? (["top", "bottom"] as const) : (["top", "bottom", "right"] as const),
-				borderColor: colors.border,
-				backgroundColor: colors.background,
-				panelColor: colors.backgroundPanel,
-				selectedColor: colors.backgroundElement,
-				selectedTextColor: colors.selectedListItemText,
+				borderChars: DIVIDER_BORDER_CHARS,
+				...navigatorColors(active),
 				horizontalPadding: HORIZONTAL_PADDING,
 			}}
 		/>

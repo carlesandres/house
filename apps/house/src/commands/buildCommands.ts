@@ -56,10 +56,19 @@ const annotations: Record<string, Annotation> = {
 	},
 	"reader.back": { title: "Back to sidebar", category: "Navigation" },
 	"reader.wrap.toggle": { title: "Toggle reader wrap", category: "View" },
+	"reader.align.cycle": {
+		category: "View",
+		keywords: ["align", "centre", "column", "margins"],
+	},
+	"order.cycle": { category: "View", keywords: ["sort", "modified"] },
 	"reader.prevFile": { title: "Previous file", category: "Navigation" },
 	"reader.nextFile": { title: "Next file", category: "Navigation" },
 	"serve.current": { title: "Open in browser", category: "File" },
 	"file.edit": { title: "Open in editor", category: "File", keywords: ["editor", "vim", "vscode"] },
+	"file.reload": {
+		category: "File",
+		keywords: ["refresh", "reread", "disk", "changed"],
+	},
 	"file.new": {
 		title: "New file…",
 		category: "File",
@@ -69,6 +78,11 @@ const annotations: Record<string, Annotation> = {
 		title: "Rename…",
 		category: "File",
 		keywords: ["rename", "mv", "basename"],
+	},
+	"file.trash": {
+		title: "Move to trash…",
+		category: "File",
+		keywords: ["trash", "delete"],
 	},
 	"theme.next": { category: "Appearance" },
 	"theme.prev": { category: "Appearance" },

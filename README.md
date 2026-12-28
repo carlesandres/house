@@ -2,7 +2,9 @@
 
 A terminal markdown reader and navigator — themable and configurable, with a keyboard-driven modern UI. Browse a directory of `.md` files without leaving the terminal.
 
-<video src="apps/house/recordings/house-demo.mp4" controls muted loop playsinline></video>
+Web page: https://house.carlesandres.com
+
+![Demo of house in a terminal, with feature names as headlines: switching themes, files grouped by date and as a tree, filtering, formatted Markdown, copying with a mouse drag, reloading a changed file, moving a file to the trash, the command palette and the browser preview](https://raw.githubusercontent.com/carlesandres/house/main/apps/house/recordings/house-demo.webp)
 
 ## Features
 
@@ -62,33 +64,30 @@ gh attestation verify house-darwin-arm64.tar.gz --repo carlesandres/house
 ```
 house [options]
 house upgrade
+house serve <file> [--port N] [--root dir] [--no-update-check]
+house open <file|folder> [options]
 ```
 
-By default, `house` opens the browser over the configured discovery root: the current directory, or the git root when `defaultRoot = "git"` is configured. Use `--root <dir>` to browse a specific directory.
+By default, `house` opens the browser over the configured discovery root: the current directory, or the git root when `defaultRoot = "git"` is configured. Use `house open <folder>` to browse a specific folder; the path can be relative, absolute or a link to a folder.
 
-Use `--filter <text>` to start with the sidebar filtered. The text can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `--root <dir>` for that.
+Use `--filter <text>` to start with the sidebar filtered. The text can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `house open <folder>` for that. The two combine: `house open docs --filter guide` browses `docs/` with `guide` as the filter.
 
-Filter text and file paths always need a flag. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error. If the text starts with a dash, write `--filter="-draft"`.
+Use `house open <file>` to start with exactly that file in the reader, even when other files match its name. house browses the discovery root as usual when the file is inside it, and the file's own folder when it is outside it, as in `house open ../notes/todo.md`. `open` takes the options listed under [Options](#options) except `--port`, `--root` and `--config-path`, and `--filter` only with a folder. It opens only a file that house would list: Markdown, or an extension added with `--ext`, not hidden or ignored by git unless `--show` says so. A link opens the file it points to.
+
+Filter text and file paths always need a flag or a command. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error that suggests `house open README.md`, and `house docs` one that suggests `house open docs`. If the text starts with a dash, write `--filter="-draft"`.
 
 Examples:
 
 ```bash
 house                     # browse the configured discovery root
 house --filter README.md  # browse with README.md preloaded as the sidebar filter
-house --root docs         # browse docs/ as the discovery root
+house open README.md      # browse with exactly README.md shown in the reader
+house open docs           # browse docs/ as the discovery root
 house --order tree        # files-before-directories instead of recency
-house --serve README.md   # preview README.md in the browser
+house serve README.md     # preview README.md in the browser
 ```
 
-Press `O` in the TUI, choose **Open in browser** from the command palette, or use `--serve` to
-open a live local preview. Code highlighting and a collapsible table of contents are present in
-the HTML itself. Mermaid diagrams enhance in the browser from assets bundled with house; their
-source remains readable if JavaScript is unavailable or a diagram cannot render. Built-in preview
-features work offline while house is running. Relative images and videos (PNG, JPEG, GIF,
-WebP, AVIF, MP4, WebM) load from anywhere inside the folder house is browsing, so
-`../assets/logo.png` works from a subfolder. With `--serve`, that folder is the file's own folder
-unless you pass `--root`. Files inside hidden folders (such as `.github/`) or `node_modules`, and
-other file types, are never served.
+Press `O` in the TUI, choose **Open in browser** from the command palette, or run `house serve <file>` to open a live local preview without the TUI. `--port <N>` picks its port. Code highlighting and a collapsible table of contents are present in the HTML itself. Mermaid diagrams enhance in the browser from assets bundled with house; their source remains readable if JavaScript is unavailable or a diagram cannot render. Built-in preview features work offline while house is running. Relative images and videos (PNG, JPEG, GIF, WebP, AVIF, MP4, WebM) load from anywhere inside the folder house is browsing, so `../assets/logo.png` works from a subfolder. With `house serve`, that folder is the file's own folder unless you pass `--root`. Files inside hidden folders (such as `.github/`) or `node_modules`, and other file types, are never served.
 
 ### Options
 
@@ -100,16 +99,16 @@ other file types, are never served.
 | `--width <N>`        | `80`              | Reader wrap width used when wrapping is enabled                                                              |
 | `--wrap`             | off               | Start with reader wrapping enabled                                                                           |
 | `--no-wrap`          | off               | Start with reader wrapping disabled                                                                          |
+| `--align <mode>`     | `left`            | Reader column position when wrapping is enabled: `left` or `center`                                          |
 | `--auto-hide-sidebar` | on               | Hide the sidebar after explicitly opening a file                                                             |
 | `--no-auto-hide-sidebar` | off           | Keep the sidebar visible after explicitly opening a file                                                     |
 | `--show <list>`      | `""`              | Reveal normally-skipped entries; comma-separated subset of `hidden`, `gitignored`. Use `--show ""` to clear. |
-| `--root <dir>`       | current directory | Discovery root to walk; overrides `defaultRoot` config/env                                                   |
 | `--focus <mode>`     | `sidebar`         | Startup focus: `sidebar`, `reader`, or `filter`. `filter` opens the sidebar filter prompt immediately.       |
 | `--order <mode>`     | `recently-modified` | File Navigator browse order when the filter is empty: `tree` or `recently-modified`.                      |
-| `--serve <path>`     | off               | Serve a file as HTML in the browser (skips TUI)                                                              |
-| `--port <N>`         | OS-assigned       | Port for `--serve`                                                                                           |
+| `--port <N>`         | OS-assigned       | Port for `house serve`                                                                                       |
+| `--root <dir>`       | the file's folder | `house serve` only: the folder its preview may load images and videos from                                   |
 | `--ext <list>`       | none              | Include extra file extensions (comma-separated)                                                               |
-| `--no-update-check`  | off               | Suppress the "newer version available" check, in the TUI and with `--serve` (also via `NO_UPDATE_NOTIFIER=1`) |
+| `--no-update-check`  | off               | Suppress the "newer version available" check, in the TUI and with `house serve` (also via `NO_UPDATE_NOTIFIER=1`) |
 | `--config-path`      | —                 | Print the resolved config-file path and exit                                                                 |
 | `-h`, `--help`       | —                 | Show help and exit                                                                                           |
 | `-v`, `--version`    | —                 | Print version and exit                                                                                       |
@@ -131,6 +130,7 @@ tone  = "dark"
 extensions = []
 width = 80
 wrap = false
+align = "left" # or "center"
 autoHideSidebar = true
 show  = ["hidden", "gitignored"]
 focus = "sidebar"
@@ -138,33 +138,49 @@ defaultRoot = "cwd" # or "git"
 order = "recently-modified" # or "tree"
 ```
 
-Supported keys: `theme`, `tone`, `extensions`, `width`, `wrap`, `autoHideSidebar`, `show`, `focus`, `defaultRoot`, `order`.
+Supported keys: `theme`, `tone`, `extensions`, `width`, `wrap`, `align`, `autoHideSidebar`, `show`, `focus`, `defaultRoot`, `order`.
 
 `show` is a list of normally-skipped categories to opt into. Known categories: `hidden` (dot-prefixed entries), `gitignored` (files git ignores: inside a git repo house lists only what git lists, which is tracked files plus untracked files that no `.gitignore`, `.git/info/exclude` or global ignore file excludes). Default is the empty list. Hard skips (`node_modules`, `.git`, `.venv`) always apply.
 
 Precedence, highest to lowest:
 
-1. CLI flags (`--theme`, `--tone`, `--ext`, `--width`, `--wrap`, `--no-wrap`, `--auto-hide-sidebar`, `--no-auto-hide-sidebar`, `--show`, `--focus`, `--order`, `--root`)
-2. Env vars (`HOUSE_THEME`, `HOUSE_TONE`, `HOUSE_EXTENSIONS`, `HOUSE_WIDTH`, `HOUSE_WRAP`, `HOUSE_AUTO_HIDE_SIDEBAR`, `HOUSE_SHOW`, `HOUSE_FOCUS`, `HOUSE_DEFAULT_ROOT`, `HOUSE_ORDER`)
+1. CLI flags (`--theme`, `--tone`, `--ext`, `--width`, `--wrap`, `--no-wrap`, `--align`, `--auto-hide-sidebar`, `--no-auto-hide-sidebar`, `--show`, `--focus`, `--order`, and the folder `house open <folder>` names)
+2. Env vars (`HOUSE_THEME`, `HOUSE_TONE`, `HOUSE_EXTENSIONS`, `HOUSE_WIDTH`, `HOUSE_WRAP`, `HOUSE_ALIGN`, `HOUSE_AUTO_HIDE_SIDEBAR`, `HOUSE_SHOW`, `HOUSE_FOCUS`, `HOUSE_DEFAULT_ROOT`, `HOUSE_ORDER`)
 3. Config file
-4. Built-in defaults (`opencode` / `dark` / `extensions = []` / `width = 80` / `wrap = false` / `autoHideSidebar = true` / `show = []` / `focus = "sidebar"` / `defaultRoot = "cwd"` / `order = "recently-modified"`)
+4. Built-in defaults (`opencode` / `dark` / `extensions = []` / `width = 80` / `wrap = false` / `align = "left"` / `autoHideSidebar = true` / `show = []` / `focus = "sidebar"` / `defaultRoot = "cwd"` / `order = "recently-modified"`)
 
 `HOUSE_SHOW` takes a comma-separated list (`HOUSE_SHOW=hidden,gitignored`). For `show` specifically, each source completely replaces the next — categories don't merge across layers. Press `shift+a` in the TUI to round-trip between the configured set and the full vocabulary without editing config.
 
 `width` is the fixed reader width used when wrapping is enabled. `wrap` controls startup mode; press `w` in the TUI to toggle reader wrapping for the current session without editing config.
+
+`align` sets where the reader column sits when wrapping is enabled: `left` (default) against the left edge of the reader pane, or `center` with equal margins. Lines inside the column stay left-aligned. Press `a` in the TUI to switch for the current session without editing config. With wrapping off, the text fills the pane, so `align` has no visible effect.
 
 `autoHideSidebar` hides the sidebar when you explicitly open a selected file with `↵`, `→`, `l`,
 the command palette, or a matching filter Return. Selection movement still previews files without
 hiding it. Press `s` or `/` to bring the sidebar back. Set the option to `false` to retain the
 two-pane view after Open file.
 
-`order` is the File Navigator browse order when no filter query is active. `recently-modified` (default) lists the most recently updated files first, using filesystem modification time, then tree order for ties. `tree` lists files before directories, alphabetically within each group, so current-directory files appear before nested subtrees. An active filter still ranks by relevance first.
+`order` is the File Navigator browse order when no filter query is active. `recently-modified` (default) lists the most recently updated files first, using filesystem modification time, then tree order for ties. `tree` lists files before directories, alphabetically within each group, so current-directory files appear before nested subtrees. An active filter still ranks by relevance first. Press `o` in the TUI to switch the order for the current session without editing config; the selected file stays selected.
 
 The file is optional — a missing file is fine. Invalid keys, unknown themes, invalid `defaultRoot`, or malformed TOML fail loudly with a one-line error. Per-project config (`.house/config.toml`) and additional keys are deferred.
 
+## When the file you are reading changes on disk
+
+house watches the folder it shows. When another program changes the file you are reading, the reader keeps the text it shows, so you don't lose your place, and the footer says `note.md changed on disk · press r for the new text`. The message stays for 10 seconds and waits until you close the command palette, a prompt or the filter, so it never interrupts your typing. If you were away, it shows again when you come back to the window and the text is still old. To see the new text, press `r`, from the reader or the sidebar, even after the message has gone. The reader keeps your place: the text at the top of the screen stays there, even if lines were added or removed above it. If that text itself changed or went, the reader stays the same distance from the top of the file, and if the file is now shorter than that, it shows the end. If nothing changed, the reader stays as it is and the footer says `note.md is up to date`. Opening the file again from the sidebar also loads the new text. After you edit a file with `E`, the reader shows your changes as soon as the editor closes.
+
+If the file is deleted or renamed, the reader keeps the last text it read and the footer says `note.md was deleted or moved · showing the text it had`; `r` says the same. Open any file in the sidebar to move on.
+
+The watcher can miss a change, for example on some network drives. In a terminal that reports when its window gets focus, house looks at the file again each time you come back to the window.
+
+## Copying text
+
+Select text in the reader with the mouse to copy it: when you let go of the button, house copies the highlighted text, and the highlight stays. The footer says `copied the selection` when the text is on your computer's clipboard. Over ssh, or when house can't reach the clipboard of the computer it runs on, it asks your terminal to copy the text instead (with an OSC 52 request), and the footer says `asked the terminal to copy the selection`, because the terminal never says whether it did: some terminals ignore the request or ask you first. If neither way works, the footer says `copy failed: no clipboard available`. Only the reader's text can be selected, not the sidebar, the header, the footer or a window. **Copy file contents** in the command palette copies the whole file the same way. Blank lines between paragraphs are not kept in the copied text.
+
+Inside tmux, the request reaches your terminal only when tmux lets it through: add `set -g allow-passthrough on` to your tmux configuration. You need it when house runs over ssh inside tmux, on either side of the connection.
+
 ## Keys
 
-The footer only shows essential app controls (`W`, `q`, `tab`, `s`, `ctrl+p`) to stay quiet. Use the command palette for the rest.
+The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
 
 ### Global
 
@@ -173,12 +189,16 @@ The footer only shows essential app controls (`W`, `q`, `tab`, `s`, `ctrl+p`) to
 | `q` / `ctrl+c` | Quit                                                        |
 | `tab`          | Toggle focus (sidebar ↔ reader)                             |
 | `s`            | Toggle sidebar visibility                                   |
-| `ctrl+p` / `?` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
+| `?` / `ctrl+p` | Command palette (`?` does not fire while typing in filter, palette, or name prompts) |
 | `w`            | Toggle reader wrap                                          |
+| `a`            | Toggle reader alignment (left / center); shows when wrap is on |
+| `o`            | Toggle file order (recent / tree) for the session            |
 | `O`            | Open current file in browser as HTML                        |
+| `r`            | Reload the file in the reader from disk, keeping your place  |
 | `E`            | Open current file in `$EDITOR` (`$VISUAL` takes precedence; if neither is set or both are empty, the first of `vim`, `nano`, `vi` that is installed) |
 | `N`            | Prompt for a name, create an empty markdown file at the discovery root, then open it in your editor (same choice as `E`) |
 | `R`            | Rename the selected file's basename (same folder; does not move) |
+| `D`            | Move a file to the trash, after a confirmation: the selected file from the sidebar, the file you are reading from the reader. Only `y` confirms; house only ever moves files to the trash |
 | `t`            | Next theme                                                  |
 | `T`            | Previous theme                                              |
 | `L`            | Toggle dark / light tone                                    |

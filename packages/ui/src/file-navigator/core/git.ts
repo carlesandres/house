@@ -1,5 +1,5 @@
 import { devNull } from "node:os"
-import { delimiter, isAbsolute } from "node:path"
+import { delimiter, isAbsolute, join, relative, sep } from "node:path"
 
 /**
  * What git says about a listed path:
@@ -266,4 +266,34 @@ const listWith = async (
 	// A scan that stops early never reads this result; don't let its failure go unhandled.
 	others.catch(() => {})
 	return { tracked: Promise.resolve(parseTracked(list.stdout)), untracked: others, cancel }
+}
+
+/**
+ * Whether the scanner, listing `realRoot` with git, would leave out the file at `realFile`
+ * because git ignores it. Both are real paths, without links. It asks git the way the scanner
+ * does: from the root, then again inside each nested repository on the way to the file. Where git
+ * can't list a folder, the scanner walks it with no ignore rules, so nothing there is ignored.
+ */
+export const isIgnoredByGit = async (realRoot: string, realFile: string): Promise<boolean> => {
+	const listing = await startGitListing(realRoot)
+	if (!listing) return false
+	try {
+		const relativePath = relative(realRoot, realFile).split(sep).join("/")
+		const tracked = await listing.tracked
+		const untracked = await listing.untracked.then(
+			({ entries }) => entries,
+			() => null,
+		)
+		// Without the untracked list, git can't say; leave it to the scan.
+		if (untracked === null) return false
+		for (const entry of [...tracked, ...untracked]) {
+			if (entry.kind !== "repository" && entry.path === relativePath) return false
+			if (entry.kind === "repository" && relativePath.startsWith(`${entry.path}/`)) {
+				return isIgnoredByGit(join(realRoot, entry.path), realFile)
+			}
+		}
+		return true
+	} finally {
+		listing.cancel()
+	}
 }

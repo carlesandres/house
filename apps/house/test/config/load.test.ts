@@ -29,6 +29,7 @@ const emptyCli: CliOverrides = {
 	width: null,
 	wrap: null,
 	order: null,
+	align: null,
 }
 
 const loadMessage = async (options: Parameters<typeof loadConfig>[0]): Promise<string> => {
@@ -54,6 +55,7 @@ describe("loadConfig", () => {
 			show: [],
 			focus: "sidebar",
 			order: "recently-modified",
+			align: "left",
 		})
 	})
 
@@ -73,6 +75,7 @@ describe("loadConfig", () => {
 					width: null,
 					wrap: null,
 					order: null,
+					align: null,
 				},
 			}),
 		)
@@ -108,6 +111,7 @@ describe("loadConfig", () => {
 					width: 100,
 					wrap: true,
 					order: null,
+					align: null,
 				},
 			}),
 		)
@@ -133,6 +137,28 @@ describe("loadConfig", () => {
 				)
 			).autoHideSidebar,
 		).toBe(false)
+	})
+
+	test("align resolves from file, env, and CLI by precedence", async () => {
+		await writeFile(cfgPath, 'align = "center"\n')
+		const file = { filePath: cfgPath, env: {} }
+		const env = { filePath: cfgPath, env: { HOUSE_ALIGN: "left" } }
+		const cli = { ...env, cli: { ...emptyCli, align: "center" } }
+		expect((await run(loadConfig(file))).align).toBe("center")
+		expect((await run(loadConfig(env))).align).toBe("left")
+		expect((await run(loadConfig(cli))).align).toBe("center")
+	})
+
+	test("rejects an invalid align from the config file, env, and CLI", async () => {
+		const cli = { ...emptyCli, align: "right" }
+		const choices = /align: expected one of left, center.*right/
+		expect(await loadMessage({ filePath: cfgPath, env: { HOUSE_ALIGN: "right" } })).toMatch(choices)
+		expect(await loadMessage({ filePath: cfgPath, env: {}, cli })).toMatch(choices)
+
+		for (const value of ['"right"', "true"]) {
+			await writeFile(cfgPath, `align = ${value}\n`)
+			expect(await loadMessage({ filePath: cfgPath, env: {} })).toMatch(/invalid value for align/)
+		}
 	})
 
 	test("rejects invalid env width and wrap values", async () => {

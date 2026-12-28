@@ -14,6 +14,9 @@ export interface BrowserCtx {
 	 *  filter and sticky auto-select, `files.length > 0` can be true while
 	 *  `selectedIndex` is invalid for the displayed list. See #115. */
 	readonly hasSelected: boolean
+	/** True while the reader shows a file (the Reader File). It can be a file that left the list,
+	 *  with another file or none selected (DESIGN.md §7.7). */
+	readonly hasReaderFile: boolean
 	readonly focus: BrowserFocus
 	/** User's sticky sidebar preference. Visibility is `shown || focus==="sidebar"`. */
 	readonly sidebarShown: boolean
@@ -39,20 +42,33 @@ export interface BrowserCtx {
 	readonly clearAndOpenFilter: () => void
 	readonly openPalette: () => void
 	readonly toggleWrap: () => void
+	/** Step to the next reader column alignment, for this session only. */
+	readonly cycleAlign: () => void
 	readonly cycleTheme: (delta: 1 | -1) => void
 	readonly toggleTone: () => void
+	/** Step to the next File Navigator browse order, for this session only. */
+	readonly cycleOrder: () => void
+	/** True while the footer shows the `!` scan warning. */
+	readonly hasScanWarning: boolean
+	/** Open the popover with the scan warning's details. */
+	readonly showScanWarning: () => void
 	readonly quit: () => void
 	/** Start (or retarget) the HTML preview server on the focused file. */
 	readonly serveCurrent: () => void
 	/** Suspend the TUI, hand the TTY to the editor, resume and re-read on
 	 *  exit. No-op when nothing is selected; gating is the binding's job. */
 	readonly editCurrent: () => void
+	/** Read the Reader File again and show its text now, keeping the reader's place. */
+	readonly reloadReaderFile: () => void
 	/** Open the New-file prompt. Gating for a missing editor / renderer lives in
 	 *  the action; the binding itself is focus-agnostic and selection-free. */
 	readonly openNewFilePrompt: () => void
 	/** Open the Rename prompt for the selected file. Gated on `hasSelected`
 	 *  by the binding; no `$EDITOR` requirement (ADR 0003). */
 	readonly openRenamePrompt: () => void
+	/** Ask before moving a file to the system trash: the selected file from the Sidebar, the
+	 *  Reader File from the Reader. */
+	readonly openTrashConfirm: () => void
 	/** Copy the currently-selected file's raw contents to the system
 	 *  clipboard. No-op when nothing is selected; palette gating is the
 	 *  primary availability control. */
@@ -70,6 +86,7 @@ const JUMP = 8
 
 const haveFiles = (c: BrowserCtx) => c.files.length > 0
 const hasSelected = (c: BrowserCtx) => c.hasSelected
+const hasReaderFile = (c: BrowserCtx) => c.hasReaderFile
 
 const inSidebar = (c: BrowserCtx) => c.focus === "sidebar"
 const filterClosed = (c: BrowserCtx) => !c.filterOpen
@@ -84,6 +101,23 @@ const inReaderWithSibling = (c: BrowserCtx) => inReader(c) && hasSelected(c) && 
 export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 	// Global
 	{
+		id: "palette.open",
+		group: "Global",
+		description: "Command palette",
+		hint: "help",
+		// First in the array so the footer drops `? help` last, and `?` first in
+		// `keys` because the footer shows a binding's first key. `?` is a typed
+		// character wherever text is entered: the filter / palette / name-prompt
+		// input branches in Browser.tsx must not special-case it the way they do
+		// `ctrl+p`, and Browser hides the footer's shortcuts there.
+		keys: ["?", "ctrl+p"],
+		// The filter modal handles ctrl+p directly so the palette can open
+		// while filter input owns the rest of the keyboard. This gate keeps the
+		// normal dispatcher from reopening an already-open palette.
+		when: paletteClosed,
+		run: (c) => c.openPalette(),
+	},
+	{
 		id: "quit",
 		group: "Global",
 		description: "Quit",
@@ -95,7 +129,6 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		id: "focus.toggle",
 		group: "Global",
 		description: "Toggle focus (sidebar ↔ reader)",
-		hint: "focus",
 		keys: ["tab"],
 		run: (c) => {
 			if (c.focus === "reader" && c.restoreFilterOnSidebarFocus) {
@@ -109,7 +142,6 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		id: "sidebar.toggle",
 		group: "Global",
 		description: "Toggle sidebar visibility",
-		hint: "sidebar",
 		keys: ["s"],
 		run: (c) => c.toggleShown(),
 	},
@@ -142,29 +174,9 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		run: (c) => c.clearAndOpenFilter(),
 	},
 	{
-		id: "palette.open",
-		group: "Global",
-		description: "Command palette",
-		hint: "palette",
-		// `ctrl+p` first so the footer keeps showing `ctrl+p palette`. `?` is a
-		// navigation alias only — filter / palette / name-prompt input branches
-		// in Browser.tsx must keep treating `?` as a typed character (do not
-		// special-case it the way `ctrl+p` is).
-		keys: ["ctrl+p", "?"],
-		hintWhen: () => true,
-		// The filter modal handles ctrl+p directly so the palette can open
-		// while filter input owns the rest of the keyboard. This gate keeps the
-		// normal dispatcher from reopening an already-open palette.
-		when: paletteClosed,
-		run: (c) => c.openPalette(),
-	},
-	{
 		id: "discovery.toggleAll",
 		group: "Sidebar",
 		description: "Show / hide hidden and gitignored files",
-		// No footer hint: shift+a is palette-only. The footer is reserved for
-		// essential app controls, and this is not a per-row action you reach for
-		// constantly.
 		keys: ["shift+a"],
 		// Selection-preservation logic lives in Browser.tsx — see the
 		// `pendingSelectionPath` ref. The toggle itself is session-only and
@@ -177,6 +189,20 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		description: "Toggle reader wrap",
 		keys: ["w"],
 		run: (c) => c.toggleWrap(),
+	},
+	{
+		id: "reader.align.cycle",
+		group: "Global",
+		description: "Toggle reader alignment (left / center)",
+		keys: ["a"],
+		run: (c) => c.cycleAlign(),
+	},
+	{
+		id: "order.cycle",
+		group: "Global",
+		description: "Toggle file order (recent / tree)",
+		keys: ["o"],
+		run: (c) => c.cycleOrder(),
 	},
 	{
 		id: "theme.next",
@@ -294,6 +320,16 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		run: (c) => c.editCurrent(),
 	},
 	{
+		// Acts on the Reader File, not the selection: the two differ while the reader keeps a file
+		// that left the list.
+		id: "file.reload",
+		group: "File",
+		description: "Reload file",
+		keys: ["r"],
+		when: hasReaderFile,
+		run: (c) => c.reloadReaderFile(),
+	},
+	{
 		id: "file.new",
 		group: "File",
 		description: "New file at discovery root",
@@ -307,6 +343,16 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		keys: ["shift+r"],
 		when: hasSelected,
 		run: (c) => c.openRenamePrompt(),
+	},
+	{
+		// Acts on what the focused pane shows: the selection in the Sidebar, the Reader File in the
+		// Reader (they differ while the reader keeps a file that left the list).
+		id: "file.trash",
+		group: "File",
+		description: "Move to trash",
+		keys: ["shift+d"],
+		when: (c) => (inReader(c) ? hasReaderFile(c) : hasSelected(c)),
+		run: (c) => c.openTrashConfirm(),
 	},
 	{
 		// `[`/`]` keep the `inReader` clause so they're only typed from the

@@ -1,0 +1,7 @@
+# Next.js build output
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+# Next.js makes this empty folder for its telemetry settings, even with telemetry off
+/cache/

@@ -10,6 +10,7 @@ import { testRender } from "@opentui/react/test-utils"
 import { FileNavigator } from "@house/ui/file-navigator"
 import type { FileNavigatorHandle } from "@house/ui/file-navigator"
 import pkg from "../package.json" with { type: "json" }
+import { navigatorColors } from "../src/Sidebar.tsx"
 
 const baselineCommit = "429aa7aa8b26aedb82ef5e2e1f5b8ca24919678e"
 const fixtureCounts = [1_000, 5_000, 10_000] as const
@@ -223,6 +224,7 @@ const runCurrentTrial = async (root: string, expectedCount: number): Promise<Tri
 						height={10}
 						active
 						visible
+						appearance={navigatorColors(true)}
 						onSnapshot={() => {
 							reactSnapshots++
 						}}

@@ -96,7 +96,7 @@ with no `#` characters showing. Level 1 is also underlined, like `Sample` above.
 ## Emphasis and inline code
 
 Look for: each word styled as it says, with no `*`, `_` or `~` characters showing.
-Strikethrough shows as dim text, because the terminal style has no strike attribute.
+Strikethrough shows muted, with a line through it.
 
 Plain, **bold**, _italic_, **_bold italic_**, ~~strikethrough~~, and `inline code`.
 

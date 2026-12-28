@@ -246,8 +246,11 @@ const buildTarget = async (
 			format: "esm",
 			// Keep production defaults that `--compile` implies on the CLI.
 			minify: true,
-			// Bun 1.3.10 bytecode breaks the embedded worker ("Cannot access 'E' before
-			// initialization"), so tree-sitter cannot start in the binary.
+			// Keeps modules behind `import()`, such as the preview server and its 2 MB of browser
+			// assets, out of the file Bun parses on every launch.
+			splitting: true,
+			// Bytecode breaks the embedded worker ("Cannot access 'E' before initialization"), so
+			// tree-sitter cannot start in the binary. Last checked on Bun 1.3.14.
 			bytecode: false,
 			files: {
 				[TREE_SITTER_WORKER_VIRTUAL]: treeSitterWorker,
@@ -261,6 +264,8 @@ const buildTarget = async (
 			define: {
 				// Inserted as source; must be a quoted string literal.
 				OTUI_TREE_SITTER_WORKER_PATH: JSON.stringify(bunfsWorkerPath(TREE_SITTER_WORKER_VIRTUAL)),
+				// Without this, React's larger and slower development build ships.
+				"process.env.NODE_ENV": JSON.stringify("production"),
 				HOUSE_PREVIEW_ASSETS: JSON.stringify(previewAssets),
 			},
 			compile: {

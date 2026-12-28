@@ -37,10 +37,10 @@ export const resolveSidebarWidth = (viewport: number, preferred: number): number
 
 /**
  * Default preferred sidebar width, derived from viewport until persistent
- * config (#13) provides a user-set value. Matches the previous inline math.
+ * config (#13) provides a user-set value.
  */
 export const defaultPreferredWidth = (viewport: number): number =>
-	Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, Math.floor(viewport * 0.25)))
+	Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, Math.floor(viewport * 0.16)))
 
 /**
  * True when an inline (side-by-side) layout still gives the reader at least

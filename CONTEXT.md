@@ -52,6 +52,13 @@ The explicit command that commits the selected File Identity for focused reading
 Sidebar according to the `autoHideSidebar` Option; selection changes only update the Reader preview.
 _Avoid_: Select file, preview file
 
+**Open command**:
+`house open <file>`: starts house with that file as the **Initial Selection**. It is not **Open file**: it doesn't hide the **Sidebar** or move focus.
+_Avoid_: Open file (for the command line)
+
+**Initial Selection**:
+The file the **File Navigator** selects at launch once its scan lists it, even when other files rank ahead of it; set only by the **Open command**.
+
 **New file**:
 The command that prompts for a name, creates an empty markdown file at the Discovery Root, waits for File Navigator membership, selects it, and opens it in the same editor as `E` (`$VISUAL`, `$EDITOR`, or an installed fallback).
 _Avoid_: New note
@@ -59,6 +66,10 @@ _Avoid_: New note
 **Rename**:
 The command that changes only the basename of the selected file, keeping its parent directory unchanged.
 _Avoid_: Move, relocate, retitle
+
+**Move to trash**:
+The command that asks for a confirmation, then moves one file, the Action Target, to the system trash. It never deletes a file.
+_Avoid_: Delete, remove
 
 **Action Target**:
 The specific file captured when a destructive or identity-changing prompt opens, used for the rest of that action instead of the live selection.
@@ -68,25 +79,21 @@ _Avoid_: Current selection, focused row
 A typed catalog entry whose initial value is resolved from CLI, env, file, or default and then held in a runtime session.
 _Avoid_: Setting, config key (when meaning the live typed value), preference
 
-**Footer control**:
-A compact, clickable footer chrome chip that reflects and mutates one Option that opted into the footer.
-_Avoid_: Footer hint, StatusIndicator (generic chip; a footer control may render as one), keymap hint
-
-**Activate**:
-The primary click interaction on a Footer control that toggles, cycles, or otherwise advances that Option's value.
-_Avoid_: Click handler, toggle (too narrow — Activate also covers cycle)
-
 **Notice**:
-A short message in the footer that clears itself after a default display time. Every Notice has a kind: Success Notice, Error Notice or Info Notice. One Notice shows at a time; a new one replaces it.
+A short message in the footer that clears itself after a default display time. Every Notice has a kind: Success Notice, Error Notice or Info Notice. One Notice shows at a time; a new one replaces it, except one the user didn't cause (the update nudge, a change to the Reader File on disk), which waits for the one showing.
 _Avoid_: Toast, status message, flash, footer notice, footer message
+
+**Reader File**:
+The file whose text the Reader shows. It is the selected file, except while a file that left the list outside house is kept in the Reader until the user moves on.
+_Avoid_: Open file (that is the **Open file** command; `house open` is the **Open command**), current file
 
 **Success Notice**:
 A Notice saying that an action finished, e.g. `created notes.md` or `opened in vim · set $EDITOR to choose your editor`.
-_Avoid_: Confirmation (reserved for the planned confirmation dialog), toast
+_Avoid_: Confirmation (reserved for the dialog that asks before **Move to trash**), toast
 
 **Error Notice**:
 A Notice saying that an action failed: what failed and, where it isn't obvious, what the user can do, e.g. `$EDITOR "vimm" not found`.
-_Avoid_: Error toast, alert, warning (the footer's `!` warning indicator is a separate surface)
+_Avoid_: Error toast, alert, warning (the footer's `!` scan warning is a separate surface)
 
 **Info Notice**:
 A Notice reporting a state change rather than the end of an action, e.g. `theme: vesper` or the update-available nudge.
@@ -111,12 +118,12 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 - **New file** creates an empty markdown file at the **Discovery Root**; the **File Navigator** admits it as a
   **File Identity** before it can be selected and opened in the editor.
 - **Rename** replaces one **File Identity** with another in the same parent directory; it is not a **Move**.
-- An **Action Target** is captured when **Rename** (and future confirmed file actions) open; submit operates on that target, not on whatever the live selection has become.
-- An **Option** may opt into one **Footer control**; **Activate** advances that Option's session value.
-- Every asynchronous user action (open in editor, **New file**, **Rename**, copy, serve) ends with a
+- An **Action Target** is captured when **Rename** or the **Move to trash** confirmation opens; submit operates on that target, not on whatever the live selection has become.
+- Every asynchronous user action (open in editor, **New file**, **Rename**, **Move to trash**, copy, serve) ends with a
   **Success Notice** or an **Error Notice**. Changing an **Option** such as the theme shows an
   **Info Notice**.
-- All **Notices** share one display time; only the update-available **Info Notice** stays longer.
+- All **Notices** share one display time; only the update-available **Info Notice** and the **Notice** about a change to the **Reader File** on disk stay longer.
+- The Reader shows only the **Reader File**'s content; news about that file on disk is a **Notice**, never a line in the Reader.
 - Errors inside an open prompt stay in the prompt's status line, not in a **Notice**: a **Notice**
   closes floating overlays.
 
@@ -134,9 +141,6 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 > **Dev:** "The copy finished. Do we show a confirmation?"
 > **Domain expert:** "We show a **Success Notice**. 'Confirmation' means the dialog that asks before a destructive action."
 
-> **Dev:** "Is the wrap `W` in the footer a keymap hint?"
-> **Domain expert:** "No. It is a **Footer control** for the wrap **Option**; clicking it **Activate**s a toggle. Keymap hints are a separate footer row for essential keys."
-
 ## Flagged ambiguities
 
 - “FileNavigator” previously named the presentation-only pane; resolved: **File Navigator** means the
@@ -147,5 +151,5 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 - “Rename” was used loosely for path changes; resolved: **Rename** is basename-only; changing parent path is **Move** (out of scope).
 - “Current selection” was conflated with the file an open prompt will act on; resolved: that frozen file is the **Action Target**.
 - “Footer notice”, “toast” and “status message” were used for the footer's self-clearing messages; resolved: each is a
-  **Notice** of one kind (**Success**, **Error** or **Info**). “Confirmation” stays reserved for the planned confirmation
-  dialog (`docs/file-deletion-plan.md`).
+  **Notice** of one kind (**Success**, **Error** or **Info**). “Confirmation” stays reserved for the dialog that asks
+  before **Move to trash**.

@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.18.1
+
+### Patch Changes
+
+- Dragging the mouse over the title of a window, such as the command palette or the New file and Rename prompts, no longer copies the title or closes the window. This fixes the known gap in the shared dialog, through tui-kit 0.2.1.
+- The command palette and the New file and Rename prompts now use tui-kit's shared dialog. They keep their title in the top border, stay two rows clear of the top and bottom edges of the terminal, and show their keys under a line at the bottom. Command names, key hints and messages are shortened by the room they take on screen, so wide characters such as emoji or CJK text no longer push past the edge. On a short terminal the palette's list still scrolls and the selected command stays in view. Known gap: dragging the mouse over a window's title copies the title; a tui-kit update will fix it.
+
+## 0.18.0
+
+### Minor Changes
+
+- Select text in the reader with the mouse to copy it. When you let go of the button, house copies the highlighted text and the footer says so; a plain click copies nothing. Only the reader's text can be selected, so a drag over the sidebar, the header, the footer or a window no longer highlights anything. Over ssh, house asks your terminal to copy the text (OSC 52), so it lands on the computer you sit at, and the footer says it asked rather than claiming it copied; inside tmux this needs `set -g allow-passthrough on`. **Copy file contents** in the command palette now copies the same way, and on Linux no longer needs `wl-copy` or `xclip`. If nothing can take the text, the footer says `copy failed: no clipboard available`.
+- Press `D` to move a file to the trash without leaving house: the selected file from the sidebar, or the file you are reading from the reader. A window names the file and asks first; only `y` moves it, and any other key, including Return and Escape, leaves it where it is. The next file in the list is selected, or the previous one if it was last. On macOS house uses the system's `trash` command, which needs macOS 15 or later, and shows an error on older versions; on Linux it uses your home trash, as file managers do. House only ever moves files to the trash: if no trash can take one, for example on another drive on Linux, the footer says so and the file stays. Folders and symbolic links are never moved. It is also in the command palette as Move to trash….
+
+### Patch Changes
+
+- Struck-through text (`~~like this~~`) now has a line through it in the reader, instead of only looking dim.
+
+## 0.17.0
+
+### Minor Changes
+
+- The file list now groups files under headings, so you can see where each one lives without reading a path on every row. In tree order each folder's files sit under its path, and files directly in the folder you opened come first. In recently-modified order, the default, they sit under Today, Yesterday, This week and Older. A row shows just the file name; in recently-modified order it also shows its folder when two files share a name. While a filter is applied the list looks as before. The sidebar is also narrower on wide terminals, taking 16% of the width instead of 25%, still between 28 and 60 columns.
+- Press `o` to switch the file list between recently modified and tree order, from the sidebar or the reader, instead of opening the command palette. The selected file stays selected, the change lasts until you quit, and your config file is not rewritten. In the filter, the palette and name prompts, `o` is still typed as a letter.
+- Press `r` to load the new text of the file you are reading after another program changes it. The text at the top of the reader stays there, even if lines were added or removed above it, and if the file was deleted or can't be read, the reader keeps the old text and the footer says why.
+
+### Patch Changes
+
+- The file list no longer reshuffles while house scans a folder for the first time. The sidebar shows Scanning until the scan finishes, then the whole list appears at once, in order, with the right file selected. `house open <file>` now goes straight to that file instead of briefly showing another one. In a very large folder or on a slow disk, the list appears when the whole scan is done.
+
+## 0.16.0
+
+### Minor Changes
+
+- `house open <file>` starts house with exactly that file shown in the reader, even when other files match its name, so you no longer have to work out a folder and a `--filter` yourself. A file outside the folder house would browse opens with its own folder as the root. `--filter` stays a search, and `house README.md` still fails, now suggesting `house open README.md`.
+- `house open <folder>` now browses that folder, and the `--root` flag is gone from the terminal interface, so there is one way to say what to open. Replace `house --root docs` with `house open docs`, and `house --root docs --filter guide` with `house open docs --filter guide`. The old flag stops with exit code 2 and an error that shows the new command, and `house docs` now suggests `house open docs`. A file opens as before: house browses the usual folder when the file is inside it, and the file's own folder otherwise; opening a file while browsing a different, wider folder is no longer possible. `house serve <file> --root <folder>` is unchanged: there `--root` sets the folder the preview may load images and videos from.
+- Previewing a file in the browser is now a command, `house serve <file>`, and the `--serve` flag is gone: replace `house --serve README.md --port 3000` with `house serve README.md --port 3000`. The old flag now stops with an error that shows the new command. `house serve` takes only `--port`, `--root` and `--no-update-check`, stops with exit code 2 on any other option or on a file that doesn't exist (a missing file used to exit with code 1), and no longer reads the config file.
+
+### Patch Changes
+
+- The notice after an action, such as which editor opened, now stays up its full time instead of being cleared early or replaced by the update notice, so you can read what you just did.
+- The reader now keeps the text you are reading when another program changes, deletes or renames that file, so you no longer lose your place. A message in the footer says what happened and stays for 10 seconds. If you were away and the text is still old, it shows again when you come back to the terminal window (in terminals that report focus); otherwise nothing says the text is old until you open the file again to see the new text.
+
+## 0.15.0
+
+### Minor Changes
+
+- The reader column can now sit in the middle of its pane when wrapping is on: press `a`, or start with `--align center`, `HOUSE_ALIGN=center` or `align = "center"` in the config file. Front matter now keeps to the same width and position as the text below it.
+- Every colour in the terminal now comes from the theme you chose, exactly as opencode ships it, in opencode's newer theme format. The selected row has the theme's own quiet fill, with text that is easy to read in every theme, the open file is marked by its text colour alone while you read, `lucent-orng` lets your terminal's own background show through as its theme asks, and dialogs, the dimmed page behind them, the scrollbar, mouse selection and footer messages all follow the theme.
+- The footer now shows only `? help` and `q quit`, without coloured badges that spilled into the window margin in some terminals. The Commands window, which `?` opens, lists every other action and can now change the file order and show the details of a scan warning.
+
+### Patch Changes
+
+- Clicking in the reader now moves the keyboard there, so the first `j` scrolls the text instead of also selecting the next file in the sidebar.
+- house reaches its first screen sooner: it now ships React's production build, and no longer reads the browser preview's code on every launch.
+- The lines around the sidebar and the reader now join where the two panes meet, so the frame no longer has a gap at the top and bottom of the divider.
+- house no longer leaves a new copy of a 5 MB library in the temp folder on every launch, and reaches its first screen sooner: its binaries are now built with Bun 1.4.5.
+- The reader no longer hides the last character of a line behind the scrollbar, so you can read every line of a long document.
+
 ## 0.14.0
 
 ### Minor Changes

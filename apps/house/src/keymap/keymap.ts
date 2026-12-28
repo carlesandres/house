@@ -35,10 +35,6 @@ export interface KeyBinding<C> {
 	readonly hint?: string
 	/** If present, the binding only fires when this returns true. */
 	readonly when?: (ctx: C) => boolean
-	/** If present, the footer hint is shown only when this returns true. When
-	 *  absent, hint visibility falls back to `when`. Use this to keep a footer
-	 *  hint visible even when a modal branch handles the key directly. */
-	readonly hintWhen?: (ctx: C) => boolean
 	readonly run: (ctx: C) => void
 }
 

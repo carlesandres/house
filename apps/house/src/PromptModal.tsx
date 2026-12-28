@@ -1,20 +1,20 @@
 /**
- * PromptModal — centered overlay for a single-line prompt.
+ * PromptModal — the window for a single-line prompt, on tui-kit's `Dialog`.
  *
- * Render-only: Browser owns the value, status messages, and keyboard.
- * Overlay grammar matches CommandPalette (scrim + bordered box).
+ * Render-only: Browser owns the value, status messages, and keys: the dialog hands each key to
+ * `onKey`, and Esc to `onClose`.
  * Optional `context` shows an Action Target path (Rename) under the title.
  *
  * ADR: Basename Rename via reused PromptModal
  * See: docs/adr/0003-rename-basename-prompt.md
  */
 
-import { RGBA } from "@opentui/core"
-import { colors } from "./theme/colors.ts"
+import { Dialog, truncateText } from "@carlesandres/tui-kit"
+import type { KeyEvent } from "@opentui/core"
+import { dialogColors } from "./theme/colors.ts"
+import { DIALOG_CONTENT_INSET, dialogContentRows, dialogWidth } from "./ui/dialog.ts"
 import { middleTruncate } from "./ui/middleTruncate.ts"
 import { PromptRow } from "./PromptRow.tsx"
-
-const SCRIM = RGBA.fromInts(0, 0, 0, 150)
 
 export type PromptStatusKind = "error" | "warning"
 
@@ -36,25 +36,8 @@ export interface PromptModalProps {
 	readonly onQueryChange: (value: string) => void
 	readonly onInputReady?: (ready: boolean) => void
 	readonly inputEnabled?: boolean
-}
-
-const PromptStatusLine = ({
-	kind,
-	text,
-	width,
-}: {
-	readonly kind: PromptStatusKind
-	readonly text: string
-	readonly width: number
-}) => {
-	const content = text.length <= width ? text : text.slice(0, Math.max(0, width - 1)) + "…"
-	return (
-		<text
-			wrapMode="none"
-			content={content}
-			style={{ fg: kind === "error" ? colors.error : colors.warning }}
-		/>
-	)
+	readonly onClose: () => void
+	readonly onKey: (key: KeyEvent) => void
 }
 
 export const PromptModal = ({
@@ -69,75 +52,65 @@ export const PromptModal = ({
 	onQueryChange,
 	onInputReady,
 	inputEnabled = true,
+	onClose,
+	onKey,
 }: PromptModalProps) => {
-	const overlayWidth = Math.min(viewportWidth - 4, 64)
+	const theme = dialogColors()
+	const width = dialogWidth(viewportWidth)
+	const rowWidth = width - DIALOG_CONTENT_INSET
 	const statusLines = status?.lines ?? []
-	const statusHeight = Math.max(1, statusLines.length)
-	const contextHeight = context !== undefined && context.length > 0 ? 1 : 0
-	const overlayHeight = 2 + contextHeight + 1 + statusHeight + 1
-	const left = Math.max(0, Math.floor((viewportWidth - overlayWidth) / 2))
-	const top = Math.max(0, Math.floor((viewportHeight - overlayHeight) / 2))
-	const rowWidth = Math.max(4, overlayWidth - 4)
-
-	const fit = (s: string, width: number): string =>
-		s.length === width
-			? s
-			: s.length > width
-				? s.slice(0, Math.max(0, width - 1)) + "…"
-				: s + " ".repeat(width - s.length)
+	// The dialog cuts what doesn't fit at the bottom: the blank row kept for the status first. When a
+	// status would be cut, the path goes instead, so that the name field and its message stay.
+	const showContext =
+		context !== undefined &&
+		context.length > 0 &&
+		dialogContentRows(viewportHeight) >= 2 + statusLines.length
 
 	return (
-		<box
-			position="absolute"
-			left={0}
-			top={0}
-			width={viewportWidth}
-			height={viewportHeight}
-			zIndex={20}
-			style={{ backgroundColor: SCRIM }}
+		<Dialog
+			title={title}
+			titlePosition="border"
+			width={width}
+			hints={
+				<text selectable={false} wrapMode="none" fg={theme.text.muted}>
+					{truncateText(hints, rowWidth)}
+				</text>
+			}
+			onClose={onClose}
+			onKey={onKey}
 		>
-			<box
-				position="absolute"
-				left={left}
-				top={top}
-				width={overlayWidth}
-				height={overlayHeight}
-				title={` ${title} `}
-				titleAlignment="left"
-				paddingLeft={1}
-				paddingRight={1}
-				style={{
-					border: true,
-					borderColor: colors.textMuted,
-					flexDirection: "column",
-					backgroundColor: colors.backgroundPanel,
-				}}
-			>
-				{context !== undefined && context.length > 0 && (
-					<text
-						wrapMode="none"
-						content={middleTruncate(context, rowWidth)}
-						style={{ fg: colors.textMuted }}
-					/>
-				)}
-				<PromptRow
-					query={query}
-					editing={inputEnabled}
-					placeholder={placeholder}
-					showPlaceholderWhileEditing
-					width={rowWidth}
-					onInput={onQueryChange}
-					{...(onInputReady === undefined ? {} : { onEditingReady: onInputReady })}
+			{showContext && (
+				// The end of a path is the file's name, so it is shortened in the middle.
+				<text
+					selectable={false}
+					wrapMode="none"
+					content={middleTruncate(context, rowWidth)}
+					style={{ fg: theme.text.muted }}
 				/>
-				{status === null || statusLines.length === 0 ? (
-					<text content=" " />
-				) : (
-					statusLines.map((line, i) => (
-						<PromptStatusLine key={i} kind={status.kind} text={line} width={rowWidth} />
-					))
-				)}
-				<text wrapMode="none" content={fit(hints, rowWidth)} style={{ fg: colors.textMuted }} />
-			</box>
-		</box>
+			)}
+			<PromptRow
+				theme={theme}
+				query={query}
+				editing={inputEnabled}
+				placeholder={placeholder}
+				showPlaceholderWhileEditing
+				width={rowWidth}
+				onInput={onQueryChange}
+				{...(onInputReady === undefined ? {} : { onEditingReady: onInputReady })}
+			/>
+			{status === null || statusLines.length === 0 ? (
+				<text selectable={false} content=" " />
+			) : (
+				statusLines.map((line, i) => (
+					<text
+						selectable={false}
+						key={i}
+						wrapMode="none"
+						content={truncateText(line, rowWidth)}
+						style={{ fg: theme.text.feedback[status.kind].base }}
+					/>
+				))
+			)}
+		</Dialog>
 	)
 }

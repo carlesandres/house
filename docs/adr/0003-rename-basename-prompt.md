@@ -252,6 +252,14 @@ only when the prompt task had moved on), and the membership timeout is an Error 
 that fails after the prompt was closed is reported as an Error Notice, since the prompt's status
 line is gone.
 
+## Note (2026-12-25): Move to trash
+
+From HOU-20 (#20). The decisions above stand. Delete shipped as **Move to trash** (`D`, DESIGN.md §7.8): it never deletes a file, so `docs/file-deletion-plan.md`, which planned a permanent delete on `d`, was removed. Its confirmation is a separate `ConfirmModal` and a `confirm-trash` overlay kind, as this ADR asked; the scrim and bordered box it shares with `PromptModal` moved to `ModalFrame`. It reuses **Action Target** in the same sense: the path the confirmation names is the one trashed.
+
+## Note (2026-12-27): the shared dialog
+
+From HOU-309 ([#380](https://github.com/carlesandres/house/issues/380)). The decisions above stand. `PromptModal` and `CommandPalette` now draw tui-kit's `Dialog` (`@carlesandres/tui-kit` 0.2.0) instead of house's own scrim and bordered box, with the title in the top border as before. The dialog takes the keys while it is open, so "Browser's prompt branch" above is now `handlePromptKey` in `Browser.tsx`, which the dialog calls for every key; it keeps the same rules: Esc cancels, Enter submits, `ctrl+c` and `ctrl+p` are swallowed, Up/Down don't move the Sidebar. `ModalFrame` now frames only the trash confirmation.
+
 ## Revisit triggers
 
 - #248 — extract `PromptModal` now that two call sites exist.

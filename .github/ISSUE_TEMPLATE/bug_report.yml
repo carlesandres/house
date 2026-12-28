@@ -31,7 +31,7 @@ body:
       label: Steps to reproduce
       description: Minimal commands or keystrokes. If the bug needs a specific markdown file, paste it inline (or link a gist).
       placeholder: |
-        1. `house --root docs`
+        1. `house open docs`
         2. press `j` 30 times
         3. ...
     validations:

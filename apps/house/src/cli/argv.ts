@@ -1,14 +1,18 @@
+import { themeDefinitions } from "@carlesandres/tui-kit"
 import { Command } from "commander"
-import { themeDefinitions } from "../theme/registry.ts"
+import { commandSummaryLines, commandUsageLines } from "./commands.ts"
 
 export interface ParsedArgs {
-	/** First word that is neither a flag nor a flag's value, or null. Reserved for commands. */
-	readonly bareWord: string | null
+	/** Words that are neither a flag nor a flag's value, in order. The first names a command, and
+	 *  the rest are its arguments. Every word after `--` counts, even one that starts with a dash. */
+	readonly words: readonly string[]
+	/** Every flag given before any `--`, known or not, without its `=value`, in order. */
+	readonly flags: readonly string[]
 	/** Value of `--filter <text>`, or null. */
 	readonly filter: string | null
 	/** Text starting with a dash that followed `--filter` as a separate word, or null. */
 	readonly dashFilter: string | null
-	/** Value of `--root <dir>`, or null. */
+	/** Value of `--root <dir>`, which only `house serve` takes, or null. */
 	readonly root: string | null
 	/** Value of `--theme <id>`, or null. Validated by the boot layer against the registry. */
 	readonly theme: string | null
@@ -20,13 +24,15 @@ export interface ParsedArgs {
 	readonly wrap: boolean | null
 	/** True when both `--wrap` and `--no-wrap` were passed. */
 	readonly wrapConflict: boolean
+	/** Value of `--align <mode>` (`left`, `center`), or null. Validated by the boot layer. */
+	readonly align: string | null
 	/** Startup Open-file sidebar auto-hide override. Null means config/env/default decides. */
 	readonly autoHideSidebar: boolean | null
 	/** True when both auto-hide sidebar flags were passed. */
 	readonly autoHideSidebarConflict: boolean
-	/** Value of `--serve <path>`, or null: serve that file as HTML, skip TUI. */
+	/** Value of the removed `--serve <path>` flag, or null, so fast-exit can point to `house serve`. */
 	readonly serve: string | null
-	/** Value of `--port <N>`, or null. Validated by the boot layer. */
+	/** Value of `--port <N>`, or null. `house serve` validates it. */
 	readonly port: string | null
 	/** True when `--help` was passed. */
 	readonly help: boolean
@@ -64,9 +70,11 @@ const createProgram = () =>
 		.option("--width [N]")
 		.option("--wrap")
 		.option("--no-wrap")
+		.option("--align [mode]")
 		.option("--auto-hide-sidebar")
 		.option("--no-auto-hide-sidebar")
 		.option("--filter [text]")
+		// Removed: kept so its value is not read as a command.
 		.option("--serve [path]")
 		.option("--port [N]")
 		.option("--config-path")
@@ -79,12 +87,13 @@ const createProgram = () =>
 		.option("-h, --help")
 		.option("-v, --version")
 
-const VALUE_FLAGS: ReadonlySet<string> = new Set([
+export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--filter",
 	"--serve",
 	"--theme",
 	"--tone",
 	"--width",
+	"--align",
 	"--port",
 	"--focus",
 	"--order",
@@ -93,7 +102,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"--ext",
 ])
 
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+export const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 	"--config-path",
 	"--no-update-check",
 	"--wrap",
@@ -108,20 +117,28 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 
 const looksLikeFlag = (arg: string): boolean => arg.length > 1 && arg.startsWith("-")
 
-const findBareWord = (argv: readonly string[]): string | null => {
+const findWordsAndFlags = (
+	argv: readonly string[],
+): { readonly words: string[]; readonly flags: string[] } => {
+	const words: string[] = []
+	const flags: string[] = []
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]!
-		if (arg === "--") return argv[i + 1] ?? null
+		if (arg === "--") {
+			words.push(...argv.slice(i + 1))
+			break
+		}
+		if (!looksLikeFlag(arg)) {
+			words.push(arg)
+			continue
+		}
+		flags.push(arg.split("=", 1)[0]!)
 		if (VALUE_FLAGS.has(arg)) {
 			const next = argv[i + 1]
 			if (next !== undefined && !looksLikeFlag(next)) i++
-			continue
 		}
-		if (BOOLEAN_FLAGS.has(arg)) continue
-		if (looksLikeFlag(arg)) continue
-		return arg
 	}
-	return null
+	return { words, flags }
 }
 
 /** Without `=`, text that starts with a dash is read as a flag and never reaches `--filter`. */
@@ -151,7 +168,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 	const hasNoAutoHideSidebar = argv.includes("--no-auto-hide-sidebar")
 
 	return {
-		bareWord: findBareWord(argv),
+		...findWordsAndFlags(argv),
 		filter: stringOrNull(opts["filter"]),
 		dashFilter: findDashFilter(argv),
 		root: stringOrNull(opts["root"]),
@@ -160,6 +177,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 		width: stringOrNull(opts["width"]),
 		wrap: hasWrap ? true : hasNoWrap ? false : null,
 		wrapConflict: hasWrap && hasNoWrap,
+		align: stringOrNull(opts["align"]),
 		autoHideSidebar: hasAutoHideSidebar ? true : hasNoAutoHideSidebar ? false : null,
 		autoHideSidebarConflict: hasAutoHideSidebar && hasNoAutoHideSidebar,
 		serve: stringOrNull(opts["serve"]),
@@ -180,11 +198,10 @@ const themeList = themeDefinitions.map((t) => t.id).join(", ")
 
 export const usage = `usage:
   house [options]
-  house --serve <path> [--port N]
-  house upgrade
+${commandUsageLines.map((line) => `  ${line}`).join("\n")}
 
 commands:
-  upgrade        install the newest version with the tool that installed this copy (npm or Bun)
+${commandSummaryLines.map((line) => `  ${line}`).join("\n")}
 
 options:
   --filter <text> start with the sidebar filtered by a file name, path, or part of one
@@ -193,15 +210,16 @@ options:
   --width <N>    reader wrap width used when wrapping is enabled (default: 80)
   --wrap         start with reader wrapping enabled
   --no-wrap      start with reader wrapping disabled
+  --align <mode> reader column position when wrapping is enabled: left or center (default: left)
   --auto-hide-sidebar     hide the sidebar after opening a file (default)
   --no-auto-hide-sidebar  keep the sidebar visible after opening a file
   --show <list>  reveal normally-skipped entries; comma-separated subset of:
                    hidden, gitignored. Use --show "" to clear.
-  --root <dir>   discovery root to walk (overrides defaultRoot config/env)
   --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)
   --order <mode> browse order: tree or recently-modified (default: recently-modified)
-  --serve <path> serve a file as HTML in the browser (skips TUI)
-  --port <N>     port for --serve (default: OS-assigned)
+  --port <N>     port for house serve (default: OS-assigned)
+  --root <dir>   house serve only: folder the preview may load images and videos from
+                   (default: the file's folder)
   -h, --help     show this help and exit
   -v, --version  print version and exit
   --config-path  print path to the config file and exit
@@ -210,12 +228,13 @@ options:
 
 examples:
   house --filter README.md
-  house --root docs
-  house --serve README.md
+  house open docs
+  house open docs --filter guide
+  house serve README.md
   house upgrade
 
 configuration:
   file: $XDG_CONFIG_HOME/house/config.toml  (default ~/.config/house/config.toml)
-	  keys: theme, tone, width, wrap, autoHideSidebar, extensions, show, focus, defaultRoot, order
-	  env:  HOUSE_THEME, HOUSE_TONE, HOUSE_WIDTH, HOUSE_WRAP, HOUSE_AUTO_HIDE_SIDEBAR, HOUSE_EXTENSIONS, HOUSE_SHOW, HOUSE_FOCUS, HOUSE_DEFAULT_ROOT, HOUSE_ORDER
+	  keys: theme, tone, width, wrap, align, autoHideSidebar, extensions, show, focus, defaultRoot, order
+	  env:  HOUSE_THEME, HOUSE_TONE, HOUSE_WIDTH, HOUSE_WRAP, HOUSE_ALIGN, HOUSE_AUTO_HIDE_SIDEBAR, HOUSE_EXTENSIONS, HOUSE_SHOW, HOUSE_FOCUS, HOUSE_DEFAULT_ROOT, HOUSE_ORDER
   precedence (high → low): flags → env → file → defaults`

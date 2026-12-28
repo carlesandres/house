@@ -1,4 +1,5 @@
 export { FileNavigator } from "./FilesystemFileNavigator.tsx"
+export { isIgnoredByGit } from "./core/git.ts"
 export { fuzzySearch } from "./core/strategies.ts"
 export type {
 	FileNavigatorAppearance,

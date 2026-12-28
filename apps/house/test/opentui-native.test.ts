@@ -137,16 +137,19 @@ describe("OpenTUI native library", () => {
 	})
 
 	test("pins every action in every workflow to a full commit SHA", () => {
-		for (const workflow of ["ci.yml", "publish.yml", "release.yml"]) {
+		for (const workflow of ["ci.yml", "publish.yml", "release.yml", "startup-timing.yml"]) {
 			const uses = [
 				...repoFile(`.github/workflows/${workflow}`).matchAll(/^\s*(?:- )?uses: (.*)$/gm),
 			]
 			expect(uses.length).toBeGreaterThan(0)
-			for (const [, ref] of uses)
+			for (const [, ref] of uses) {
+				// A workflow of this repo, taken from the same commit.
+				if (ref === "./.github/workflows/startup-timing.yml") continue
 				expect([workflow, ref]).toEqual([
 					workflow,
 					expect.stringMatching(/^[\w./-]+@[0-9a-f]{40} # v\d/),
 				])
+			}
 		}
 	})
 

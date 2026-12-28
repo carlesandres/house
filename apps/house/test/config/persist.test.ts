@@ -37,14 +37,9 @@ describe("persistHouseOption", () => {
 	})
 
 	test("ignores session-only keys", async () => {
-		await persistHouseOption(
-			{
-				key: "wrap",
-				value: true,
-				values: { ...houseOptions.defaults, wrap: true },
-			},
-			cfgPath,
-		)
+		const values = { ...houseOptions.defaults, wrap: true, align: "center" }
+		await persistHouseOption({ key: "wrap", value: true, values }, cfgPath)
+		await persistHouseOption({ key: "align", value: "center", values }, cfgPath)
 		expect(await Bun.file(cfgPath).exists()).toBe(false)
 	})
 

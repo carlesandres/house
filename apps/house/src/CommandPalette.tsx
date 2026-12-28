@@ -1,26 +1,22 @@
 /**
- * CommandPalette — modal overlay for searching and running commands.
+ * CommandPalette — the window for searching and running commands, on tui-kit's `Dialog`.
  *
  * Render-only: state lives in Browser.tsx alongside filterOpen
- * (#70 design log §state location). Key handling sits in Browser.tsx's
- * `useKeyboard` palette-branch, mirroring the filterOpen pattern.
+ * (#70 design log §state location). Browser.tsx also owns the keys: the dialog hands each one to
+ * `onKey`, and Esc to `onClose`.
  *
  * Commands are grouped by semantic category while preserving command order
  * inside each group. Browser.tsx owns the query and selected command index;
  * this component turns those commands into render rows and keeps the selected
- * row visible when the list is taller than the modal body.
+ * row visible when the list is taller than the room the dialog leaves.
  */
 
-import { RGBA } from "@opentui/core"
-import { colors } from "./theme/colors.ts"
+import { Dialog, truncateText } from "@carlesandres/tui-kit"
+import type { KeyEvent } from "@opentui/core"
+import { dialogColors } from "./theme/colors.ts"
 import { PromptRow } from "./PromptRow.tsx"
 import type { AppCommand } from "./commands/types.ts"
-
-// Semi-transparent black scrim painted across the viewport behind the modal.
-// Opentui composites it over the chrome underneath, so the rest of the UI
-// reads as darkened while the modal stays fully opaque. Mirrors opencode's
-// dialog backdrop (cli/cmd/tui/ui/dialog.tsx).
-const SCRIM = RGBA.fromInts(0, 0, 0, 150)
+import { DIALOG_CONTENT_INSET, dialogContentRows, dialogWidth, fitCells } from "./ui/dialog.ts"
 
 export interface CommandPaletteProps {
 	readonly commands: readonly AppCommand[]
@@ -30,6 +26,8 @@ export interface CommandPaletteProps {
 	readonly viewportHeight: number
 	readonly onQueryChange: (value: string) => void
 	readonly onInputReady?: (ready: boolean) => void
+	readonly onClose: () => void
+	readonly onKey: (key: KeyEvent) => void
 }
 
 const FOOTER_HINT = "↑↓ select  enter run  esc close"
@@ -88,24 +86,19 @@ export const CommandPalette = ({
 	viewportHeight,
 	onQueryChange,
 	onInputReady,
+	onClose,
+	onKey,
 }: CommandPaletteProps) => {
-	const overlayWidth = Math.min(viewportWidth - 4, 64)
+	const theme = dialogColors()
+	const width = dialogWidth(viewportWidth)
+	const rowWidth = width - DIALOG_CONTENT_INSET
 	const rows = buildRows(commands)
-	// Reserve: 2 for border (top+bottom), 1 query row, 1 spacer below query,
-	// 1 spacer above footer, 1 footer row. Body gets the rest. Keep a one-row
-	// viewport margin above and below when possible; the modal itself already
-	// owns a border and clips its body, so a larger fixed margin needlessly hides
-	// the final command on medium-height terminals.
-	const chrome = 2 + 1 + 1 + 1 + 1
-	const maxBody = Math.max(1, viewportHeight - 2 - chrome)
-	const desiredBody = Math.max(1, rows.length || 1)
-	const bodyHeight = Math.min(desiredBody, maxBody)
-	const overlayHeight = chrome + bodyHeight
-	const left = Math.max(0, Math.floor((viewportWidth - overlayWidth) / 2))
-	const top = Math.max(0, Math.floor((viewportHeight - overlayHeight) / 2))
-
-	// Inner content width: overlay minus 1-cell border + 1-cell padding on each side.
-	const rowWidth = Math.max(4, overlayWidth - 4)
+	// The query row, a blank row, then the list. On a terminal too short for all three, the blank row
+	// goes first, then the query row, whose text moves into the title, so the selected command stays.
+	const room = dialogContentRows(viewportHeight)
+	const showQuery = room >= 2
+	const showSpacer = room >= 3
+	const bodyHeight = Math.max(1, room - (showQuery ? 1 : 0) - (showSpacer ? 1 : 0))
 
 	// Window the visible slice around the selected command row. Headers and
 	// spacers are render-only rows, so selection still tracks command indexes.
@@ -126,99 +119,84 @@ export const CommandPalette = ({
 	const SHORTCUT_WIDTH = 10
 	const titleWidth = Math.max(8, rowWidth - 2 /* selector */ - SHORTCUT_WIDTH - 1 /* gap */)
 
-	const fit = (s: string, width: number): string =>
-		s.length === width
-			? s
-			: s.length > width
-				? s.slice(0, Math.max(0, width - 1)) + "…"
-				: s + " ".repeat(width - s.length)
-
-	const fitRight = (s: string, width: number): string =>
-		s.length >= width ? s.slice(0, width) : " ".repeat(width - s.length) + s
+	const fitRight = (s: string, cells: number): string => {
+		const fitted = truncateText(s, cells)
+		return " ".repeat(Math.max(0, cells - Bun.stringWidth(fitted))) + fitted
+	}
 
 	return (
-		<box
-			position="absolute"
-			left={0}
-			top={0}
-			width={viewportWidth}
-			height={viewportHeight}
-			zIndex={20}
-			style={{ backgroundColor: SCRIM }}
+		<Dialog
+			// Names `ctrl+p` because the footer only shows `?`.
+			title="Commands (ctrl+p)"
+			{...(showQuery ? {} : { detail: `> ${query}` })}
+			titlePosition="border"
+			width={width}
+			hints={
+				<text selectable={false} wrapMode="none" fg={theme.text.muted}>
+					{truncateText(FOOTER_HINT, rowWidth)}
+				</text>
+			}
+			onClose={onClose}
+			onKey={onKey}
 		>
-			<box
-				position="absolute"
-				left={left}
-				top={top}
-				width={overlayWidth}
-				height={overlayHeight}
-				title=" Commands "
-				titleAlignment="left"
-				paddingLeft={1}
-				paddingRight={1}
-				style={{
-					border: true,
-					borderColor: colors.textMuted,
-					flexDirection: "column",
-					backgroundColor: colors.backgroundPanel,
-				}}
-			>
+			{showQuery && (
 				<PromptRow
+					theme={theme}
 					query={query}
 					editing={true}
 					width={rowWidth}
 					onInput={onQueryChange}
 					{...(onInputReady === undefined ? {} : { onEditingReady: onInputReady })}
 				/>
-				<text content=" " />
-				{commands.length === 0 ? (
-					<text wrapMode="none" content="  (no matches)" style={{ fg: colors.textMuted }} />
-				) : (
-					visible.map((row) => {
-						if (row.kind === "spacer") {
-							return <text key={row.key} content=" " />
-						}
-						if (row.kind === "header") {
-							return (
-								<text
-									key={row.key}
-									wrapMode="none"
-									content={fit(row.text, rowWidth)}
-									style={{ fg: colors.textMuted, attributes: 1 }}
-								/>
-							)
-						}
-						const cmd = row.command
-						const isSelected = row.commandIndex === selectedIndex
-						const selector = isSelected ? "▸ " : "  "
-						const titleText = fit(cmd.title, titleWidth)
-						const shortcutText = cmd.shortcut
-							? fitRight(cmd.shortcut, SHORTCUT_WIDTH)
-							: " ".repeat(SHORTCUT_WIDTH)
-						// Title and shortcut render as separate spans so the shortcut
-						// can use `textMuted` while the title uses `text`/`primary`.
-						// Same trick opencode pulls with `--text-weak` — the theme
-						// guarantees the contrast, we just pick the right role.
-						const titleFg = isSelected ? colors.primary : colors.text
+			)}
+			{showSpacer && <text selectable={false} content=" " />}
+			{commands.length === 0 ? (
+				<text
+					selectable={false}
+					wrapMode="none"
+					content={truncateText("  (no matches)", rowWidth)}
+					style={{ fg: theme.text.muted }}
+				/>
+			) : (
+				visible.map((row) => {
+					if (row.kind === "spacer") {
+						return <text selectable={false} key={row.key} content=" " />
+					}
+					if (row.kind === "header") {
 						return (
 							<text
-								key={cmd.id}
+								selectable={false}
+								key={row.key}
 								wrapMode="none"
-								style={isSelected ? { bg: colors.backgroundElement } : {}}
-							>
-								<span style={{ fg: titleFg }}>{`${selector}${titleText} `}</span>
-								<span style={{ fg: colors.textMuted }}>{shortcutText}</span>
-							</text>
+								content={truncateText(row.text, rowWidth)}
+								style={{ fg: theme.text.muted, attributes: 1 }}
+							/>
 						)
-					})
-				)}
-				<text content=" " />
-				<text
-					wrapMode="none"
-					content={fit(FOOTER_HINT, rowWidth)}
-					style={{ fg: colors.textMuted }}
-				/>
-			</box>
-		</box>
+					}
+					const cmd = row.command
+					const isSelected = row.commandIndex === selectedIndex
+					const selector = isSelected ? "▸ " : "  "
+					const titleText = fitCells(cmd.title, titleWidth)
+					const shortcutText = cmd.shortcut
+						? fitRight(cmd.shortcut, SHORTCUT_WIDTH)
+						: " ".repeat(SHORTCUT_WIDTH)
+					// The highlighted row is filled, and only the focused text token is
+					// made to be read on that fill, so the shortcut uses it there too.
+					const titleFg = theme.text.action.primary[isSelected ? "focused" : "base"]
+					const shortcutFg = isSelected ? titleFg : theme.text.muted
+					return (
+						<text
+							selectable={false}
+							key={cmd.id}
+							wrapMode="none"
+							style={isSelected ? { bg: theme.background.action.primary.focused } : {}}
+						>
+							<span style={{ fg: titleFg }}>{`${selector}${titleText} `}</span>
+							<span style={{ fg: shortcutFg }}>{shortcutText}</span>
+						</text>
+					)
+				})
+			)}
+		</Dialog>
 	)
 }

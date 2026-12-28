@@ -4,13 +4,21 @@ import type { SidebarProps } from "./types.ts"
 
 const DEFAULT_APPEARANCE = {
 	border: ["top", "right", "bottom", "left"] as const,
-	borderColor: "#4b5563",
-	backgroundColor: "#111827",
-	panelColor: "#1f2937",
-	selectedColor: "#374151",
-	selectedTextColor: "#f9fafb",
 	inactiveOpacity: 0.62,
 	horizontalPadding: 1,
+}
+
+const HEADING_INDENT = 2
+
+/** Shortens `value` to `width` by replacing its middle with an ellipsis. */
+export const middleTruncate = (value: string, width: number): string => {
+	if (width <= 0) return ""
+	if (value.length <= width) return value
+	if (width <= 1) return value.slice(0, width)
+	const available = width - 1
+	const left = Math.ceil(available / 2)
+	const right = Math.floor(available / 2)
+	return value.slice(0, left) + "…" + value.slice(value.length - right)
 }
 
 const borderCount = (border: boolean | readonly BorderSides[]): number => {
@@ -32,6 +40,7 @@ export const Sidebar = <TItem, TId extends string | number>({
 	header,
 	emptyState,
 	appearance,
+	getHeading,
 }: SidebarProps<TItem, TId>) => {
 	const [scroll, setScroll] = useState(0)
 	const resolved = { ...DEFAULT_APPEARANCE, ...appearance }
@@ -39,12 +48,28 @@ export const Sidebar = <TItem, TId extends string | number>({
 	const visibleRows = Math.max(1, height - 2 - (hasHeader ? 1 : 0))
 	const selectedIndex =
 		selectedId === null ? null : items.findIndex((item) => getId(item) === selectedId)
-	const maxScroll = Math.max(0, items.length - visibleRows)
+	const rows: (
+		| { readonly heading: string; readonly key: string }
+		| { readonly item: TItem; readonly index: number; readonly indent: number }
+	)[] = []
+	let previousHeading: string | null = null
+	items.forEach((item, index) => {
+		const heading = getHeading?.(item) ?? null
+		// Keyed by the item below it, because the same heading can appear more than once.
+		if (heading !== null && heading !== previousHeading)
+			rows.push({ heading, key: `heading:${getId(item)}` })
+		previousHeading = heading
+		rows.push({ item, index, indent: heading === null ? 0 : HEADING_INDENT })
+	})
+	const selectedRow = rows.findIndex((row) => "index" in row && row.index === selectedIndex)
+	const maxScroll = Math.max(0, rows.length - visibleRows)
 	const desiredScroll = (() => {
 		let next = scroll
-		if (selectedIndex !== null && selectedIndex >= 0) {
-			if (selectedIndex < next) next = selectedIndex
-			else if (selectedIndex >= next + visibleRows) next = selectedIndex - visibleRows + 1
+		if (selectedRow >= 0) {
+			const above = rows[selectedRow - 1]
+			const top = visibleRows > 1 && above && "heading" in above ? selectedRow - 1 : selectedRow
+			if (top < next) next = top
+			else if (selectedRow >= next + visibleRows) next = selectedRow - visibleRows + 1
 		}
 		return Math.max(0, Math.min(maxScroll, next))
 	})()
@@ -58,7 +83,7 @@ export const Sidebar = <TItem, TId extends string | number>({
 	const border: boolean | BorderSides[] =
 		resolved.border === true || resolved.border === false ? resolved.border : [...resolved.border]
 	const rowWidth = Math.max(0, width - borderCount(resolved.border) - resolved.horizontalPadding)
-	const visibleItems = items.slice(desiredScroll, desiredScroll + visibleRows)
+	const visibleRowList = rows.slice(desiredScroll, desiredScroll + visibleRows)
 
 	return (
 		<box
@@ -85,25 +110,46 @@ export const Sidebar = <TItem, TId extends string | number>({
 				{header}
 				{items.length === 0 ? (
 					emptyState === undefined ? (
-						<text content="No results found." />
+						<text
+							selectable={false}
+							content="No results found."
+							style={{ fg: resolved.mutedTextColor }}
+						/>
 					) : (
 						emptyState
 					)
 				) : (
-					visibleItems.map((item, offset) => {
-						const index = desiredScroll + offset
+					visibleRowList.map((row) => {
+						if ("heading" in row)
+							return (
+								<text
+									selectable={false}
+									key={row.key}
+									wrapMode="none"
+									content={middleTruncate(row.heading, rowWidth)}
+									style={{ height: 1, fg: resolved.mutedTextColor }}
+								/>
+							)
+						const { item, index, indent } = row
 						const selected = selectedIndex === index
 						return (
 							<box
-								key={getId(item)}
+								key={`item:${getId(item)}`}
 								style={{
 									width: rowWidth,
 									height: 1,
 									flexDirection: "row",
+									paddingLeft: indent,
 									...(selected ? { backgroundColor: resolved.selectedColor } : {}),
 								}}
 							>
-								{renderItem({ item, index, selected, width: rowWidth, appearance: resolved })}
+								{renderItem({
+									item,
+									index,
+									selected,
+									width: rowWidth - indent,
+									appearance: resolved,
+								})}
 							</box>
 						)
 					})

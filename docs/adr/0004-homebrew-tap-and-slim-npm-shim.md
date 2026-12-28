@@ -79,7 +79,7 @@ All three channels ship the same native builds, so testing those builds is what 
 ## Docs to update when implementing
 
 - `README.md`: lead with the brew install once #51 ships, not before; keep npm and `mise use -g github:carlesandres/house` as alternatives.
-- `AGENTS.md` release runbook and `.agents/skills/release-house/SKILL.md`: the formula update step, its token, and re-running it whenever archives are re-uploaded.
+- `docs/releasing.md` release runbook and `.agents/skills/release-house/SKILL.md`: the formula update step, its token, and re-running it whenever archives are re-uploaded.
 - `DESIGN.md` §5.1, §8 and §10.5 describe this model (updated with this ADR).
 
 ## Open questions
