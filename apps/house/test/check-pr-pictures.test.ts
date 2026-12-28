@@ -133,3 +133,5 @@ test("check-pr-pictures: the workflow reads the event file with a read-only toke
 	])
 	expect(text).not.toMatch(/secrets\.|github\.token|\$\{\{\s*github\.(event|head_ref|base_ref)/)
 })
+
+// HOU-328 proof: a code change. Do not merge.
