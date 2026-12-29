@@ -21,15 +21,15 @@
 		"@opentui/core": "0.9.17",
 		"@opentui/react": "0.9.17",
 		"@parcel/watcher": "2.6.0",
-		"@types/bun": "1.4.5",
+		"@types/bun": "1.5.0",
 		"@types/react": "19.3.4",
 		"chokidar": "6.0.1",
-		"fuzzysort": "4.0.2",
+		"fuzzysort": "4.1.0",
 		"ignore": "7.0.18",
-		"oxfmt": "0.83.0",
-		"oxlint": "1.98.0",
+		"oxfmt": "0.84.0",
+		"oxlint": "1.99.0",
 		"react": "19.3.1",
-		"typescript": "7.0.2"
+		"typescript": "7.1.2"
 	},
 	"peerDependencies": {
 		"@opentui/core": "0.9.17",
