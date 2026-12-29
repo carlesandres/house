@@ -1,6 +1,7 @@
 /**
- * What the demo video shows: the takes that dev/record-demo.ts records with VHS, and how
- * dev/demo-compose.ts cuts them into one video with headlines. Samples come from recordings/samples/.
+ * What the earlier, VHS-based demo video shows: the takes that dev/record-demo.ts records with
+ * VHS, and how dev/demo-compose.ts cuts them into one video with headlines. Samples come from
+ * recordings/samples/.
  */
 
 /** The terminal: large enough that the video can zoom in about two times and stay sharp. */

@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 /**
- * Cuts the takes that dev/record-demo.ts recorded into the demo video, following SHOTS in
- * dev/demo-scenes.ts. Chromium draws each frame: the take's frame, moved and zoomed by the shot's
- * camera, with the shot's headline on a panel over it, in OpenMono, the web page's typeface.
- * ffmpeg then encodes the frames into the files the web page and the README use.
+ * Cuts the takes that dev/record-demo.ts recorded into the earlier, VHS-based demo video,
+ * following SHOTS in dev/demo-scenes.ts. Chromium draws each frame: the take's frame, moved and
+ * zoomed by the shot's camera, with the shot's headline on a panel over it, in OpenMono, the web
+ * page's typeface. ffmpeg then encodes the frames into files named like the ones the web page and
+ * the README use; copied over them, they would replace the published film, made outside this repo.
  */
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"

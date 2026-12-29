@@ -107,17 +107,19 @@ export const USAGE: readonly Usage[] = [
 	},
 ]
 
-/** What the recording shows, for anyone who can't watch it: one step per headline in it. Follows SHOTS in apps/house/dev/demo-scenes.ts. */
+/** What the recording shows, for anyone who can't watch it: one step per scene, in order. */
 export const DEMO_STEPS: readonly string[] = [
-	"30+ themes: house shows a folder of Markdown notes about coffee, and pressing t switches its theme from opencode to Orng, Osaka Jade, Palenight, Rosepine and Solarized.",
-	"Sorted by date: the sidebar lists the notes under the headings Today, Yesterday, This week and Older. Or as a tree: pressing o groups them under their folders instead.",
-	"Find it fast: pressing / and typing pour narrows the list to pour-over.md, and Enter opens it.",
-	"Formatted, not raw: the reader shows the recipe's headings, lists, quote and table, and scrolls down to a coloured code block.",
-	"Copy with a drag: dragging the mouse over the code block highlights it, and the footer says copied the selection.",
-	"Reload in place: another program ticks an item in a checklist, the footer says the file changed on disk, and pressing r shows the item ticked.",
-	"Tidy up safely: with old-grinder.md selected, D opens a window asking to move it to the trash. Pressing y moves it, and it leaves the list.",
-	"Command palette: ? lists every action with its key, and typing theme narrows the list to Next theme and Previous theme.",
-	"Browser preview: the same recipe in a browser, scrolling past its headings, lists and table.",
+	"A line is typed: Give your Markdown a folder, then an editor, then a house, and the house icon lands.",
+	"Formatted, not raw: the house window opens on a folder of notes about coffee, and raw Markdown turns into the formatted page.",
+	"Sort your way: pressing o changes the sidebar from date groups to folders.",
+	"Find it fast: pressing / and typing pour narrows the list.",
+	"Sidebar auto-hides: opening the recipe hides the sidebar and gives the page the whole width.",
+	"Wrap long lines: w wraps the text to a narrower column. Left or center: a moves the column to the center.",
+	"Syntax highlighting: the page scrolls to a code block and its colours appear.",
+	"Copy with a drag: dragging over the code highlights it, and the footer says copied the selection.",
+	"30+ themes: t switches through Orng, Osaka Jade, Palenight, Rosepine and Solarized.",
+	"Every command: ? opens the command palette, and typing browser narrows it.",
+	"Open in browser: O shows the same recipe in a browser.",
 	"It ends on the name house, the line Read Markdown in your terminal, and the install command.",
 ]
 
