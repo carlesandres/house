@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Records the demo video into recordings/out/ (git-ignored): each take in dev/demo-scenes.ts with
- * VHS, the browser preview with Chromium, then dev/demo-compose.ts cuts them into one video.
+ * Records the earlier, VHS-based demo video into recordings/out/ (git-ignored): each take in
+ * dev/demo-scenes.ts with VHS, the browser preview with Chromium, then dev/demo-compose.ts cuts
+ * them into one video.
  *
  * Each take runs in a temporary folder, against a copy of recordings/samples/, with a `house`
  * command that runs this checkout's source and a temporary home folder. So the video never shows

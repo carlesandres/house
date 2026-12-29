@@ -4,7 +4,7 @@ A terminal markdown reader and navigator — themable and configurable, with a k
 
 Web page: https://house.carlesandres.com
 
-![Demo of house in a terminal, with feature names as headlines: switching themes, files grouped by date and as a tree, filtering, formatted Markdown, copying with a mouse drag, reloading a changed file, moving a file to the trash, the command palette and the browser preview](https://raw.githubusercontent.com/carlesandres/house/main/apps/house/recordings/house-demo.webp)
+![Demo of house in a terminal, with feature names as headlines: formatted Markdown, sorting the sidebar by date or folder, filtering, the sidebar hiding itself, wrapping long lines and centring the text, syntax highlighting, copying with a mouse drag, switching themes, the command palette and opening the file in a browser](https://raw.githubusercontent.com/carlesandres/house/main/apps/house/recordings/house-demo.webp)
 
 ## Features
 
