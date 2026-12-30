@@ -20,13 +20,13 @@ export interface ParsedArgs {
 	readonly tone: string | null
 	/** Value of `--width <N>`, or null. Validated by the boot layer (must be a positive integer). */
 	readonly width: string | null
-	/** Startup reader wrap override. Null means config/env/default decides. */
+	/** Startup reader wrap override. Null means config/default decides. */
 	readonly wrap: boolean | null
 	/** True when both `--wrap` and `--no-wrap` were passed. */
 	readonly wrapConflict: boolean
 	/** Value of `--align <mode>` (`left`, `center`), or null. Validated by the boot layer. */
 	readonly align: string | null
-	/** Startup Open-file sidebar auto-hide override. Null means config/env/default decides. */
+	/** Startup Open-file sidebar auto-hide override. Null means config/default decides. */
 	readonly autoHideSidebar: boolean | null
 	/** True when both auto-hide sidebar flags were passed. */
 	readonly autoHideSidebarConflict: boolean

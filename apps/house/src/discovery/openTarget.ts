@@ -172,7 +172,7 @@ export interface LaunchWarning {
  * doesn't list (DESIGN.md §7.4), or null when there is nothing to say. The title says that the
  * sidebar lists more only when it does. `unlisted` are its kinds,
  * `cliShow` the kinds `--show` on the command line asked for, which need no warning, and
- * `settingsShow` those the config file or the environment already show.
+ * `settingsShow` those the config file already shows.
  */
 export const unlistedFileWarning = ({
 	unlisted,

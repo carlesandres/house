@@ -341,7 +341,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 		const warning = unlistedFileWarning({
 			unlisted: target.unlisted,
 			cliShow: cliShow ?? [],
-			// `--show` replaces what the config file and the environment say.
+			// `--show` replaces what the config file says.
 			settingsShow: cliShow === null ? show : [],
 		})
 		launchWarning =
