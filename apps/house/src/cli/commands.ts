@@ -30,6 +30,42 @@ type CommandSpec = {
 	  }
 )
 
+const openSpec = {
+	name: "open",
+	summary: "read this file on its own (with --sidebar, in its folder), or browse this folder",
+	file: true,
+	// Every option of the terminal interface. --filter only with a folder: a file is shown exactly.
+	// With a file, the options about the sidebar only with --sidebar (single-file mode has none).
+	options: [
+		{ flag: "--theme", value: "id" },
+		{ flag: "--tone", value: "mode" },
+		{ flag: "--width", value: "N" },
+		{ flag: "--wrap" },
+		{ flag: "--no-wrap" },
+		{ flag: "--align", value: "mode" },
+		{ flag: "--auto-hide-sidebar" },
+		{ flag: "--no-auto-hide-sidebar" },
+		{ flag: "--show", value: "list" },
+		{ flag: "--focus", value: "mode" },
+		{ flag: "--order", value: "mode" },
+		{ flag: "--ext", value: "list" },
+		{ flag: "--sidebar" },
+		{ flag: "--no-update-check" },
+	],
+	optionsUsage: "[options]",
+	folder: { options: [{ flag: "--filter" }] },
+	sidebar: {
+		flag: "--sidebar",
+		options: [
+			{ flag: "--order" },
+			{ flag: "--focus" },
+			{ flag: "--show" },
+			{ flag: "--auto-hide-sidebar" },
+			{ flag: "--no-auto-hide-sidebar" },
+		],
+	},
+} as const satisfies CommandSpec
+
 const commandSpecs = [
 	{
 		name: "upgrade",
@@ -47,41 +83,7 @@ const commandSpecs = [
 			{ flag: "--no-update-check" },
 		],
 	},
-	{
-		name: "open",
-		summary: "read this file on its own (with --sidebar, in its folder), or browse this folder",
-		file: true,
-		// Every option of the terminal interface. --filter only with a folder: a file is shown exactly.
-		// With a file, the options about the sidebar only with --sidebar (single-file mode has none).
-		options: [
-			{ flag: "--theme", value: "id" },
-			{ flag: "--tone", value: "mode" },
-			{ flag: "--width", value: "N" },
-			{ flag: "--wrap" },
-			{ flag: "--no-wrap" },
-			{ flag: "--align", value: "mode" },
-			{ flag: "--auto-hide-sidebar" },
-			{ flag: "--no-auto-hide-sidebar" },
-			{ flag: "--show", value: "list" },
-			{ flag: "--focus", value: "mode" },
-			{ flag: "--order", value: "mode" },
-			{ flag: "--ext", value: "list" },
-			{ flag: "--sidebar" },
-			{ flag: "--no-update-check" },
-		],
-		optionsUsage: "[options]",
-		folder: { options: [{ flag: "--filter" }] },
-		sidebar: {
-			flag: "--sidebar",
-			options: [
-				{ flag: "--order" },
-				{ flag: "--focus" },
-				{ flag: "--show" },
-				{ flag: "--auto-hide-sidebar" },
-				{ flag: "--no-auto-hide-sidebar" },
-			],
-		},
-	},
+	openSpec,
 ] as const satisfies readonly CommandSpec[]
 
 type InvocationOf<S> = S extends { readonly name: infer N; readonly folder: object }
@@ -118,6 +120,19 @@ export const commandUsageLines = commandSpecs.map(commandUsage)
 export const commandSummaryLines = commandSpecs.map(
 	(spec) => `${spec.name} ${pathUsage(spec)}`.trimEnd().padEnd(20) + spec.summary,
 )
+
+const flagsOf = (options: readonly { readonly flag: string }[]): string[] =>
+	options.map(({ flag }) => flag)
+
+/** The flags `house open` takes, grouped as its help shows them: with a file or a folder, also
+ *  with a file and --sidebar or with a folder, and with a folder only. */
+export const openOptionGroups = {
+	always: flagsOf(openSpec.options).filter(
+		(flag) => !flagsOf(openSpec.sidebar.options).includes(flag),
+	),
+	sidebar: flagsOf(openSpec.sidebar.options),
+	folder: flagsOf(openSpec.folder.options),
+}
 
 /** What is at `path`, or the error that stopped house from looking. */
 const pathKind = (path: string): "file" | "folder" | "nothing" | Error => {

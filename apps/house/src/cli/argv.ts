@@ -1,6 +1,7 @@
 import { themeDefinitions } from "@carlesandres/tui-kit"
 import { Command } from "commander"
-import { commandSummaryLines, commandUsageLines } from "./commands.ts"
+import { commandSummaryLines, commandUsageLines, openOptionGroups } from "./commands.ts"
+import { paneCommands } from "./terminal.ts"
 
 export interface ParsedArgs {
 	/** Words that are neither a flag nor a flag's value, in order. The first names a command, and
@@ -201,15 +202,9 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 
 const themeList = themeDefinitions.map((t) => t.id).join(", ")
 
-export const usage = `usage:
-  house [options]
-${commandUsageLines.map((line) => `  ${line}`).join("\n")}
-
-commands:
-${commandSummaryLines.map((line) => `  ${line}`).join("\n")}
-
-options:
-  --filter <text> start with the sidebar filtered by a file name, path, or part of one
+/** `--help`'s options, one entry per option, each with the lines that continue it. `house open
+ *  --help` takes the lines of open's options from here, so the two helps can't drift apart. */
+const optionsHelp = `  --filter <text> start with the sidebar filtered by a file name, path, or part of one
   --sidebar      house open <file> only: show the sidebar too, with the file selected
   --theme <id>   color theme: ${themeList} (default: opencode)
   --tone <mode>  dark or light (default: dark)
@@ -230,7 +225,18 @@ options:
   -v, --version  print version and exit
   --config-path  print path to the config file and exit
   --no-update-check  suppress the "newer version available" check (also via NO_UPDATE_NOTIFIER=1)
-	--ext <list>   include extra file extensions (comma-separated)
+  --ext <list>   include extra file extensions (comma-separated)`
+
+export const usage = `usage:
+  house [options]
+${commandUsageLines.map((line) => `  ${line}`).join("\n")}
+
+commands:
+${commandSummaryLines.map((line) => `  ${line}`).join("\n")}
+  (house open --help: how to open a file or a folder, also in a new pane)
+
+options:
+${optionsHelp}
 
 examples:
   house --filter README.md
@@ -246,3 +252,54 @@ configuration:
 	  keys: theme, tone, width, wrap, align, autoHideSidebar, extensions, show, focus, defaultRoot, order
 	  env:  HOUSE_THEME, HOUSE_TONE, HOUSE_WIDTH, HOUSE_WRAP, HOUSE_ALIGN, HOUSE_AUTO_HIDE_SIDEBAR, HOUSE_EXTENSIONS, HOUSE_SHOW, HOUSE_FOCUS, HOUSE_DEFAULT_ROOT, HOUSE_ORDER
   precedence (high → low): flags → env → file → defaults`
+
+/** Each option's lines in `optionsHelp`, by the first long flag the entry names. */
+const optionEntries = new Map<string, string>()
+for (const line of optionsHelp.split("\n")) {
+	const flag = /^ {2}-/.test(line) ? line.match(/--[\w-]+/)?.[0] : undefined
+	if (flag !== undefined) optionEntries.set(flag, line)
+	else {
+		const last = [...optionEntries.keys()].at(-1)!
+		optionEntries.set(last, `${optionEntries.get(last)}\n${line}`)
+	}
+}
+
+/** The lines of `flags` in `optionsHelp`, in its order. */
+const optionLines = (flags: readonly string[]): string => {
+	const missing = flags.find((flag) => !optionEntries.has(flag))
+	if (missing !== undefined) throw new Error(`--help has no line for ${missing}`)
+	return [...optionEntries]
+		.filter(([flag]) => flags.includes(flag))
+		.map(([, lines]) => lines)
+		.join("\n")
+}
+
+/** `house open --help`: enough on its own for a person or a coding agent to open a file. */
+export const openUsage = `usage:
+  house open <file> [options]            read the file on its own
+  house open <file> --sidebar [options]  read it with the sidebar, the file selected
+  house open <folder> [options]          browse the folder's files
+
+house needs a terminal, and runs until you press q. From a script or a coding agent,
+open the file in a new pane beside the current one:
+${paneCommands("house open README.md")
+	.map((line) => `  ${line}`)
+	.join("\n")}
+
+examples:
+  house open README.md
+  house open README.md --sidebar
+  house open docs
+  house open docs --filter guide
+
+options:
+${optionLines(openOptionGroups.always)}
+${optionLines(["--help"])}
+
+with a folder, or with a file and --sidebar:
+${optionLines(openOptionGroups.sidebar)}
+
+with a folder only:
+${optionLines(openOptionGroups.folder)}
+
+house --help lists the other commands, the config file and the environment variables.`
