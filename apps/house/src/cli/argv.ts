@@ -51,7 +51,7 @@ export interface ParsedArgs {
 	/** Value of `--focus <mode>` (`sidebar`, `reader`, `filter`), or null.
 	 *  Validated by the boot layer. */
 	readonly focus: string | null
-	/** Value of `--order <mode>` (`tree`, `recently-modified`), or null.
+	/** Value of `--order <mode>` (`tree`, `recent`), or null.
 	 *  Validated by the boot layer. */
 	readonly order: string | null
 	/** Raw value of `--show <list>`, or null if the flag wasn't passed.
@@ -222,7 +222,7 @@ options:
   --show <list>  reveal normally-skipped entries; comma-separated subset of:
                    hidden, gitignored. Use --show "" to clear.
   --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)
-  --order <mode> browse order: tree or recently-modified (default: recently-modified)
+  --order <mode> browse order: tree or recent (default: recent)
   --port <N>     port for house serve (default: OS-assigned)
   --root <dir>   house serve only: folder the preview may load images and videos from
                    (default: the file's folder)

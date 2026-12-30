@@ -64,7 +64,7 @@ export interface BrowseStrategy {
 }
 
 /** Sort order for the unfiltered list: a built-in name or a custom `BrowseStrategy`. */
-export type BrowseOrder = "tree" | "recently-modified" | BrowseStrategy
+export type BrowseOrder = "tree" | "recent" | BrowseStrategy
 
 /** Scores a file against a query: higher is a better match, `null` excludes the file. */
 export interface SearchStrategy {

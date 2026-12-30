@@ -77,7 +77,7 @@ describe("Browser — sidebar", () => {
 		expect(warnings.join("\n")).not.toContain("not wrapped in act")
 	})
 
-	test("recently-modified order lists newest files first under a day heading", async () => {
+	test("recent order lists newest files first under a day heading", async () => {
 		const root = makeFiles(["a.md", "z.md", "nested/mid.md"])
 		// In the future, so the files stay under Today even when the test runs at midnight.
 		const now = Math.floor(Date.now() / 1000)
@@ -88,7 +88,7 @@ describe("Browser — sidebar", () => {
 			setup = await renderBrowser(
 				<Browser
 					root={root}
-					order="recently-modified"
+					order="recent"
 					readFile={makeReader({})}
 					onQuit={() => {}}
 				/>,
@@ -383,7 +383,7 @@ describe("Browser — selection", () => {
 			setup = await renderBrowser(
 				<Browser
 					root={root}
-					order="recently-modified"
+					order="recent"
 					readFile={makeReader({ "z/latest.md": "latest" })}
 					onQuit={() => {}}
 				/>,

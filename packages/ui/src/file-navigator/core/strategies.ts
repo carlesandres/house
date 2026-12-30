@@ -27,7 +27,7 @@ const treeCompare = (a: FileRecord, b: FileRecord): number => {
 
 export const treeOrder: BrowseStrategy = Object.freeze({ id: "tree", compare: treeCompare })
 export const recentlyModifiedOrder: BrowseStrategy = Object.freeze({
-	id: "recently-modified",
+	id: "recent",
 	compare: (a: FileRecord, b: FileRecord) =>
 		b.mtimeMs - a.mtimeMs || treeCompare(a, b) || pathCompare(a, b),
 })

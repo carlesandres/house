@@ -215,8 +215,8 @@ describe("parseArgv — --align", () => {
 
 describe("parseArgv — --order", () => {
 	test("captures the value after --order", () => {
-		expect(parseArgv(["--order", "recently-modified"])).toEqual(
-			args({ order: "recently-modified" }),
+		expect(parseArgv(["--order", "recent"])).toEqual(
+			args({ order: "recent" }),
 		)
 	})
 	test("captures unknown order values verbatim (boot validates)", () => {

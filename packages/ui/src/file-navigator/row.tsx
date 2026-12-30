@@ -38,7 +38,7 @@ export const formatFileRow = (
 /**
  * The heading of each file in a list sorted by `order`, or `undefined` when that order has none:
  * the folder path in tree order (none for the root), and the local calendar day of the last change
- * in recently-modified order.
+ * in recent order.
  */
 export const fileHeadings = (
 	order: BrowseOrder,
@@ -49,7 +49,7 @@ export const fileHeadings = (
 			const slash = file.relativePath.lastIndexOf("/")
 			return slash < 0 ? null : file.relativePath.slice(0, slash)
 		}
-	if (order !== "recently-modified") return undefined
+	if (order !== "recent") return undefined
 	const daysAgo = (days: number) =>
 		new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).getTime()
 	const today = daysAgo(0)
