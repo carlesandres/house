@@ -47,25 +47,19 @@ function makeFixture(): string {
 	return dir
 }
 
-async function launchHouse(
-	cwd: string,
-	args: readonly string[],
-	env: Record<string, string> = {},
-): Promise<Session> {
+async function launchHouse(cwd: string, args: readonly string[]): Promise<Session> {
+	// Keep the sidebar after Open file. With a file and no `--sidebar`, the flag is an error.
+	const sidebar = args.includes("--sidebar") ? ["--no-auto-hide-sidebar"] : []
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, ...args],
+		args: ["run", HOUSE_ENTRY, "--theme", "opencode", "--tone", "dark", ...sidebar, ...args],
 		cols: 100,
 		rows: 24,
 		cwd,
 		env: {
 			...process.env,
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
-			HOUSE_AUTO_HIDE_SIDEBAR: "false",
 			NO_UPDATE_NOTIFIER: "1",
 			XDG_CONFIG_HOME: join(cwd, ".config-test"),
-			...env,
 		},
 	})
 	sessions.push(session)
@@ -88,23 +82,21 @@ async function waitForSnapshot(
 }
 
 describe.skipIf(!RUN)("house open <file> (PTY): single-file mode", () => {
-	test("shows only the file, whatever the config file and the environment say", async () => {
+	test("shows only the file, whatever the config file says", async () => {
 		const dir = makeFixture()
 		const project = join(dir, "project")
 		mkdirSync(join(project, ".config-test", "house"), { recursive: true })
 		writeFileSync(
 			join(project, ".config-test", "house", "config.toml"),
-			'order = "tree"\nautoHideSidebar = true\n',
+			'order = "tree"\nautoHideSidebar = true\nfocus = "filter"\nshow = ["hidden"]\n',
 		)
-		const session = await launchHouse(project, ["open", "docs/readme.md"], {
-			HOUSE_FOCUS: "filter",
-			HOUSE_SHOW: "hidden",
-		})
+		const session = await launchHouse(project, ["open", "docs/readme.md"])
 		const text = await waitForSnapshot(session, (t) => t.includes("Docs readme"))
 		expect(text).toContain("Docs readme")
 		// The header names the file.
 		expect(text).toContain("house · readme.md")
-		for (const other of ["intro.md", "Root readme", "filter", "┬"]) expect(text).not.toContain(other)
+		for (const other of ["intro.md", "Root readme", "filter", "┬"])
+			expect(text).not.toContain(other)
 	})
 
 	for (const [name, file, shown] of [
@@ -180,11 +172,7 @@ describe.skipIf(!RUN)("house open <file> --sidebar (PTY): folder mode", () => {
 
 	test("shows exactly the named file, with the whole root still listed", async () => {
 		const dir = makeFixture()
-		const session = await launchHouse(join(dir, "project"), [
-			"open",
-			"docs/readme.md",
-			"--sidebar",
-		])
+		const session = await launchHouse(join(dir, "project"), ["open", "docs/readme.md", "--sidebar"])
 		const text = await waitForSnapshot(
 			session,
 			(t) => t.includes("Docs readme") && t.includes("intro.md") && t.includes("docs/readme.md"),

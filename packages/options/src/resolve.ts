@@ -8,7 +8,7 @@ import type {
 	ResolveLayer,
 } from "./types.ts"
 
-const LAYERS: readonly ResolveLayer[] = ["cli", "env", "file"]
+const LAYERS: readonly ResolveLayer[] = ["cli", "file"]
 
 export const resolveOptions = <C extends Catalog>(
 	specs: C,

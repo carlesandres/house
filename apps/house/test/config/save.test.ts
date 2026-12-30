@@ -31,7 +31,7 @@ describe("saveThemePreference", () => {
 	test("merges over an existing config file", async () => {
 		await writeFile(cfgPath, 'extensions = ["mdx"]\ntheme = "opencode"\ntone = "dark"\n', "utf8")
 		await saveThemePreference({ theme: "nord", tone: "light" }, cfgPath)
-		const cfg = await run(loadConfig({ filePath: cfgPath, env: {} }))
+		const cfg = await run(loadConfig({ filePath: cfgPath }))
 		expect(cfg).toMatchObject({ theme: "nord", tone: "light", extensions: ["mdx"] })
 	})
 
@@ -61,7 +61,7 @@ describe("saveThemePreference", () => {
 			saveThemePreference({ theme: "nord", tone: "light" }, cfgPath),
 			saveThemePreference({ theme: "vercel", tone: "dark" }, cfgPath),
 		])
-		const cfg = await run(loadConfig({ filePath: cfgPath, env: {} }))
+		const cfg = await run(loadConfig({ filePath: cfgPath }))
 		expect(cfg).toMatchObject({ theme: "vercel", tone: "dark" })
 	})
 
@@ -90,7 +90,7 @@ describe("saveThemePreference", () => {
 
 	test("round-trips through the normal loader", async () => {
 		await saveThemePreference({ theme: "vercel", tone: "dark" }, cfgPath)
-		const cfg = await run(loadConfig({ filePath: cfgPath, env: {} }))
+		const cfg = await run(loadConfig({ filePath: cfgPath }))
 		expect(cfg.theme).toBe("vercel")
 		expect(cfg.tone).toBe("dark")
 	})

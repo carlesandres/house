@@ -84,7 +84,7 @@ The specific file captured when a destructive or identity-changing prompt opens,
 _Avoid_: Current selection, focused row
 
 **Option**:
-A typed catalog entry whose initial value is resolved from CLI, env, file, or default and then held in a runtime session.
+A typed catalog entry whose initial value is resolved from CLI, file, or default and then held in a runtime session.
 _Avoid_: Setting, config key (when meaning the live typed value), preference
 
 **Notice**:

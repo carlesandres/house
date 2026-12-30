@@ -4,7 +4,7 @@ import type { Catalog, Options, ResolveLayers, SessionOptions, OptionValues } fr
 
 /**
  * Declare a catalog of options. The returned object is the only API:
- * `resolve` layers CLI/env/file/defaults; `createSession` holds the live
+ * `resolve` layers CLI/file/defaults; `createSession` holds the live
  * values and optionally persists keys marked `persist: "file"`.
  */
 export const defineOptions = <const C extends Catalog>(specs: C): Options<C> => ({

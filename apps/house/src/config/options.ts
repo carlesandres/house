@@ -11,7 +11,7 @@ export type ReaderAlign = (typeof READER_ALIGNS)[number]
 const themeIds = themeDefinitions.map((theme) => theme.id)
 
 /**
- * House options whose initial values come from CLI / env / config.
+ * House options whose initial values come from CLI / config.
  * Browser holds a session for runtime wrap/align/theme/tone/order; theme/tone persist
  * through `persistHouseOption`, while wrap/align/order changes stay session-only.
  * Lists (`show`, `extensions`) stay on the Effect Config path until
@@ -65,7 +65,7 @@ export const houseOptions = defineOptions({
 		type: "string",
 		default: "recent",
 		choices: FILE_NAVIGATOR_ORDERS,
-		// Session-only for now: startup still comes from CLI/env/file; changing it
+		// Session-only for now: startup still comes from CLI/file; changing it
 		// mid-session does not write the config file.
 		persist: "session",
 	},

@@ -60,13 +60,21 @@ async function waitForSnapshot(
 async function launchHouse(cwd: string): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "--focus=sidebar", "open", cwd],
+		args: [
+			"run",
+			HOUSE_ENTRY,
+			"--theme",
+			"opencode",
+			"--tone",
+			"dark",
+			"--focus=sidebar",
+			"open",
+			cwd,
+		],
 		cols: 80,
 		rows: 24,
 		env: {
 			...process.env,
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
 		},
 	})
 	sessions.push(session)

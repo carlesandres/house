@@ -53,11 +53,6 @@ const decodeBoolean = (
 	layer: ResolveLayer,
 	value: unknown,
 ): { ok: true; value: boolean } | { ok: false; error: ResolveError } => {
-	if (layer === "env") {
-		if (value === "true") return { ok: true, value: true }
-		if (value === "false") return { ok: true, value: false }
-		return { ok: false, error: fail(key, layer, booleanMessage, value) }
-	}
 	if (typeof value === "boolean") return { ok: true, value }
 	return { ok: false, error: fail(key, layer, booleanMessage, value) }
 }
@@ -69,17 +64,6 @@ const decodeNumber = (
 	spec: Extract<OptionSpec, { type: "number" }>,
 ): { ok: true; value: number } | { ok: false; error: ResolveError } => {
 	const message = numberMessage(spec)
-	if (layer === "env") {
-		if (typeof value !== "string" || !/^-?\d+(\.\d+)?$/.test(value)) {
-			return { ok: false, error: fail(key, layer, message, value) }
-		}
-		if (spec.integer === true && !/^-?\d+$/.test(value)) {
-			return { ok: false, error: fail(key, layer, message, value) }
-		}
-		const parsed = spec.integer === true ? Number.parseInt(value, 10) : Number.parseFloat(value)
-		if (!inRange(parsed, spec)) return { ok: false, error: fail(key, layer, message, value) }
-		return { ok: true, value: parsed }
-	}
 	if (typeof value !== "number" || !inRange(value, spec)) {
 		return { ok: false, error: fail(key, layer, message, value) }
 	}
