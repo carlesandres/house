@@ -31,6 +31,7 @@ These are hard non-goals. We will say no to PRs that pull in this direction.
 - **No custom TUI markdown parser.** v1 uses opentui's built-in `<markdown>` renderer. The separate
   browser preview uses Marked behind an extractable rendering API. We reserve the right to swap the
   TUI to a custom remark/mdast pipeline only if a concrete need forces it.
+- **No settings from environment variables.** Settings come from the flags, then the config file, then the defaults; a third place to set the same thing is not worth its upkeep. Variables that are not house settings, such as `XDG_CONFIG_HOME` and `NO_UPDATE_NOTIFIER`, still apply.
 
 ## 4. Target User & Use Cases
 
