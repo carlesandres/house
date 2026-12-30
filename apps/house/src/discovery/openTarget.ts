@@ -159,9 +159,18 @@ export const resolveOpenTarget = async ({
 const KIND: Record<ShowCategory, string> = { hidden: "hidden", gitignored: "ignored by git" }
 const OTHERS: Record<ShowCategory, string> = { hidden: "hidden", gitignored: "git-ignored" }
 
+/** The dialog shown once at the start, over the open file: its title, the file's path, and what
+ *  it says. */
+export interface LaunchWarning {
+	readonly title: string
+	readonly context: string
+	readonly message: string
+}
+
 /**
  * What the warning over `house open <file> --sidebar` says when the file is of a kind the sidebar
- * doesn't list (DESIGN.md §7.4), or null when there is nothing to say. `unlisted` are its kinds,
+ * doesn't list (DESIGN.md §7.4), or null when there is nothing to say. The title says that the
+ * sidebar lists more only when it does. `unlisted` are its kinds,
  * `cliShow` the kinds `--show` on the command line asked for, which need no warning, and
  * `settingsShow` those the config file or the environment already show.
  */
@@ -173,7 +182,7 @@ export const unlistedFileWarning = ({
 	readonly unlisted: readonly ShowCategory[]
 	readonly cliShow: readonly ShowCategory[]
 	readonly settingsShow: readonly ShowCategory[]
-}): string | null => {
+}): Omit<LaunchWarning, "context"> | null => {
 	const warned = unlisted.filter((kind) => !cliShow.includes(kind))
 	if (warned.length === 0) return null
 	const added = warned.filter((kind) => !settingsShow.includes(kind))
@@ -183,7 +192,7 @@ export const unlistedFileWarning = ({
 			kinds.map((kind) => OTHERS[kind]),
 			"and",
 		)} files`
-	return [
+	const message = [
 		`It is ${listOf(
 			warned.map((kind) => KIND[kind]),
 			"and",
@@ -195,4 +204,8 @@ export const unlistedFileWarning = ({
 			? [`Your settings already make the sidebar show ${others(already)}.`]
 			: []),
 	].join(" ")
+	return {
+		title: added.length > 0 ? "More files in the sidebar" : "Listed by your settings",
+		message,
+	}
 }

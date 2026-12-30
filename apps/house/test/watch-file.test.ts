@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { writeFileSync } from "node:fs"
 import { mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -67,12 +68,14 @@ describe("watchFile — the watch on single-file mode's file", () => {
 				() => {},
 			),
 		)
-		for (const text of ["two", "three", "four"]) await writeFile(path, text)
-		// Shows only that few calls follow: a sleep is the honest wait for that. Each write makes
-		// events of its own, so without coalescing there would be at least three calls.
+		// Three saves well inside one coalescing window.
+		for (const text of ["two", "three", "four"]) writeFileSync(path, text)
+		const deadline = Date.now() + 5_000
+		while (calls === 0 && Date.now() < deadline) await Bun.sleep(20)
+		expect(calls).toBe(1)
+		// Shows only that no second call follows: a sleep is the honest wait for that.
 		await Bun.sleep(300)
-		expect(calls).toBeGreaterThan(0)
-		expect(calls).toBeLessThan(3)
+		expect(calls).toBe(1)
 	})
 
 	test("a folder that can't be watched calls onError", async () => {

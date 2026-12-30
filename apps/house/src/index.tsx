@@ -18,6 +18,7 @@ import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
 import { isProgramCommand, runCommand } from "./cli/run-command.ts"
 import { formatConfigError, loadConfig } from "./config/load.ts"
 import {
+	type LaunchWarning,
 	resolveOpenTarget,
 	resolveSingleFile,
 	unlistedFileWarning,
@@ -125,7 +126,7 @@ interface DiscoverShellProps {
 	/** The file single-file mode shows, as an absolute path, or null for folder mode. */
 	readonly singleFile?: string | null
 	/** The warning shown once over the open file at the start, or null. */
-	readonly launchWarning?: string | null
+	readonly launchWarning?: LaunchWarning | null
 	/** Resolved discovery vocabulary from the config layer. The shift+a
 	 *  toggle (#145) is session-only sugar that flips between this set
 	 *  and the full vocabulary; the underlying categories remain
@@ -313,7 +314,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 			discoveryRoot: single.root,
 			singleFile: single.path,
 			initialQuery: "",
-			initialSelectedPath: single.path,
+			initialSelectedPath: null,
 			show,
 			startupFocus: "reader",
 			launchWarning: null,
@@ -326,7 +327,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
 	let initialSelectedPath: string | null = null
 	let sessionShow = show
-	let launchWarning: string | null = null
+	let launchWarning: LaunchWarning | null = null
 	if (open !== null && "file" in open) {
 		const target = await resolveOpenTarget({ file: open.file, cwd, discoveryRoot, extensions })
 		if ("error" in target) {
@@ -337,12 +338,14 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 		initialSelectedPath = target.path
 		// The user named this file, so for the session the sidebar lists files of its kind too.
 		sessionShow = [...show, ...target.unlisted.filter((kind) => !show.includes(kind))]
-		launchWarning = unlistedFileWarning({
+		const warning = unlistedFileWarning({
 			unlisted: target.unlisted,
 			cliShow: cliShow ?? [],
 			// `--show` replaces what the config file and the environment say.
 			settingsShow: cliShow === null ? show : [],
 		})
+		launchWarning =
+			warning === null ? null : { ...warning, context: relative(discoveryRoot, target.path) }
 	}
 
 	await runTui({
@@ -366,7 +369,7 @@ interface TuiBootOptions {
 	/** The file single-file mode shows, or null for folder mode. */
 	readonly singleFile: string | null
 	/** The warning shown once over the open file at the start, or null. */
-	readonly launchWarning: string | null
+	readonly launchWarning: LaunchWarning | null
 	readonly themeId: string
 	readonly tone: "dark" | "light"
 	readonly wrapWidth: number

@@ -191,7 +191,7 @@ Inside tmux, the request reaches your terminal only when tmux lets it through: a
 
 The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
 
-In single-file mode the keys below that need the sidebar or act on other files do nothing: `tab`, `s`, `o`, `N`, `R`, `D`, the Sidebar keys, and the Reader keys `esc`, `[` and `]`.
+In single-file mode the keys below that need the sidebar or act on other files do nothing: `tab`, `s`, `o`, `N`, `R`, `D`, `/`, `ctrl+\`, `A`, `esc`, `[` and `]`. The moving keys (`j`, `k`, `space`, `g` and the others) scroll the reader, as they do whenever it has the keyboard.
 
 ### Global
 

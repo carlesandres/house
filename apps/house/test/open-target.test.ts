@@ -304,14 +304,18 @@ describe("unlistedFileWarning — the warning over house open <file> --sidebar",
 	test("says what the file is and what the sidebar shows until quit", () => {
 		expect(
 			unlistedFileWarning({ unlisted: ["gitignored"], cliShow: [], settingsShow: [] }),
-		).toBe(
-			"It is ignored by git. To list it, the sidebar will also show other git-ignored files until you quit.",
-		)
+		).toEqual({
+			title: "More files in the sidebar",
+			message:
+				"It is ignored by git. To list it, the sidebar will also show other git-ignored files until you quit.",
+		})
 		expect(
 			unlistedFileWarning({ unlisted: ["hidden", "gitignored"], cliShow: [], settingsShow: [] }),
-		).toBe(
-			"It is hidden and ignored by git. To list it, the sidebar will also show other hidden and git-ignored files until you quit.",
-		)
+		).toEqual({
+			title: "More files in the sidebar",
+			message:
+				"It is hidden and ignored by git. To list it, the sidebar will also show other hidden and git-ignored files until you quit.",
+		})
 	})
 
 	test("is skipped only for the kinds --show on the command line includes", () => {
@@ -325,13 +329,19 @@ describe("unlistedFileWarning — the warning over house open <file> --sidebar",
 				cliShow: ["gitignored"],
 				settingsShow: [],
 			}),
-		).toBe("It is hidden. To list it, the sidebar will also show other hidden files until you quit.")
+		).toEqual({
+			title: "More files in the sidebar",
+			message: "It is hidden. To list it, the sidebar will also show other hidden files until you quit.",
+		})
 	})
 
-	test("says so when the config file or the environment already show that kind", () => {
+	test("says so, without claiming more files, when the settings already show that kind", () => {
 		expect(
 			unlistedFileWarning({ unlisted: ["hidden"], cliShow: [], settingsShow: ["hidden"] }),
-		).toBe("It is hidden. Your settings already make the sidebar show hidden files.")
+		).toEqual({
+			title: "Listed by your settings",
+			message: "It is hidden. Your settings already make the sidebar show hidden files.",
+		})
 	})
 })
 

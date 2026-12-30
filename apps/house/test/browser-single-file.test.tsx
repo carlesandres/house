@@ -57,7 +57,6 @@ const openSingle = async (
 			<Browser
 				root={root}
 				singleFile={aPath}
-				initialSelectedPath={aPath}
 				watch
 				watchFile={watch.watchFile}
 				readFile={async (path) => {
@@ -141,10 +140,21 @@ describe("Browser — single-file mode", () => {
 	})
 
 	test("the reader's own keys still work: wrap, alignment, theme, tone and quit", async () => {
-		const { quits } = await openSingle()
+		const line = "one two three four five six seven eight nine ten"
+		const { aPath, watch, quits } = await openSingle({ wrapWidth: 20 })
+		await writeFile(aPath, line)
+		await act(async () => {
+			watch.watched[0]!.onChange()
+		})
+		await waitForFrame(() => footerText().includes("changed on disk"))
+		await press("r")
+		expect(await waitForFrameContaining(line)).toContain(line)
 		await press("a")
 		expect(footerText()).toContain("centering shows when wrap is on")
 		await press("w")
+		const wrapped = await waitForFrame((frame) => !frame.includes(line))
+		expect(wrapped).not.toContain(line)
+		expect(wrapped).toContain("one two three four")
 		await press("t")
 		expect(footerText()).toContain("theme:")
 		await press("l", { shift: true })
@@ -284,8 +294,13 @@ describe("buildCommands — single-file mode", () => {
 })
 
 describe("Browser — the warning at the start", () => {
-	const WARNING =
-		"It is ignored by git. To list it, the sidebar will also show other git-ignored files until you quit."
+	const WARNING = {
+		title: "More files in the sidebar",
+		context: "draft.md",
+		message:
+			"It is ignored by git. To list it, the sidebar will also show other git-ignored files until you quit.",
+	}
+	let quits = 0
 
 	const openWithWarning = async (props: Partial<React.ComponentProps<typeof Browser>> = {}) => {
 		const root = makeFiles(["draft.md", "kept.md"])
@@ -298,7 +313,9 @@ describe("Browser — the warning at the start", () => {
 					root={root}
 					initialSelectedPath={draft}
 					launchWarning={WARNING}
-					onQuit={() => {}}
+					onQuit={() => {
+						quits += 1
+					}}
 					disableNoticeAutoClear
 					{...props}
 				/>,
@@ -310,6 +327,7 @@ describe("Browser — the warning at the start", () => {
 
 	for (const key of ["return", "escape"]) {
 		test(`shows once over the open file and closes with ${key}`, async () => {
+			quits = 0
 			const frame = await openWithWarning()
 			expect(frame).toContain("More files in the sidebar")
 			expect(frame).toContain("It is ignored by git.")
@@ -318,6 +336,7 @@ describe("Browser — the warning at the start", () => {
 			await press("j")
 			await press("q")
 			expect(setup!.captureCharFrame()).toContain("More files in the sidebar")
+			expect(quits).toBe(0)
 			expect(readerTitleContains(setup!.captureCharFrame(), "draft.md")).toBe(true)
 			await press(key)
 			await stepFrame(setup!.renderOnce)

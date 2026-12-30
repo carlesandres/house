@@ -62,7 +62,8 @@ export const parseAndHandleFastExit = (
 		process.exit(2)
 	}
 	// The parser would read `--sidebar=off` as `--sidebar`, the opposite of what it says.
-	const sidebarValue = argv.find((arg) => arg.startsWith("--sidebar="))
+	const options = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv
+	const sidebarValue = options.find((arg) => arg.startsWith("--sidebar="))
 	if (sidebarValue !== undefined) {
 		console.error(
 			`house: --sidebar takes no value (got "${sidebarValue}"); without it, house open <file> shows the file on its own`,

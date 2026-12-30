@@ -59,6 +59,7 @@ import { readerPlace, restoreReaderPlace, type ReaderPlace } from "./readerPlace
 import { createCopyText, type CopyOutcome, type CopyText } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
 import { watchFile as defaultWatchFile, type WatchFile } from "./io/watchFile.ts"
+import type { LaunchWarning } from "./discovery/openTarget.ts"
 import {
 	editorClosedNotice,
 	editorFailedNotice,
@@ -131,9 +132,9 @@ export interface BrowserProps {
 	 *  with no sidebar, no scan of `root` and no actions on other files (DESIGN.md §7.4). Null is
 	 *  folder mode. `root` is then the file's folder. */
 	readonly singleFile?: string | null
-	/** A warning shown once at the start, over the open file, about `initialSelectedPath`; it closes
-	 *  with Enter or Escape. Null shows none. */
-	readonly launchWarning?: string | null
+	/** A dialog shown once at the start, over the open file; it closes with Enter or Escape. Null
+	 *  shows none. */
+	readonly launchWarning?: LaunchWarning | null
 	/** Test seam: replaces the watch on single-file mode's file. */
 	readonly watchFile?: WatchFile
 	/** Reader wrap width used when wrapping is enabled. */
@@ -299,7 +300,7 @@ type FloatingOverlay =
 	| { readonly kind: "prompt" }
 	| { readonly kind: "confirm-trash"; readonly target: TrashTarget }
 	| { readonly kind: "status-popover"; readonly content: string }
-	| { readonly kind: "launch-warning"; readonly message: string }
+	| { readonly kind: "launch-warning"; readonly warning: LaunchWarning }
 
 type FloatingOverlayAction =
 	| { readonly type: "close" }
@@ -775,7 +776,7 @@ export const Browser = ({
 		if (file.absolutePath === activeReaderPathRef.current) checkReaderFileOnDisk(file.absolutePath)
 	}
 	const initialFloatingOverlay: FloatingOverlay =
-		launchWarning === null ? noFloatingOverlay : { kind: "launch-warning", message: launchWarning }
+		launchWarning === null ? noFloatingOverlay : { kind: "launch-warning", warning: launchWarning }
 	const [floatingOverlay, dispatchFloatingOverlayState] = useReducer(
 		floatingOverlayReducer,
 		initialFloatingOverlay,
@@ -2466,9 +2467,9 @@ export const Browser = ({
 			)}
 			{launchWarningOpen && (
 				<ConfirmModal
-					title="More files in the sidebar"
-					context={initialSelectedPath === null ? "" : relative(root, initialSelectedPath)}
-					message={launchWarningOpen.message}
+					title={launchWarningOpen.warning.title}
+					context={launchWarningOpen.warning.context}
+					message={launchWarningOpen.warning.message}
 					hints="enter or esc close"
 					viewportWidth={width}
 					viewportHeight={height}
