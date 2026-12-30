@@ -333,7 +333,8 @@ describe("house serve --root", () => {
 		TEST_TIMEOUT_MS,
 	)
 
-	test(
+	// chmod doesn't stop root.
+	test.skipIf(process.getuid?.() === 0)(
 		"says when it cannot read the --root folder",
 		async () => {
 			const root = await setup({ freshCache: false })
@@ -363,7 +364,15 @@ describe("house serve --root", () => {
 
 			expect(await fetchLogo(root, "real/notes/page.md", ["--root", "link"])).toBe(200)
 			expect(await fetchLogo(root, "link/notes/page.md", ["--root", "real"])).toBe(200)
-			expect(existsSync(join(root, "opened"))).toBe(true)
+			// A link to a folder below the one --root names, reached through another link to it.
+			await mkdir(join(root, "elsewhere"))
+			await writeFile(join(root, "elsewhere", "deep.md"), "# Deep\n\n![logo](../logo.png)\n")
+			await symlink(join(root, "elsewhere"), join(root, "real", "out"))
+			expect(await fetchLogo(root, "link/out/deep.md", ["--root", "real"])).toBe(200)
+			// A link outside the folder to a file inside it is served as that file.
+			await symlink(join(root, "real", "notes", "page.md"), join(root, "elsewhere", "page.md"))
+			expect(await fetchLogo(root, "elsewhere/page.md", ["--root", "real"])).toBe(200)
+			await waitFor(() => existsSync(join(root, "opened")), "the browser to open")
 		},
 		TEST_TIMEOUT_MS,
 	)

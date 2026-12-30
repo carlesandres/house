@@ -1,11 +1,10 @@
 import { realpath, stat } from "node:fs/promises"
-import { basename, dirname, join, resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import pkg from "../../package.json" with { type: "json" }
 import { formatQuitNotice } from "../update/notice.ts"
 import { startUpdateProbe, subscribeUpdateInfo } from "../update/runtime.ts"
 import { openInBrowser } from "./openBrowser.ts"
 import { startServer } from "./server.ts"
-import { isInside } from "./static.ts"
 
 /** `house serve` counterpart of the TUI's update Info Notice. There is no footer
  *  to show it in and the terminal isn't in alternate-screen mode, so print the
@@ -21,9 +20,11 @@ const startServeUpdateNotice = (): void => {
 
 /**
  * The file and folder to serve for `--root`, or the error that refuses them. The file must be inside
- * the folder, by its path as typed (so a link inside the folder to a file elsewhere is inside) or
- * once links to folders are followed. The server compares paths as text, so for the second it gets
- * both with the links followed. Errors have no `house:` prefix.
+ * the folder: one of the folders above it is the `--root` folder on disk (device and inode, as
+ * `house open` compares), so a link to a folder, or a path typed in another case, still matches. A
+ * link inside the folder to a file elsewhere is inside; so is a link elsewhere to a file inside,
+ * which is served as that file. The server compares paths as text, so it gets the file's path and
+ * the folder above it that matched. Errors have no `house:` prefix.
  */
 const servedWithRoot = async (
 	file: string,
@@ -34,10 +35,17 @@ const servedWithRoot = async (
 	if (folder === "ENOENT" || folder === "ENOTDIR") return `--root "${root}" does not exist`
 	if (typeof folder === "string") return `cannot read --root "${root}" (${folder})`
 	if (!folder.isDirectory()) return `--root "${root}" is not a folder`
-	if (isInside(resolve(root), resolve(file))) return { path: file, root: resolve(root) }
-	const realRoot = await realpath(root)
-	const realFile = join(await realpath(dirname(resolve(file))), basename(file))
-	if (isInside(realRoot, realFile)) return { path: realFile, root: realRoot }
+	const rootAbove = async (path: string): Promise<string | null> => {
+		for (let current = dirname(path); ; current = dirname(current)) {
+			const entry = await stat(current).catch(() => null)
+			if (entry?.dev === folder.dev && entry.ino === folder.ino) return current
+			if (dirname(current) === current) return null
+		}
+	}
+	for (const path of [resolve(file), await realpath(file).catch(() => null)]) {
+		const above = path === null ? null : await rootAbove(path)
+		if (path !== null && above !== null) return { path, root: above }
+	}
 	return `--root "${root}" does not contain "${file}"; pass a folder that contains the file, or leave out --root to use the file's own folder`
 }
 
