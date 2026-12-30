@@ -362,7 +362,7 @@ describe("standalone entrypoint", () => {
 		expect(result.stdout).toContain("  house open plan.md --sidebar\n")
 		expect(result.stdout).toContain("  house open docs --filter guide\n")
 		expect(result.stdout).toContain(
-			"  --root <dir>   house serve only: folder the preview may load images and videos from\n",
+			"  --root <dir>   house serve only: folder the preview may load images and videos from;\n                   it must contain the file (default: the file's folder)\n",
 		)
 		expect(result.stdout).not.toContain("discovery root to walk")
 	})

@@ -254,8 +254,8 @@ export const optionEntries: readonly { readonly flag: string; readonly lines: st
 	{ flag: "--port", lines: "  --port <N>     port for house serve (default: OS-assigned)" },
 	{
 		flag: "--root",
-		lines: `  --root <dir>   house serve only: folder the preview may load images and videos from
-                   (default: the file's folder)`,
+		lines: `  --root <dir>   house serve only: folder the preview may load images and videos from;
+                   it must contain the file (default: the file's folder)`,
 	},
 	{ flag: "--help", lines: "  -h, --help     show this help and exit" },
 	{ flag: "--version", lines: "  -v, --version  print version and exit" },

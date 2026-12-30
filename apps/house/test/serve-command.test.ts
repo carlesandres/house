@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { createServer, type Server, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
@@ -15,7 +16,7 @@ import type { Subprocess } from "bun"
  *
  * A fresh cache entry stands in for the registry so the probe resolves
  * without network access. Stub `open`/`xdg-open` keep the preview from
- * launching a real browser.
+ * launching a real browser, and create `opened` in the test's folder.
  */
 
 const entry = fileURLToPath(new URL("../src/index.tsx", import.meta.url))
@@ -75,7 +76,7 @@ const setup = async ({ freshCache }: { freshCache: boolean }): Promise<string> =
 	const bin = join(dir, "bin")
 	await mkdir(bin)
 	for (const name of ["open", "xdg-open"]) {
-		await writeFile(join(bin, name), "#!/bin/sh\nexit 0\n")
+		await writeFile(join(bin, name), `#!/bin/sh\ntouch "${join(dir, "opened")}"\n`)
 		await chmod(join(bin, name), 0o755)
 	}
 	if (freshCache) {
@@ -258,8 +259,9 @@ describe("house serve", () => {
 		async (args, port) => {
 			const root = await setup({ freshCache: false })
 			const run = startServe(root, { args })
-			expect(await run.finished()).toBe(2)
+			await exitedOrStarted(run)
 			expect(run.stdout()).toBe("")
+			expect(await run.finished()).toBe(2)
 			expect(run.stderr()).toBe(`house: --port must be 0-65535, got "${port}"\n`)
 		},
 		TEST_TIMEOUT_MS,
@@ -272,21 +274,115 @@ describe("house serve", () => {
 			await mkdir(join(root, "notes"))
 			await writeFile(join(root, "notes", "page.md"), "# Page\n\n![logo](../logo.png)\n")
 			await writeFile(join(root, "logo.png"), "not really a png")
-			const fetchLogo = async (args: string[]): Promise<number> => {
-				const run = startServe(root, {
-					file: "notes/page.md",
-					args: ["--no-update-check", ...args],
-				})
-				await waitFor(() => run.stdout().includes("press ctrl+c to stop"), "the server to start")
-				const url = run.stdout().match(/at (http:\/\/\S+)/)![1]!
-				const status = (await fetch(new URL("logo.png", url))).status
-				run.child.kill("SIGTERM")
-				expect(await run.finished()).toBe(0)
-				return status
-			}
 
-			expect(await fetchLogo([])).toBe(404)
-			expect(await fetchLogo(["--root", "."])).toBe(200)
+			expect(await fetchLogo(root, "notes/page.md", [])).toBe(404)
+			expect(await fetchLogo(root, "notes/page.md", ["--root", "."])).toBe(200)
+		},
+		TEST_TIMEOUT_MS,
+	)
+})
+
+/** Serves `file` and returns the status of `logo.png`, at the path the page's `../logo.png` or
+ *  `logo.png` points to. */
+const fetchLogo = async (root: string, file: string, args: string[]): Promise<number> => {
+	const run = startServe(root, { file, args: ["--no-update-check", ...args] })
+	await waitFor(() => run.stdout().includes("press ctrl+c to stop"), "the server to start")
+	const url = run.stdout().match(/at (http:\/\/\S+)/)![1]!
+	// The page's own address, below the token, decides what its relative links reach.
+	const page = new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!, url)
+	const markdown = await Bun.file(join(root, file)).text()
+	const status = (await fetch(new URL(markdown.match(/\(([^)]+)\)/)![1]!, page))).status
+	run.child.kill("SIGTERM")
+	expect(await run.finished()).toBe(0)
+	return status
+}
+
+/** A server that starts instead of refusing fails the test at once, not at its time limit. */
+const exitedOrStarted = (run: Running): Promise<void> =>
+	waitFor(
+		() => run.child.exitCode !== null || run.stdout().includes("press ctrl+c to stop"),
+		"house to exit or start",
+	)
+
+describe("house serve --root", () => {
+	// The file is doc.md, in the folder the command runs in; notes/ is beside it.
+	test.each([
+		[
+			["--root", "notes"],
+			'house: --root "notes" does not contain "doc.md"; pass a folder that contains the file, or leave out --root to use the file\'s own folder',
+		],
+		[["--root", "missing"], 'house: --root "missing" does not exist'],
+		[["--root", "doc.md/inner"], 'house: --root "doc.md/inner" does not exist'],
+		[["--root", "doc.md"], 'house: --root "doc.md" is not a folder'],
+		[["--root"], "house: --root requires a folder"],
+		[["--root", ""], "house: --root requires a folder"],
+		[["--root="], "house: --root requires a folder"],
+		[["--root", "--no-update-check"], "house: --root requires a folder"],
+	])(
+		"refuses %j before the server starts",
+		async (args, message) => {
+			const root = await setup({ freshCache: false })
+			await mkdir(join(root, "notes"))
+			const run = startServe(root, { args })
+			await exitedOrStarted(run)
+			expect(run.stdout()).toBe("")
+			expect(await run.finished()).toBe(2)
+			expect(run.stderr()).toBe(`${message}\n`)
+			expect(existsSync(join(root, "opened"))).toBe(false)
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test(
+		"says when it cannot read the --root folder",
+		async () => {
+			const root = await setup({ freshCache: false })
+			await mkdir(join(root, "locked", "inner"), { recursive: true })
+			await chmod(join(root, "locked"), 0o000)
+			try {
+				const run = startServe(root, { args: ["--root", "locked/inner"] })
+				await exitedOrStarted(run)
+				expect(run.stdout()).toBe("")
+				expect(await run.finished()).toBe(2)
+				expect(run.stderr()).toBe('house: cannot read --root "locked/inner" (EACCES)\n')
+			} finally {
+				await chmod(join(root, "locked"), 0o755)
+			}
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test(
+		"serves a file that is inside the folder once links are followed",
+		async () => {
+			const root = await setup({ freshCache: false })
+			await mkdir(join(root, "real", "notes"), { recursive: true })
+			await writeFile(join(root, "real", "notes", "page.md"), "# Page\n\n![logo](../logo.png)\n")
+			await writeFile(join(root, "real", "logo.png"), "not really a png")
+			await symlink(join(root, "real"), join(root, "link"))
+
+			expect(await fetchLogo(root, "real/notes/page.md", ["--root", "link"])).toBe(200)
+			expect(await fetchLogo(root, "link/notes/page.md", ["--root", "real"])).toBe(200)
+			expect(existsSync(join(root, "opened"))).toBe(true)
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test(
+		"still serves a file whose path is inside the folder, through a link that leaves it",
+		async () => {
+			const root = await setup({ freshCache: false })
+			await mkdir(join(root, "notes"))
+			await mkdir(join(root, "elsewhere"))
+			await writeFile(join(root, "notes", "logo.png"), "not really a png")
+			await writeFile(join(root, "elsewhere", "far.md"), "# Far\n\n![logo](logo.png)\n")
+			await writeFile(join(root, "elsewhere", "deep.md"), "# Deep\n\n![logo](../logo.png)\n")
+			// A link to a file elsewhere, and a link to a folder elsewhere.
+			await symlink(join(root, "elsewhere", "far.md"), join(root, "notes", "far.md"))
+			await symlink(join(root, "elsewhere"), join(root, "notes", "out"))
+
+			expect(await fetchLogo(root, "notes/far.md", ["--root", "notes"])).toBe(200)
+			expect(await fetchLogo(root, "notes/out/deep.md", ["--root", "notes"])).toBe(200)
 		},
 		TEST_TIMEOUT_MS,
 	)

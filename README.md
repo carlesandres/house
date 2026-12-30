@@ -95,7 +95,7 @@ house --order tree        # files-before-directories instead of recency
 house serve README.md     # preview README.md in the browser
 ```
 
-Press `O` in the TUI, choose **Open in browser** from the command palette, or run `house serve <file>` to open a live local preview without the TUI. `--port <N>` picks its port. Code highlighting and a collapsible table of contents are present in the HTML itself. Mermaid diagrams enhance in the browser from assets bundled with house; their source remains readable if JavaScript is unavailable or a diagram cannot render. Built-in preview features work offline while house is running. Relative images and videos (PNG, JPEG, GIF, WebP, AVIF, MP4, WebM) load from anywhere inside the folder house is browsing, so `../assets/logo.png` works from a subfolder. With `house serve`, that folder is the file's own folder unless you pass `--root`. Files inside hidden folders (such as `.github/`) or `node_modules`, and other file types, are never served.
+Press `O` in the TUI, choose **Open in browser** from the command palette, or run `house serve <file>` to open a live local preview without the TUI. `--port <N>` picks its port. Code highlighting and a collapsible table of contents are present in the HTML itself. Mermaid diagrams enhance in the browser from assets bundled with house; their source remains readable if JavaScript is unavailable or a diagram cannot render. Built-in preview features work offline while house is running. Relative images and videos (PNG, JPEG, GIF, WebP, AVIF, MP4, WebM) load from anywhere inside the folder house is browsing, so `../assets/logo.png` works from a subfolder. With `house serve`, that folder is the file's own folder unless you pass `--root`, which must contain the file. Files inside hidden folders (such as `.github/`) or `node_modules`, and other file types, are never served.
 
 ### Options
 
@@ -115,7 +115,7 @@ Press `O` in the TUI, choose **Open in browser** from the command palette, or ru
 | `--focus <mode>`     | `sidebar`         | Startup focus: `sidebar`, `reader`, or `filter`. `filter` opens the sidebar filter prompt immediately.       |
 | `--order <mode>`     | `recent`          | File Navigator browse order when the filter is empty: `tree` or `recent`.                                    |
 | `--port <N>`         | OS-assigned       | Port for `house serve`                                                                                       |
-| `--root <dir>`       | the file's folder | `house serve` only: the folder its preview may load images and videos from                                   |
+| `--root <dir>`       | the file's folder | `house serve` only: the folder its preview may load images and videos from. It must contain the file        |
 | `--ext <list>`       | none              | Include extra file extensions (comma-separated)                                                               |
 | `--no-update-check`  | off               | Suppress the "newer version available" check, in the TUI and with `house serve` (also via `NO_UPDATE_NOTIFIER=1`) |
 | `--config-path`      | —                 | Print the resolved config-file path and exit                                                                 |
