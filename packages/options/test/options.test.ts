@@ -30,16 +30,15 @@ describe("defineOptions.resolve", () => {
 		expect(catalog.defaults).toEqual({ wrap: false, width: 80, theme: "opencode" })
 	})
 
-	test("CLI wins over env over file over defaults", () => {
+	test("CLI wins over file over defaults", () => {
 		expect(
 			catalog.resolve({
 				cli: { wrap: true, width: 100 },
-				env: { wrap: "false", width: "88", theme: "nord" },
-				file: { wrap: true, width: 72, theme: "tokyonight" },
+				file: { wrap: false, width: 72, theme: "tokyonight" },
 			}),
 		).toEqual({
 			ok: true,
-			value: { wrap: true, width: 100, theme: "nord" },
+			value: { wrap: true, width: 100, theme: "tokyonight" },
 		})
 	})
 
@@ -47,8 +46,7 @@ describe("defineOptions.resolve", () => {
 		expect(
 			catalog.resolve({
 				cli: { wrap: null, width: undefined, theme: null },
-				env: { wrap: "true" },
-				file: { width: 72, theme: "nord" },
+				file: { wrap: true, width: 72, theme: "nord" },
 			}),
 		).toEqual({
 			ok: true,
@@ -60,7 +58,6 @@ describe("defineOptions.resolve", () => {
 		expect(
 			catalog.resolve({
 				cli: { wrap: false },
-				env: { wrap: "true" },
 				file: { wrap: true },
 			}),
 		).toEqual({
@@ -69,13 +66,13 @@ describe("defineOptions.resolve", () => {
 		})
 	})
 
-	test("env booleans accept only true/false strings", () => {
-		const result = catalog.resolve({ env: { wrap: "1" } })
+	test("CLI booleans reject strings", () => {
+		const result = catalog.resolve({ cli: { wrap: "1" } })
 		expect(result.ok).toBe(false)
 		if (result.ok) throw new Error("expected failure")
 		expect(result.error).toMatchObject({
 			key: "wrap",
-			layer: "env",
+			layer: "cli",
 			message: "expected true or false",
 			received: "1",
 		})
@@ -92,15 +89,15 @@ describe("defineOptions.resolve", () => {
 		)
 	})
 
-	test("env numbers parse digit strings and reject zero when min is 1", () => {
-		expect(catalog.resolve({ env: { width: "88" } })).toEqual({
+	test("CLI numbers reject zero when min is 1", () => {
+		expect(catalog.resolve({ cli: { width: 88 } })).toEqual({
 			ok: true,
 			value: { wrap: false, width: 88, theme: "opencode" },
 		})
-		const result = catalog.resolve({ env: { width: "0" } })
+		const result = catalog.resolve({ cli: { width: 0 } })
 		expect(result.ok).toBe(false)
 		if (result.ok) throw new Error("expected failure")
-		expect(formatResolveError(result.error)).toBe('width: expected a positive integer, got "0"')
+		expect(formatResolveError(result.error)).toBe("width: expected a positive integer, got 0")
 	})
 
 	test("file numbers reject stringly-typed values and non-integers", () => {
@@ -125,7 +122,7 @@ describe("defineOptions.resolve", () => {
 	test("invalid CLI does not fall through to a valid lower layer", () => {
 		const result = catalog.resolve({
 			cli: { width: 0 },
-			env: { width: "88" },
+			file: { width: 88 },
 		})
 		expect(result.ok).toBe(false)
 		if (result.ok) throw new Error("expected failure")
@@ -216,18 +213,18 @@ describe("defineOptions.createSession", () => {
 })
 
 describe("formatResolveError", () => {
-	const envError = (received: unknown): Parameters<typeof formatResolveError>[0] => ({
+	const cliError = (received: unknown): Parameters<typeof formatResolveError>[0] => ({
 		key: "wrap",
-		layer: "env",
+		layer: "cli",
 		message: "expected true or false",
 		received,
 	})
 
 	test("stringifies numbers, booleans, null, and other types", () => {
-		expect(formatResolveError(envError(1))).toBe("wrap: expected true or false, got 1")
-		expect(formatResolveError(envError(true))).toBe("wrap: expected true or false, got true")
-		expect(formatResolveError(envError(null))).toBe("wrap: expected true or false, got null")
-		expect(formatResolveError(envError({}))).toBe("wrap: expected true or false, got object")
+		expect(formatResolveError(cliError(1))).toBe("wrap: expected true or false, got 1")
+		expect(formatResolveError(cliError(true))).toBe("wrap: expected true or false, got true")
+		expect(formatResolveError(cliError(null))).toBe("wrap: expected true or false, got null")
+		expect(formatResolveError(cliError({}))).toBe("wrap: expected true or false, got object")
 	})
 
 	test("omits the path when a file error has none", () => {
@@ -270,21 +267,18 @@ describe("decode variants beyond the House-shaped catalog", () => {
 		},
 	})
 
-	test("integer numbers reject env floats and non-numeric strings", () => {
-		const float = variants.resolve({ env: { count: "1.5" } })
+	test("integer numbers reject floats and numeric strings", () => {
+		const float = variants.resolve({ file: { count: 1.5 } })
 		expect(float.ok).toBe(false)
 		if (float.ok) throw new Error("expected failure")
 		expect(float.error.message).toBe("expected an integer")
 
-		const garbage = variants.resolve({ env: { count: "abc" } })
-		expect(garbage.ok).toBe(false)
-
-		const notString = variants.resolve({ env: { count: 3 } })
-		expect(notString.ok).toBe(false)
+		const numericString = variants.resolve({ cli: { count: "3" } })
+		expect(numericString.ok).toBe(false)
 	})
 
-	test("unbounded numbers parse env floats and reject non-finite file values", () => {
-		expect(variants.resolve({ env: { rate: "3.14" } })).toEqual({
+	test("unbounded numbers accept floats and reject non-finite file values", () => {
+		expect(variants.resolve({ file: { rate: 3.14 } })).toEqual({
 			ok: true,
 			value: { count: 0, rate: 3.14, volume: 5, label: "ok", theme: "nord" },
 		})

@@ -80,13 +80,11 @@ async function launchHouse(
 ): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "open", cwd],
+		args: ["run", HOUSE_ENTRY, "--theme", "opencode", "--tone", "dark", "open", cwd],
 		cols: 80,
 		rows: 24,
 		env: {
 			...process.env,
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
 			VISUAL: "",
 			...editorEnv,
 		},

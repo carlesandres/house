@@ -82,7 +82,18 @@ const TERMINAL_HINTS = [
 async function launchHouse(hints: Record<string, string>): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "open", FIXTURES, "--filter", "sample.md"],
+		args: [
+			"run",
+			HOUSE_ENTRY,
+			"--theme",
+			"opencode",
+			"--tone",
+			"dark",
+			"open",
+			FIXTURES,
+			"--filter",
+			"sample.md",
+		],
 		cols: 120,
 		// House only writes the rows on screen. sample.md's Links section comes first and ends
 		// before row 80, so this shows all of it without scrolling.
@@ -91,8 +102,6 @@ async function launchHouse(hints: Record<string, string>): Promise<Session> {
 		// tuistory spreads `process.env` under this, and Bun drops `undefined` values.
 		env: {
 			...Object.fromEntries(TERMINAL_HINTS.map((key) => [key, undefined])),
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
 			...hints,
 		},
 	})

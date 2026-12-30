@@ -65,8 +65,6 @@ async function launch(opts: {
 		env: {
 			...process.env,
 			HOME: opts.home,
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
 			...opts.env,
 		},
 	})
@@ -82,11 +80,22 @@ export async function launchHouse(
 ): Promise<Session> {
 	const house = await launch({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, "open", vault.dir],
+		// Tree order lists note.md first, so it is the Reader File.
+		args: [
+			"run",
+			HOUSE_ENTRY,
+			"--theme",
+			"opencode",
+			"--tone",
+			"dark",
+			"--order",
+			"tree",
+			"open",
+			vault.dir,
+		],
 		cwd: vault.dir,
 		home: vault.home,
-		// Tree order lists note.md first, so it is the Reader File.
-		env: { HOUSE_ORDER: "tree", ...env },
+		env,
 	})
 	await house.waitForText(firstText, { timeout: 15_000 })
 	return house

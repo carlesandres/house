@@ -2,8 +2,8 @@
  * Specs, values, and errors for a catalog of options.
  *
  * An option is a typed value whose initial value is resolved from layered
- * sources (CLI → env → file → default) and may then be mutated at runtime.
- * The catalog is the single declaration; consumers map argv/env/file onto
+ * sources (CLI → file → default) and may then be mutated at runtime.
+ * The catalog is the single declaration; consumers map argv/file onto
  * its keys and use the session for in-app changes.
  */
 
@@ -57,8 +57,8 @@ export type OptionValues<C extends Catalog> = {
 /** A key of a catalog. */
 export type OptionKey<C extends Catalog> = keyof C & string
 
-/** A source of initial values, highest precedence first: `cli`, `env`, `file`. */
-export type ResolveLayer = "cli" | "env" | "file"
+/** A source of initial values, highest precedence first: `cli`, `file`. */
+export type ResolveLayer = "cli" | "file"
 
 /** Why a value from one layer was rejected; format it with `formatResolveError`. */
 export interface ResolveError {
@@ -81,8 +81,6 @@ export type LayerValues<C extends Catalog> = {
 export interface ResolveLayers<C extends Catalog> {
 	/** Already-parsed CLI overrides. `null`/`undefined` means "not passed". */
 	readonly cli?: LayerValues<C>
-	/** Env values, typically strings. `null`/`undefined` means unset. */
-	readonly env?: LayerValues<C>
 	/** Native file values (boolean/number/string from TOML/JSON). */
 	readonly file?: LayerValues<C>
 }

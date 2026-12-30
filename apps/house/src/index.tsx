@@ -240,7 +240,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 								.split(",")
 								.map((s) => s.trim())
 								.filter(Boolean),
-				// `--show` replaces env/file when present (set semantics —
+				// `--show` replaces the file value when present (set semantics —
 				// no per-category merge across sources). `null` falls through.
 				show: cliShow,
 				focus: args.focus,

@@ -84,14 +84,14 @@ Everything else in the backlog is an idea with no commitment to ship. Issues are
 
 | Rule         | v1 behavior                                                                                                                               |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Root         | The folder `house open <folder>` names if given, else `defaultRoot` config/env (`cwd` or `git`), else `cwd`. `--filter` does not set the discovery root. Single-file mode discovers nothing (§7.4). |
+| Root         | The folder `house open <folder>` names if given, else `defaultRoot` in the config file (`cwd` or `git`), else `cwd`. `--filter` does not set the discovery root. Single-file mode discovers nothing (§7.4). |
 | Recursion    | Unbounded depth from root.                                                                                                                |
-| Extensions   | `.md`, `.markdown`, plus user-configured extras. Extra extensions are opt-in via `--ext`, `extensions = []`, or `HOUSE_EXTENSIONS`.       |
+| Extensions   | `.md`, `.markdown`, plus user-configured extras. Extra extensions are opt-in via `--ext` or `extensions = []`.                             |
 | Ignore files | Inside a git repo, house lists what `git ls-files --cached --others --exclude-standard` lists, so every ignore source git reads applies and tracked files show even when a rule matches them. Outside a repo, or when git is missing or refuses the repo, the folder is walked with no ignore rules, and any repo the walk finds is listed by git. A folder its own repo ignores is walked. `--show gitignored` walks everything. |
 | Hard skips   | `node_modules`, `.git`, `.venv` (always, even with `--show`).                                                                             |
 | Hidden files | Skipped by default; `--show hidden` to include.                                                                                           |
 | Symlinks     | Not followed (loop hazard). `house open` resolves a link it is given to the file it points to (§7.4).                                                                                                               |
-| Order        | `recent` (default): filesystem `mtime` descending, then tree order, then relative path. Nested files may precede root files when they were modified more recently. `tree`: files before directories, alphabetical within each group, so current-directory files appear before nested subtrees. Selected via `--order`, `HOUSE_ORDER`, or `order` in the config file. `o` switches it for the session. The Sidebar shows headings for each order (§7.1). |
+| Order        | `recent` (default): filesystem `mtime` descending, then tree order, then relative path. Nested files may precede root files when they were modified more recently. `tree`: files before directories, alphabetical within each group, so current-directory files appear before nested subtrees. Selected via `--order` or `order` in the config file. `o` switches it for the session. The Sidebar shows headings for each order (§7.1). |
 
 Discovery is a **non-trivial product decision** — users notice when their mental model of "what shows up" doesn't match. Changing these rules is a versioned change.
 
@@ -230,8 +230,8 @@ The principle behind the rules: when the user states an explicit intention that 
 **Single-file mode** is the reader alone. No File Navigator is mounted, so nothing is scanned and nothing is listed: the Browser stands one record of the file in for the navigator's list and selection, so the reader and the file actions treat it as a selected file. It keeps scrolling, wrap, alignment, theme, tone, copy, reload, the Notice about a change on disk (§7.7), open in browser, open in editor, the command palette and quit. It has no sidebar, filter, browse order, hidden files switch (`A`), previous and next file, New file, Rename or Move to trash: their bindings are gated on folder mode, so their keys do nothing and neither the palette nor the footer offers them, and the Reader always has the keyboard, so `tab`, `s` and Reader Back do nothing either. In place of the File Navigator's watcher, `apps/house/src/io/watchFile.ts` watches the file's folder, not recursively, so a file in the home folder or `node_modules` costs one watch, and the terminal regaining focus still checks the file. A watch that stops is the `!` warning that live updates stopped (§7.1).
 
 - **Which files open.** Any Markdown file the user names, even hidden, ignored by git, or in a folder the scanner never enters (`node_modules`, `.git`, `.venv`): the user named it, and nothing else is listed. Other extensions still need `--ext`. A linked file opens the file it points to; the folder stays as typed.
-- **Options about the sidebar.** `--order`, `--focus`, `--show`, `--auto-hide-sidebar` and `--no-auto-hide-sidebar` have nothing to act on, so on the command line with a file and no `--sidebar` they fail with exit code 2 and suggest `--sidebar`; in the config file or the environment they are ignored without an error (their values are still checked, as for every launch). `--filter` with a file is an error in both modes. `defaultRoot` is ignored.
-- **`--sidebar`** is a flag only, with no config or environment setting and no values. With a folder it changes nothing.
+- **Options about the sidebar.** `--order`, `--focus`, `--show`, `--auto-hide-sidebar` and `--no-auto-hide-sidebar` have nothing to act on, so on the command line with a file and no `--sidebar` they fail with exit code 2 and suggest `--sidebar`; in the config file they are ignored without an error (their values are still checked, as for every launch). `--filter` with a file is an error in both modes. `defaultRoot` is ignored.
+- **`--sidebar`** is a flag only, with no config file setting and no values. With a folder it changes nothing.
 
 **Invariant 1 — the sidebar is populated by search, never imperatively.** Sidebar contents are exactly `filter(discoveredPool, query)`. No code path may push entries into the sidebar by any other route. Refactors that need to "show entry X" must reframe as "what `(discoveryRoot, query)` pair selects X". This invariant exists so the sidebar has one source of truth; imperative population would diverge from the active filter under any edit / re-discovery / user input.
 
@@ -418,8 +418,8 @@ and application state. House supplies such policy through typed inputs rather th
 embedded assumptions.
 
 `packages/options` (`@house/options`) is a private workspace package for options whose initial
-values come from CLI / env / file / defaults and that may be mutated at runtime. It is
-framework-free: the consumer maps argv, env, and the config file onto catalog keys, then holds a
+values come from CLI / file / defaults and that may be mutated at runtime. It is
+framework-free: the consumer maps argv and the config file onto catalog keys, then holds a
 session for in-app changes. House's catalog lives in
 `apps/house/src/config/options.ts` (`theme`, `tone`, `focus`, `defaultRoot`, `width`, `wrap`,
 `align`, `autoHideSidebar`, `order`). Persist policy is `session` (memory only) or `file` (caller

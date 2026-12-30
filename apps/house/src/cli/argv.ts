@@ -244,5 +244,4 @@ examples:
 configuration:
   file: $XDG_CONFIG_HOME/house/config.toml  (default ~/.config/house/config.toml)
 	  keys: theme, tone, width, wrap, align, autoHideSidebar, extensions, show, focus, defaultRoot, order
-	  env:  HOUSE_THEME, HOUSE_TONE, HOUSE_WIDTH, HOUSE_WRAP, HOUSE_ALIGN, HOUSE_AUTO_HIDE_SIDEBAR, HOUSE_EXTENSIONS, HOUSE_SHOW, HOUSE_FOCUS, HOUSE_DEFAULT_ROOT, HOUSE_ORDER
-  precedence (high → low): flags → env → file → defaults`
+  precedence (high → low): flags → file → defaults`
