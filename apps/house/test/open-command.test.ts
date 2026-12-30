@@ -21,6 +21,8 @@ beforeEach(async () => {
 	await writeFile(join(dir, "docs", "a.md"), "# a\n")
 	await writeFile(join(dir, "notes", "b.md"), "# b\n")
 	await writeFile(join(dir, "notes", "c.txt"), "c\n")
+	await mkdir(join(dir, "node_modules", "pkg"), { recursive: true })
+	await writeFile(join(dir, "node_modules", "pkg", "README.md"), "# pkg\n")
 })
 
 afterEach(async () => {
@@ -53,14 +55,57 @@ const runHouse = async (...args: string[]) => {
 
 describe("house open errors after the config loads", () => {
 	test(
-		"a file house can't list",
+		"a file of a type house doesn't read, on its own or with --sidebar",
 		async () => {
-			const result = await runHouse("open", "notes/c.txt")
-			expect(result).toEqual({
+			const add = "only .md and .markdown files; to add .txt files, use --ext txt\n"
+			expect(await runHouse("open", "notes/c.txt")).toEqual({
+				exitCode: 2,
+				stdout: "",
+				stderr: `house: cannot open "notes/c.txt": house opens ${add}`,
+			})
+			expect(await runHouse("open", "notes/c.txt", "--sidebar")).toEqual({
+				exitCode: 2,
+				stdout: "",
+				stderr: `house: cannot open "notes/c.txt": house lists ${add}`,
+			})
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test(
+		"--sidebar with a file in a folder the sidebar never lists suggests opening it on its own",
+		async () => {
+			expect(await runHouse("open", "node_modules/pkg/README.md", "--sidebar")).toEqual({
 				exitCode: 2,
 				stdout: "",
 				stderr:
-					'house: cannot open "notes/c.txt": house lists only .md and .markdown files; to add .txt files, use --ext txt\n',
+					'house: cannot open "node_modules/pkg/README.md" with --sidebar: the sidebar never lists files in node_modules, .git or .venv; to read it, open it without --sidebar\n',
+			})
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test(
+		"--sidebar takes no value",
+		async () => {
+			expect(await runHouse("open", "notes/b.md", "--sidebar=off")).toEqual({
+				exitCode: 2,
+				stdout: "",
+				stderr:
+					'house: --sidebar takes no value (got "--sidebar=off"); without it, house open <file> shows the file on its own\n',
+			})
+		},
+		TEST_TIMEOUT_MS,
+	)
+
+	test(
+		"an option about the sidebar with a file and no --sidebar suggests --sidebar",
+		async () => {
+			expect(await runHouse("open", "notes/b.md", "--order", "tree")).toEqual({
+				exitCode: 2,
+				stdout: "",
+				stderr:
+					'house: open "notes/b.md" shows the file on its own, with no sidebar; to use --order, add --sidebar\n',
 			})
 		},
 		TEST_TIMEOUT_MS,

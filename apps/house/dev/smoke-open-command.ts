@@ -103,9 +103,15 @@ export const checkOpenCommand = async (
 				hides: ["intro.md"],
 			},
 			{
-				name: "shows a file",
+				name: "shows a file on its own",
 				args: ["open", "Notes/todo.md"],
 				shows: ["Todo smoke"],
+				hides: ["A smoke", "intro.md"],
+			},
+			{
+				name: "shows a file with the sidebar",
+				args: ["open", "Notes/todo.md", "--sidebar"],
+				shows: ["Todo smoke", "intro.md"],
 				hides: ["A smoke"],
 			},
 		]
@@ -116,13 +122,13 @@ export const checkOpenCommand = async (
 			cases.push(
 				{
 					name: "shows a file named in another case",
-					args: ["open", "notes/TODO.md"],
+					args: ["open", "notes/TODO.md", "--sidebar"],
 					shows: ["Todo smoke"],
 					hides: ["A smoke"],
 				},
 				{
 					name: "shows a file whose whole path is in another case, in the usual folder",
-					args: ["open", resolve(directory, "WORK", "notes", "TODO.md")],
+					args: ["open", resolve(directory, "WORK", "notes", "TODO.md"), "--sidebar"],
 					shows: ["Todo smoke", "intro.md"],
 					hides: ["A smoke"],
 				},

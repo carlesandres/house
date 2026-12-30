@@ -72,7 +72,14 @@ By default, `house` opens the browser over the configured discovery root: the cu
 
 Use `--filter <text>` to start with the sidebar filtered. The text can be a filename, a relative path, or any path fragment you want to match. It does **not** set the discovery root; use `house open <folder>` for that. The two combine: `house open docs --filter guide` browses `docs/` with `guide` as the filter.
 
-Use `house open <file>` to start with exactly that file in the reader, even when other files match its name. house browses the discovery root as usual when the file is inside it, and the file's own folder when it is outside it, as in `house open ../notes/todo.md`. `open` takes the options listed under [Options](#options) except `--port`, `--root` and `--config-path`, and `--filter` only with a folder. It opens only a file that house would list: Markdown, or an extension added with `--ext`, not hidden or ignored by git unless `--show` says so. A link opens the file it points to.
+house starts in one of two modes:
+
+- **Single-file mode**, with `house open <file>`: only the document, with no sidebar, and nothing around the file is scanned. It suits a narrow pane beside other work. Scrolling, wrap, alignment, themes, dark and light, copy, reload, the "changed on disk" message, open in browser, open in editor, the command palette and quit work as usual. There is no sidebar, filter, file order, hidden files switch, previous or next file, new file, rename or move to trash: their keys do nothing, and the command palette leaves them out. Any Markdown file opens, even a hidden one, one git ignores, or one in a folder house never lists, such as `node_modules`; other file types need `--ext`. A link opens the file it points to. The options about the sidebar (`--order`, `--focus`, `--show`, `--auto-hide-sidebar` and `--no-auto-hide-sidebar`) are errors here that suggest `--sidebar`; set in the config file or the environment, they are ignored.
+- **Folder mode**, with `house` on its own, `house open <folder>`, or `house open <file> --sidebar`: the sidebar and the reader. With a file, that file is selected, even when other files match its name. house browses the discovery root as usual when the file is inside it, and the file's own folder when it is outside it, as in `house open ../notes/todo.md --sidebar`. With a folder, `--sidebar` changes nothing.
+
+If the sidebar doesn't usually list the file you name with `--sidebar`, because it is hidden or ignored by git, it lists files of that kind too until you quit, and a window over the file says so at the start; press `↵` or `esc` to close it. The window doesn't appear when `--show` on the command line already includes that kind. A file in `node_modules`, `.git` or `.venv` can't be shown with `--sidebar`: open it without.
+
+The mode is chosen when house starts. `open` takes the options listed under [Options](#options) except `--port`, `--root` and `--config-path`, and `--filter` only with a folder.
 
 Filter text and file paths always need a flag or a command. Words without one are reserved for commands such as `house upgrade`, so `house README.md` is an error that suggests `house open README.md`, and `house docs` one that suggests `house open docs`. If the text starts with a dash, write `--filter="-draft"`.
 
@@ -81,7 +88,8 @@ Examples:
 ```bash
 house                     # browse the configured discovery root
 house --filter README.md  # browse with README.md preloaded as the sidebar filter
-house open README.md      # browse with exactly README.md shown in the reader
+house open README.md      # read README.md on its own, with no sidebar
+house open README.md --sidebar  # browse with exactly README.md shown in the reader
 house open docs           # browse docs/ as the discovery root
 house --order tree        # files-before-directories instead of recency
 house serve README.md     # preview README.md in the browser
@@ -94,6 +102,7 @@ Press `O` in the TUI, choose **Open in browser** from the command palette, or ru
 | Flag                 | Default           | Description                                                                                                  |
 | -------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
 | `--filter <text>`    | none              | Start with the sidebar filtered by a filename, path, or part of one                                          |
+| `--sidebar`          | off               | With `house open <file>`: start in folder mode, with the sidebar and the file selected. A flag only, with no config key |
 | `--theme <name>`     | `opencode`        | Starting theme (see list below)                                                                              |
 | `--tone dark\|light` | `dark`            | Starting tone                                                                                                |
 | `--width <N>`        | `80`              | Reader wrap width used when wrapping is enabled                                                              |
@@ -166,9 +175,9 @@ The file is optional — a missing file is fine. Invalid keys, unknown themes, i
 
 ## When the file you are reading changes on disk
 
-house watches the folder it shows. When another program changes the file you are reading, the reader keeps the text it shows, so you don't lose your place, and the footer says `note.md changed on disk · press r for the new text`. The message stays for 10 seconds and waits until you close the command palette, a prompt or the filter, so it never interrupts your typing. If you were away, it shows again when you come back to the window and the text is still old. To see the new text, press `r`, from the reader or the sidebar, even after the message has gone. The reader keeps your place: the text at the top of the screen stays there, even if lines were added or removed above it. If that text itself changed or went, the reader stays the same distance from the top of the file, and if the file is now shorter than that, it shows the end. If nothing changed, the reader stays as it is and the footer says `note.md is up to date`. Opening the file again from the sidebar also loads the new text. After you edit a file with `E`, the reader shows your changes as soon as the editor closes.
+house watches the folder it shows, or in single-file mode the file's own folder. When another program changes the file you are reading, the reader keeps the text it shows, so you don't lose your place, and the footer says `note.md changed on disk · press r for the new text`. The message stays for 10 seconds and waits until you close the command palette, a prompt or the filter, so it never interrupts your typing. If you were away, it shows again when you come back to the window and the text is still old. To see the new text, press `r`, from the reader or the sidebar, even after the message has gone. The reader keeps your place: the text at the top of the screen stays there, even if lines were added or removed above it. If that text itself changed or went, the reader stays the same distance from the top of the file, and if the file is now shorter than that, it shows the end. If nothing changed, the reader stays as it is and the footer says `note.md is up to date`. Opening the file again from the sidebar also loads the new text. After you edit a file with `E`, the reader shows your changes as soon as the editor closes.
 
-If the file is deleted or renamed, the reader keeps the last text it read and the footer says `note.md was deleted or moved · showing the text it had`; `r` says the same. Open any file in the sidebar to move on.
+If the file is deleted or renamed, the reader keeps the last text it read and the footer says `note.md was deleted or moved · showing the text it had`; `r` says the same. Open any file in the sidebar to move on; in single-file mode, `r` loads the file again once it is back.
 
 The watcher can miss a change, for example on some network drives. In a terminal that reports when its window gets focus, house looks at the file again each time you come back to the window.
 
@@ -181,6 +190,8 @@ Inside tmux, the request reaches your terminal only when tmux lets it through: a
 ## Keys
 
 The footer shows two shortcuts: `? help` and `q quit`. `?` opens the command palette (the Commands window), which lists every other action with its key. If house could not read some folders, or live updates stopped, the footer shows a coloured `!`: run **Show scan warning** in the command palette for the details, and press `esc` to close them.
+
+In single-file mode the keys below that need the sidebar or act on other files do nothing: `tab`, `s`, `o`, `N`, `R`, `D`, `/`, `ctrl+\`, `A`, `esc`, `[` and `]`. The moving keys (`j`, `k`, `space`, `g` and the others) scroll the reader, as they do whenever it has the keyboard.
 
 ### Global
 

@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
-import type { ShowCategory } from "../src/discovery/show.ts"
-import { resolveOpenTarget } from "../src/discovery/openTarget.ts"
+import {
+	resolveOpenTarget,
+	resolveSingleFile,
+	unlistedFileWarning,
+} from "../src/discovery/openTarget.ts"
 import { resolveDiscoveryRoot } from "../src/index.tsx"
 
 let dir: string
@@ -33,12 +36,10 @@ const open = async (
 	{
 		cwd = dir,
 		defaultRoot = "cwd",
-		show = [],
 		extensions = [],
 	}: {
 		cwd?: string
 		defaultRoot?: "cwd" | "git"
-		show?: readonly ShowCategory[]
 		extensions?: readonly string[]
 	} = {},
 ) =>
@@ -46,14 +47,13 @@ const open = async (
 		file,
 		cwd,
 		discoveryRoot: await resolveDiscoveryRoot({ folder: null, defaultRoot, cwd }),
-		show,
 		extensions,
 	})
 
 describe("resolveOpenTarget — which folder house browses", () => {
 	test("a file inside the discovery root keeps that root", async () => {
 		await touch("docs/a.md")
-		expect(await open("docs/a.md")).toEqual({ root: dir, path: join(dir, "docs/a.md") })
+		expect(await open("docs/a.md")).toEqual({ root: dir, path: join(dir, "docs/a.md"), unlisted: [] })
 	})
 
 	test("a relative path outside the discovery root browses the file's folder", async () => {
@@ -61,6 +61,7 @@ describe("resolveOpenTarget — which folder house browses", () => {
 		expect(await open("../other/x.md", { cwd: join(dir, "here") })).toEqual({
 			root: join(dir, "other"),
 			path: join(dir, "other/x.md"),
+			unlisted: [],
 		})
 	})
 
@@ -69,15 +70,17 @@ describe("resolveOpenTarget — which folder house browses", () => {
 		expect(await open(join(dir, "other/x.md"), { cwd: join(dir, "here") })).toEqual({
 			root: join(dir, "other"),
 			path: join(dir, "other/x.md"),
+			unlisted: [],
 		})
 	})
 
 	test("a name that starts with two dots is still inside the root", async () => {
 		await touch("..drafts/a.md", "..b.md")
 		for (const rel of ["..drafts/a.md", "..b.md"]) {
-			expect(await open(rel, { show: ["hidden"] })).toEqual({
+			expect(await open(rel)).toEqual({
 				root: dir,
 				path: join(dir, rel),
+				unlisted: ["hidden"],
 			})
 		}
 	})
@@ -88,11 +91,12 @@ describe("resolveOpenTarget — which folder house browses", () => {
 		expect(await open("a.md", { cwd: join(dir, "docs"), defaultRoot: "git" })).toEqual({
 			root: dir,
 			path: join(dir, "docs/a.md"),
+			unlisted: [],
 		})
 	})
 })
 
-describe("resolveOpenTarget — files house can't list", () => {
+describe("resolveOpenTarget — files the sidebar lists only for the session, or never", () => {
 	test("a file that is not Markdown", async () => {
 		await touch("notes.txt")
 		expect(await open("notes.txt")).toEqual({
@@ -102,6 +106,7 @@ describe("resolveOpenTarget — files house can't list", () => {
 		expect(await open("notes.txt", { extensions: ["txt"] })).toEqual({
 			root: dir,
 			path: join(dir, "notes.txt"),
+			unlisted: [],
 		})
 	})
 
@@ -113,40 +118,35 @@ describe("resolveOpenTarget — files house can't list", () => {
 	})
 
 	test.each([
-		[".a.md", "it is hidden"],
-		[".drafts/a.md", "it is in a hidden folder"],
-	])("a hidden file: %s", async (rel, why) => {
+		[".a.md"],
+		[".drafts/a.md"],
+	])("a hidden file needs hidden files listed: %s", async (rel) => {
 		await touch(rel)
-		expect(await open(rel)).toEqual({
-			error: `cannot open "${rel}": ${why}; to show hidden files, use --show hidden`,
-		})
-		expect(await open(rel, { show: ["hidden"] })).toEqual({ root: dir, path: join(dir, rel) })
+		expect(await open(rel)).toEqual({ root: dir, path: join(dir, rel), unlisted: ["hidden"] })
 	})
 
 	test.each(["node_modules/pkg/a.md", ".git/a.md", "sub/.venv/a.md"])(
 		"a file in a folder house always skips: %s",
 		async (rel) => {
 			await touch(rel)
-			expect(await open(rel, { show: ["hidden", "gitignored"] })).toEqual({
-				error: `cannot open "${rel}": house never lists files in node_modules, .git or .venv`,
+			expect(await open(rel)).toEqual({
+				error: `cannot open "${rel}" with --sidebar: the sidebar never lists files in node_modules, .git or .venv; to read it, open it without --sidebar`,
 			})
 		},
 	)
 
-	test("a file git ignores", async () => {
+	test("a file git ignores needs git-ignored files listed", async () => {
 		await touch("kept.md", "ignored.md", "drafts/b.md")
 		await writeFile(join(dir, ".gitignore"), "ignored.md\ndrafts/\n")
 		git("init", "-q")
 		for (const rel of ["ignored.md", "drafts/b.md"]) {
 			expect(await open(rel)).toEqual({
-				error: `cannot open "${rel}": git ignores it; to show ignored files, use --show gitignored`,
-			})
-			expect(await open(rel, { show: ["gitignored"] })).toEqual({
 				root: dir,
 				path: join(dir, rel),
+				unlisted: ["gitignored"],
 			})
 		}
-		expect(await open("kept.md")).toEqual({ root: dir, path: join(dir, "kept.md") })
+		expect(await open("kept.md")).toEqual({ root: dir, path: join(dir, "kept.md"), unlisted: [] })
 	})
 
 	test("a tracked file is listed even when an ignore rule matches it, as the scanner does", async () => {
@@ -154,7 +154,7 @@ describe("resolveOpenTarget — files house can't list", () => {
 		git("init", "-q")
 		git("add", "tracked.md")
 		await writeFile(join(dir, ".gitignore"), "tracked.md\n")
-		expect(await open("tracked.md")).toEqual({ root: dir, path: join(dir, "tracked.md") })
+		expect(await open("tracked.md")).toEqual({ root: dir, path: join(dir, "tracked.md"), unlisted: [] })
 	})
 
 	test("a nested repository's own ignore rules apply inside it, as the scanner does", async () => {
@@ -162,10 +162,11 @@ describe("resolveOpenTarget — files house can't list", () => {
 		git("init", "-q")
 		Bun.spawnSync(["git", "-C", join(dir, "sub"), "init", "-q"])
 		await writeFile(join(dir, "sub", ".gitignore"), "ignored.md\n")
-		expect(await open("sub/kept.md")).toEqual({ root: dir, path: join(dir, "sub/kept.md") })
+		expect(await open("sub/kept.md")).toEqual({ root: dir, path: join(dir, "sub/kept.md"), unlisted: [] })
 		expect(await open("sub/ignored.md")).toEqual({
-			error:
-				'cannot open "sub/ignored.md": git ignores it; to show ignored files, use --show gitignored',
+			root: dir,
+			path: join(dir, "sub/ignored.md"),
+			unlisted: ["gitignored"],
 		})
 	})
 
@@ -179,6 +180,7 @@ describe("resolveOpenTarget — files house can't list", () => {
 			expect(await open("linked/notes.md", { cwd })).toEqual({
 				root: join(cwd, "linked"),
 				path: join(cwd, "linked/notes.md"),
+				unlisted: [],
 			})
 		},
 	)
@@ -189,13 +191,14 @@ describe("resolveOpenTarget — files house can't list", () => {
 		expect(await open("../notes/a.md", { cwd: join(dir, "here") })).toEqual({
 			root: join(dir, "notes"),
 			path: join(dir, "notes/a.md"),
+			unlisted: [],
 		})
 	})
 
 	test("a file inside the root through a link to another folder of the root selects the real file", async () => {
 		await touch("docs/a.md")
 		await symlink(join(dir, "docs"), join(dir, "linked"))
-		expect(await open("linked/a.md")).toEqual({ root: dir, path: join(dir, "docs/a.md") })
+		expect(await open("linked/a.md")).toEqual({ root: dir, path: join(dir, "docs/a.md"), unlisted: [] })
 	})
 
 	test("a linked file opens the file it points to", async () => {
@@ -206,8 +209,9 @@ describe("resolveOpenTarget — files house can't list", () => {
 		expect(await open("notes.md", { cwd })).toEqual({
 			root: join(dir, "elsewhere"),
 			path: join(dir, "elsewhere/notes.md"),
+			unlisted: [],
 		})
-		expect(await open("b-link.md", { cwd })).toEqual({ root: cwd, path: join(cwd, "docs/b.md") })
+		expect(await open("b-link.md", { cwd })).toEqual({ root: cwd, path: join(cwd, "docs/b.md"), unlisted: [] })
 	})
 
 	test("a working folder reached through a link still contains its files", async () => {
@@ -215,14 +219,129 @@ describe("resolveOpenTarget — files house can't list", () => {
 		await symlink(join(dir, "docs"), join(dir, "ldocs"))
 		const cwd = join(dir, "ldocs")
 		for (const file of ["a.md", join(dir, "docs/a.md")]) {
-			expect(await open(file, { cwd })).toEqual({ root: cwd, path: join(cwd, "a.md") })
+			expect(await open(file, { cwd })).toEqual({ root: cwd, path: join(cwd, "a.md"), unlisted: [] })
 		}
+	})
+
+	test("a hidden file git ignores needs both kinds listed", async () => {
+		await touch(".draft.md", "kept.md")
+		await writeFile(join(dir, ".gitignore"), ".draft.md\n")
+		git("init", "-q")
+		expect(await open(".draft.md")).toEqual({
+			root: dir,
+			path: join(dir, ".draft.md"),
+			unlisted: ["hidden", "gitignored"],
+		})
+	})
+
+	test("a hidden file that is not Markdown is still refused for its extension", async () => {
+		await touch(".notes.txt")
+		expect(await open(".notes.txt")).toEqual({
+			error:
+				'cannot open ".notes.txt": house lists only .md and .markdown files; to add .txt files, use --ext txt',
+		})
 	})
 
 	test("outside a git repo nothing counts as ignored", async () => {
 		await touch("ignored.md")
 		await writeFile(join(dir, ".gitignore"), "ignored.md\n")
-		expect(await open("ignored.md")).toEqual({ root: dir, path: join(dir, "ignored.md") })
+		expect(await open("ignored.md")).toEqual({ root: dir, path: join(dir, "ignored.md"), unlisted: [] })
+	})
+})
+
+describe("resolveSingleFile — the file single-file mode shows", () => {
+	const single = (file: string, { cwd = dir, extensions = [] as string[] } = {}) =>
+		resolveSingleFile({ file, cwd, extensions })
+
+	test.each(["a.md", ".hidden.md", ".drafts/a.md", "node_modules/pkg/README.md", ".git/a.md"])(
+		"opens any Markdown file, wherever it is: %s",
+		async (rel) => {
+			await touch(rel)
+			expect(await single(rel)).toEqual({ root: dirname(join(dir, rel)), path: join(dir, rel) })
+		},
+	)
+
+	test("opens a file git ignores", async () => {
+		await touch("ignored.md")
+		await writeFile(join(dir, ".gitignore"), "ignored.md\n")
+		git("init", "-q")
+		expect(await single("ignored.md")).toEqual({ root: dir, path: join(dir, "ignored.md") })
+	})
+
+	test("other file types need --ext, even in a folder the sidebar never lists", async () => {
+		await touch("notes.txt", "node_modules/pkg/notes.txt", "NOTES")
+		for (const rel of ["notes.txt", "node_modules/pkg/notes.txt"]) {
+			expect(await single(rel)).toEqual({
+				error: `cannot open "${rel}": house opens only .md and .markdown files; to add .txt files, use --ext txt`,
+			})
+		}
+		expect(await single("NOTES")).toEqual({
+			error: 'cannot open "NOTES": house opens only .md and .markdown files',
+		})
+		expect(await single("notes.txt", { extensions: ["txt"] })).toEqual({
+			root: dir,
+			path: join(dir, "notes.txt"),
+		})
+	})
+
+	test("keeps the folder as typed, and follows a linked file to the file it points to", async () => {
+		await touch("elsewhere/notes.md", "project/a.md")
+		await symlink(join(dir, "elsewhere"), join(dir, "project", "linked"))
+		await symlink(join(dir, "elsewhere", "notes.md"), join(dir, "project", "notes.md"))
+		const cwd = join(dir, "project")
+		expect(await single("linked/notes.md", { cwd })).toEqual({
+			root: join(cwd, "linked"),
+			path: join(cwd, "linked/notes.md"),
+		})
+		expect(await single("notes.md", { cwd })).toEqual({
+			root: join(dir, "elsewhere"),
+			path: join(dir, "elsewhere/notes.md"),
+		})
+	})
+})
+
+describe("unlistedFileWarning — the warning over house open <file> --sidebar", () => {
+	test("says what the file is and what the sidebar shows until quit", () => {
+		expect(
+			unlistedFileWarning({ unlisted: ["gitignored"], cliShow: [], settingsShow: [] }),
+		).toEqual({
+			title: "More files in the sidebar",
+			message:
+				"It is ignored by git. To list it, the sidebar will also show other git-ignored files until you quit.",
+		})
+		expect(
+			unlistedFileWarning({ unlisted: ["hidden", "gitignored"], cliShow: [], settingsShow: [] }),
+		).toEqual({
+			title: "More files in the sidebar",
+			message:
+				"It is hidden and ignored by git. To list it, the sidebar will also show other hidden and git-ignored files until you quit.",
+		})
+	})
+
+	test("is skipped only for the kinds --show on the command line includes", () => {
+		expect(unlistedFileWarning({ unlisted: [], cliShow: [], settingsShow: [] })).toBeNull()
+		expect(
+			unlistedFileWarning({ unlisted: ["hidden"], cliShow: ["hidden"], settingsShow: [] }),
+		).toBeNull()
+		expect(
+			unlistedFileWarning({
+				unlisted: ["hidden", "gitignored"],
+				cliShow: ["gitignored"],
+				settingsShow: [],
+			}),
+		).toEqual({
+			title: "More files in the sidebar",
+			message: "It is hidden. To list it, the sidebar will also show other hidden files until you quit.",
+		})
+	})
+
+	test("says so, without claiming more files, when the settings already show that kind", () => {
+		expect(
+			unlistedFileWarning({ unlisted: ["hidden"], cliShow: [], settingsShow: ["hidden"] }),
+		).toEqual({
+			title: "Listed by your settings",
+			message: "It is hidden. Your settings already make the sidebar show hidden files.",
+		})
 	})
 })
 
@@ -240,13 +359,13 @@ const tempDiskIgnoresCase = async (): Promise<boolean> => {
 describe.skipIf(!(await tempDiskIgnoresCase()))("resolveOpenTarget — a disk that ignores case", () => {
 	test("selects the file by the names its folders hold, inside the discovery root", async () => {
 		await touch("Notes/todo.md", "Notes/a.md")
-		expect(await open("notes/TODO.md")).toEqual({ root: dir, path: join(dir, "Notes/todo.md") })
+		expect(await open("notes/TODO.md")).toEqual({ root: dir, path: join(dir, "Notes/todo.md"), unlisted: [] })
 	})
 
 	test("a whole path in another case is still inside the discovery root", async () => {
 		await touch("Notes/todo.md", "Notes/a.md")
 		const typed = join(dirname(dir), basename(dir).toUpperCase(), "notes/TODO.md")
-		expect(await open(typed)).toEqual({ root: dir, path: join(dir, "Notes/todo.md") })
+		expect(await open(typed)).toEqual({ root: dir, path: join(dir, "Notes/todo.md"), unlisted: [] })
 	})
 
 	test("selects the file by the name its folder holds, outside the discovery root", async () => {
@@ -254,6 +373,7 @@ describe.skipIf(!(await tempDiskIgnoresCase()))("resolveOpenTarget — a disk th
 		expect(await open("../notes/TODO.md", { cwd: join(dir, "here") })).toEqual({
 			root: join(dir, "notes"),
 			path: join(dir, "notes/todo.md"),
+			unlisted: [],
 		})
 	})
 })

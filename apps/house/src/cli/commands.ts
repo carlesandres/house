@@ -20,6 +20,13 @@ type CommandSpec = {
 			/** Present when the command takes a folder instead of a file too, with the flags it
 			 *  accepts only then. */
 			readonly folder?: { readonly options: readonly { readonly flag: string }[] }
+			/** Present when a flag makes the command show the folder around its file, with the flags
+			 *  it accepts with a file only together with that flag. With a folder, the flag changes
+			 *  nothing. */
+			readonly sidebar?: {
+				readonly flag: string
+				readonly options: readonly { readonly flag: string }[]
+			}
 	  }
 )
 
@@ -42,9 +49,10 @@ const commandSpecs = [
 	},
 	{
 		name: "open",
-		summary: "open house with exactly this file in the reader, or browsing this folder",
+		summary: "read this file on its own (with --sidebar, in its folder), or browse this folder",
 		file: true,
 		// Every option of the terminal interface. --filter only with a folder: a file is shown exactly.
+		// With a file, the options about the sidebar only with --sidebar (single-file mode has none).
 		options: [
 			{ flag: "--theme", value: "id" },
 			{ flag: "--tone", value: "mode" },
@@ -58,15 +66,27 @@ const commandSpecs = [
 			{ flag: "--focus", value: "mode" },
 			{ flag: "--order", value: "mode" },
 			{ flag: "--ext", value: "list" },
+			{ flag: "--sidebar" },
 			{ flag: "--no-update-check" },
 		],
 		optionsUsage: "[options]",
 		folder: { options: [{ flag: "--filter" }] },
+		sidebar: {
+			flag: "--sidebar",
+			options: [
+				{ flag: "--order" },
+				{ flag: "--focus" },
+				{ flag: "--show" },
+				{ flag: "--auto-hide-sidebar" },
+				{ flag: "--no-auto-hide-sidebar" },
+			],
+		},
 	},
 ] as const satisfies readonly CommandSpec[]
 
 type InvocationOf<S> = S extends { readonly name: infer N; readonly folder: object }
-	? { readonly name: N; readonly file: string } | { readonly name: N; readonly folder: string }
+	? | { readonly name: N; readonly file: string; readonly sidebar: boolean }
+		| { readonly name: N; readonly folder: string }
 	: S extends { readonly name: infer N; readonly file: true }
 		? { readonly name: N; readonly file: string }
 		: S extends { readonly name: infer N }
@@ -74,7 +94,7 @@ type InvocationOf<S> = S extends { readonly name: infer N; readonly folder: obje
 			: never
 
 /** A command line that names a command and gives it what it takes: its file or folder, as typed,
- *  if any. */
+ *  if any. `sidebar` says whether `house open <file>` shows the folder around it. */
 export type CommandInvocation = InvocationOf<(typeof commandSpecs)[number]>
 
 const optionUsage = ({ flag, value }: { readonly flag: string; readonly value?: string }) =>
@@ -168,5 +188,14 @@ export const findCommand = (args: {
 	if (folderFlag !== undefined) {
 		return { error: `${spec.name} takes ${folderFlag} only with a folder, and "${path}" is a file` }
 	}
-	return { name: spec.name, file: path } as CommandInvocation
+	if (spec.sidebar === undefined) return { name: spec.name, file: path } as CommandInvocation
+	const sidebar = args.flags.includes(spec.sidebar.flag)
+	const needsSidebar = new Set(spec.sidebar.options.map(({ flag }) => flag))
+	const sidebarFlag = sidebar ? undefined : args.flags.find((flag) => needsSidebar.has(flag))
+	if (sidebarFlag !== undefined) {
+		return {
+			error: `${spec.name} "${path}" shows the file on its own, with no sidebar; to use ${sidebarFlag}, add ${spec.sidebar.flag}`,
+		}
+	}
+	return { name: spec.name, file: path, sidebar } as CommandInvocation
 }

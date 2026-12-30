@@ -30,6 +30,8 @@ export interface ParsedArgs {
 	readonly autoHideSidebar: boolean | null
 	/** True when both auto-hide sidebar flags were passed. */
 	readonly autoHideSidebarConflict: boolean
+	/** True when `--sidebar` was passed: `house open <file>` starts in folder mode. */
+	readonly sidebar: boolean
 	/** Value of the removed `--serve <path>` flag, or null, so fast-exit can point to `house serve`. */
 	readonly serve: string | null
 	/** Value of `--port <N>`, or null. `house serve` validates it. */
@@ -73,6 +75,7 @@ const createProgram = () =>
 		.option("--align [mode]")
 		.option("--auto-hide-sidebar")
 		.option("--no-auto-hide-sidebar")
+		.option("--sidebar")
 		.option("--filter [text]")
 		// Removed: kept so its value is not read as a command.
 		.option("--serve [path]")
@@ -109,6 +112,7 @@ export const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
 	"--no-wrap",
 	"--auto-hide-sidebar",
 	"--no-auto-hide-sidebar",
+	"--sidebar",
 	"--help",
 	"-h",
 	"--version",
@@ -180,6 +184,7 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 		align: stringOrNull(opts["align"]),
 		autoHideSidebar: hasAutoHideSidebar ? true : hasNoAutoHideSidebar ? false : null,
 		autoHideSidebarConflict: hasAutoHideSidebar && hasNoAutoHideSidebar,
+		sidebar: opts["sidebar"] === true,
 		serve: stringOrNull(opts["serve"]),
 		port: stringOrNull(opts["port"]),
 		help: opts["help"] === true,
@@ -205,6 +210,7 @@ ${commandSummaryLines.map((line) => `  ${line}`).join("\n")}
 
 options:
   --filter <text> start with the sidebar filtered by a file name, path, or part of one
+  --sidebar      house open <file> only: show the sidebar too, with the file selected
   --theme <id>   color theme: ${themeList} (default: opencode)
   --tone <mode>  dark or light (default: dark)
   --width <N>    reader wrap width used when wrapping is enabled (default: 80)
@@ -228,6 +234,8 @@ options:
 
 examples:
   house --filter README.md
+  house open plan.md
+  house open plan.md --sidebar
   house open docs
   house open docs --filter guide
   house serve README.md

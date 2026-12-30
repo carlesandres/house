@@ -1,16 +1,9 @@
 /**
- * Browser — two-pane mode: file sidebar (left) + reader (right).
- *
- * Minimum-viable iteration:
- *  - j/k or arrow keys move selection in the sidebar.
- *  - The reader always shows the currently selected file's contents.
- *  - q / ctrl+c quit.
- *
- * Deferred to next iteration: focus model, reader scrolling via j/k,
- * sidebar collapse with `\`.
+ * Browser — the terminal interface. In folder mode: the file sidebar (left) and the reader (right).
+ * In single-file mode (`house open <file>`): only the reader, with no sidebar and no scan.
  */
 
-import { join, relative } from "node:path"
+import { basename, extname, join, relative } from "node:path"
 import { getThemeDefinition, themeDefinitions } from "@carlesandres/tui-kit"
 import { SyntaxStyle } from "@opentui/core"
 import type {
@@ -65,6 +58,8 @@ import { notifyReaderFileChange, type ReaderFileChange } from "./readerFileChang
 import { readerPlace, restoreReaderPlace, type ReaderPlace } from "./readerPlace.ts"
 import { createCopyText, type CopyOutcome, type CopyText } from "./io/clipboard.ts"
 import { createEmptyFileExclusive, type CreateEmptyFileResult } from "./io/createFile.ts"
+import { watchFile as defaultWatchFile, type WatchFile } from "./io/watchFile.ts"
+import type { LaunchWarning } from "./discovery/openTarget.ts"
 import {
 	editorClosedNotice,
 	editorFailedNotice,
@@ -129,10 +124,19 @@ export interface BrowserProps {
 	readonly initialIndex?: number
 	/** Initial applied filter query seeded from `--filter`. */
 	readonly initialQuery?: string
-	/** Absolute path of the file to select at launch, from `house open <file>`. It is selected
+	/** Absolute path of the file to select at launch, from `house open <file> --sidebar`. It is selected
 	 *  once the scan lists it, even when other files rank ahead of it, and only if the query
 	 *  matches it: the sidebar still shows the discovery root and the query (DESIGN.md §7.4). */
 	readonly initialSelectedPath?: string | null
+	/** Absolute path of the file single-file mode shows, from `house open <file>`: only the reader,
+	 *  with no sidebar, no scan of `root` and no actions on other files (DESIGN.md §7.4). Null is
+	 *  folder mode. `root` is then the file's folder. */
+	readonly singleFile?: string | null
+	/** A dialog shown once at the start, over the open file; it closes with Enter or Escape. Null
+	 *  shows none. */
+	readonly launchWarning?: LaunchWarning | null
+	/** Test seam: replaces the watch on single-file mode's file. */
+	readonly watchFile?: WatchFile
 	/** Reader wrap width used when wrapping is enabled. */
 	readonly wrapWidth?: number
 	/** Initial reader wrap mode. Runtime toggles are session-only. */
@@ -213,6 +217,31 @@ const defaultDiscoveryPolicy: DiscoveryPolicy = {
 	includeFile: (path) => /\.(md|markdown)$/i.test(path),
 }
 
+/** Single-file mode's stand-in for the File Navigator: its one file, listed and selected. Nothing
+ *  reads the size or the time of a record here, since nothing is sorted. */
+const singleFileSnapshot = (root: string, path: string): FileNavigatorSnapshot => {
+	const file = {
+		absolutePath: path,
+		relativePath: relative(root, path),
+		basename: basename(path),
+		extension: extname(path),
+		size: 0,
+		mtimeMs: 0,
+	}
+	return {
+		root,
+		files: [file],
+		filteredFiles: [file],
+		appliedQuery: "",
+		selectedFile: file,
+		selectedIndex: 0,
+		scanning: false,
+		watching: true,
+		error: null,
+		diagnostics: [],
+	}
+}
+
 let nextReaderEmptyStateTipRotation = 0
 
 export const resetReaderEmptyStateTipRotationForTests = () => {
@@ -271,6 +300,7 @@ type FloatingOverlay =
 	| { readonly kind: "prompt" }
 	| { readonly kind: "confirm-trash"; readonly target: TrashTarget }
 	| { readonly kind: "status-popover"; readonly content: string }
+	| { readonly kind: "launch-warning"; readonly warning: LaunchWarning }
 
 type FloatingOverlayAction =
 	| { readonly type: "close" }
@@ -311,6 +341,9 @@ export const Browser = ({
 	initialIndex = 0,
 	initialQuery = "",
 	initialSelectedPath = null,
+	singleFile = null,
+	launchWarning = null,
+	watchFile = defaultWatchFile,
 	wrapWidth = 80,
 	initialWrap = false,
 	initialAlign = "left",
@@ -431,16 +464,19 @@ export const Browser = ({
 	// `shown` is the user's sticky interactive preference. The sidebar starts
 	// visible; after launch, `s`/`tab`/`/` may hide or reveal it. Visibility is
 	// derived: `visible = shown || focus === "sidebar"`. See DESIGN.md §7.1.
-	const [shown, setShown] = useState<boolean>(true)
-	const startInFilter = startupFocus === "filter"
+	const [shown, setShown] = useState<boolean>(singleFile === null)
+	// Single-file mode has no sidebar, so the reader always has the keyboard.
+	const startInFilter = singleFile === null && startupFocus === "filter"
 	const initialFocus: "sidebar" | "reader" =
-		startupFocus === null
-			? shown
-				? "sidebar"
-				: "reader"
-			: startupFocus === "reader"
-				? "reader"
-				: "sidebar"
+		singleFile !== null
+			? "reader"
+			: startupFocus === null
+				? shown
+					? "sidebar"
+					: "reader"
+				: startupFocus === "reader"
+					? "reader"
+					: "sidebar"
 	// `filter` mirrors `openFilter`'s focus rule: the filter input lives in
 	// the sidebar, so opening it on mount also forces sidebar focus regardless
 	// of the current interactive visibility state (§7.1's visibility derivation
@@ -452,18 +488,24 @@ export const Browser = ({
 	const [filterOpen, setFilterOpen] = useState<boolean>(startInFilter)
 	const [filterInput, setFilterInput] = useState<string>(initialQuery)
 	const navigatorRef = useRef<FileNavigatorHandle | null>(null)
-	const [navigatorSnapshot, setNavigatorSnapshot] = useState<FileNavigatorSnapshot>(() => ({
-		root,
-		files: [],
-		filteredFiles: [],
-		appliedQuery: initialQuery,
-		selectedFile: null,
-		selectedIndex: null,
-		scanning: true,
-		watching: false,
-		error: null,
-		diagnostics: [],
-	}))
+	// Single-file mode mounts no File Navigator: its one file stands in for the navigator's list and
+	// selection, so the reader and the file actions work on it as on a selected file.
+	const [navigatorSnapshot, setNavigatorSnapshot] = useState<FileNavigatorSnapshot>(() =>
+		singleFile === null
+			? {
+					root,
+					files: [],
+					filteredFiles: [],
+					appliedQuery: initialQuery,
+					selectedFile: null,
+					selectedIndex: null,
+					scanning: true,
+					watching: false,
+					error: null,
+					diagnostics: [],
+				}
+			: singleFileSnapshot(root, singleFile),
+	)
 	const liveSnapshot = navigatorRef.current?.getSnapshot() ?? navigatorSnapshot
 	const displayedFiles = liveSnapshot.filteredFiles
 	const selected = liveSnapshot.selectedFile
@@ -491,7 +533,10 @@ export const Browser = ({
 	// doesn't keep it or say that it was deleted or moved.
 	const ownMoveSourceRef = useRef<string | null>(null)
 	const readerRootRef = useRef(root)
-	const [readerRequest, setReaderRequest] = useState<{ path: string; epoch: number } | null>(null)
+	// Single-file mode's file is selected from the first render, so it is read at once.
+	const [readerRequest, setReaderRequest] = useState<{ path: string; epoch: number } | null>(() =>
+		singleFile === null ? null : { path: singleFile, epoch: readerEpochRef.current },
+	)
 	const advanceReaderEpoch = (): number => {
 		readerEpochRef.current += 1
 		return readerEpochRef.current
@@ -730,11 +775,13 @@ export const Browser = ({
 	const invalidateSelectedReader = (file: NonNullable<FileNavigatorSnapshot["selectedFile"]>) => {
 		if (file.absolutePath === activeReaderPathRef.current) checkReaderFileOnDisk(file.absolutePath)
 	}
+	const initialFloatingOverlay: FloatingOverlay =
+		launchWarning === null ? noFloatingOverlay : { kind: "launch-warning", warning: launchWarning }
 	const [floatingOverlay, dispatchFloatingOverlayState] = useReducer(
 		floatingOverlayReducer,
-		noFloatingOverlay,
+		initialFloatingOverlay,
 	)
-	const floatingOverlayRef = useRef<FloatingOverlay>(noFloatingOverlay)
+	const floatingOverlayRef = useRef<FloatingOverlay>(initialFloatingOverlay)
 	const dispatchFloatingOverlay = (action: FloatingOverlayAction): void => {
 		const next = floatingOverlayReducer(floatingOverlayRef.current, action)
 		floatingOverlayRef.current = next
@@ -744,7 +791,9 @@ export const Browser = ({
 	const paletteOpen = floatingOverlay.kind === "command-palette"
 	const promptOpen = floatingOverlay.kind === "prompt"
 	const trashConfirm = floatingOverlay.kind === "confirm-trash" ? floatingOverlay : null
-	const floatingModalOpen = paletteOpen || promptOpen || trashConfirm !== null
+	const launchWarningOpen = floatingOverlay.kind === "launch-warning" ? floatingOverlay : null
+	const floatingModalOpen =
+		paletteOpen || promptOpen || trashConfirm !== null || launchWarningOpen !== null
 	const activeStatusPopover = floatingOverlay.kind === "status-popover" ? floatingOverlay : null
 	const effectiveDiscoveryStatus = discoveryStatus ?? diagnosticStatus
 	const discoveryFailed = discoveryStatus === null && fatalDiscoveryStatus !== null
@@ -910,6 +959,30 @@ export const Browser = ({
 		}
 	}, [renderer])
 
+	// Single-file mode has no File Navigator to watch its file, so it watches the file itself. An event
+	// is a reason to look, as one from the navigator is; a watch that stops is the `!` warning that
+	// live updates stopped, and the terminal regaining focus still checks the file.
+	const checkSingleFileRef = useRef<() => void>(() => {})
+	checkSingleFileRef.current = () => {
+		if (singleFile !== null && singleFile === activeReaderPathRef.current)
+			checkReaderFileOnDisk(singleFile)
+	}
+	useEffect(() => {
+		if (singleFile === null || !watch) return
+		return watchFile(
+			singleFile,
+			() => checkSingleFileRef.current(),
+			(error) =>
+				setNavigatorSnapshot((current) => ({
+					...current,
+					diagnostics: [
+						...current.diagnostics,
+						{ phase: "watch", sequence: current.diagnostics.length, error },
+					],
+				})),
+		)
+	}, [singleFile, watch, watchFile])
+
 	// Stop the preview server on unmount so re-mounts (tests) and clean
 	// shutdowns don't leak a listening socket.
 	useEffect(() => {
@@ -973,13 +1046,16 @@ export const Browser = ({
 	// showing and never replaces feedback for a key the user just pressed; it also prints on quit.
 	// `noticeShowing` only runs the effect again; the effect decides from `noticeRef`.
 	const noticeShowing = notice !== null
+	// A Notice closes overlays, so it also waits until the warning at the start is read.
+	const launchWarningShowing = floatingOverlay.kind === "launch-warning"
 	useEffect(() => {
 		if (!updateNotice) return
 		if (updateNoticeSeenRef.current === updateNotice) return
 		if (noticeRef.current !== null) return
+		if (floatingOverlayRef.current.kind === "launch-warning") return
 		updateNoticeSeenRef.current = updateNotice
 		notify.info(updateNotice, { displayMs: updateNoticeDisplayMs })
-	}, [noticeShowing, updateNotice, updateNoticeDisplayMs])
+	}, [noticeShowing, launchWarningShowing, updateNotice, updateNoticeDisplayMs])
 
 	// The Notice about a change to the reader's file on disk (DESIGN.md §7.7). The change can come at
 	// any moment and a Notice closes overlays, so it waits while an overlay or the filter is open, and
@@ -1570,6 +1646,7 @@ export const Browser = ({
 	// keymap when-clauses like `haveFiles` and selection-index actions
 	// operate on what the user actually sees.
 	const ctx: BrowserCtx = {
+		singleFile: singleFile !== null,
 		files: displayedFiles,
 		hasSelected: selected != null,
 		hasReaderFile: renderedPath !== null,
@@ -1876,6 +1953,12 @@ export const Browser = ({
 		// A terminal without bracketed paste sends pasted text as keys, all in one read, so a `y`
 		// confirms only if it came in a later read than the `D` and no key follows it in its own.
 		const overlay = floatingOverlayRef.current
+		// The warning at the start closes with Enter or Escape; every other key waits for it.
+		if (overlay.kind === "launch-warning") {
+			key.preventDefault()
+			if (key.name === "return" || key.name === "escape") closeFloatingOverlay()
+			return
+		}
 		if (overlay.kind === "confirm-trash") {
 			key.preventDefault()
 			if (
@@ -2059,7 +2142,7 @@ export const Browser = ({
 	// See DESIGN.md §7.1.
 	const isNarrow = !canFitInline(width)
 	const sidebarInline = isNarrow ? sidebarActive : shown || sidebarActive
-	const readerVisible = isNarrow ? readerActive : true
+	const readerVisible = singleFile !== null || !isNarrow || readerActive
 	// Front matter and the markdown body both take this style, so they form one column.
 	const readerColumnStyle = {
 		width: "100%",
@@ -2148,63 +2231,65 @@ export const Browser = ({
 					backgroundColor: colors.background.raised.base,
 				}}
 			>
-				<Sidebar
-					root={root}
-					initialSelectedPath={initialSelectedPath}
-					policy={policy}
-					watch={watch}
-					order={browseOrder}
-					debounceMs={filterDebounceMs}
-					navigatorRef={navigatorRef}
-					snapshot={liveSnapshot}
-					filterInput={filterInput}
-					filterOpen={filterOpen}
-					onFilterInput={(next) => {
-						filterInputRef.current = next
-						setFilterInput(next)
-						navigator.selectIndex(0)
-					}}
-					onFilterEditingReady={(ready) => {
-						filterInputReadyRef.current = ready
-					}}
-					discoveryActive={discoveryActive}
-					rootLabel={rootLabel}
-					viewportHeight={height}
-					paneWidth={isNarrow ? width : sidebarWidth}
-					narrow={isNarrow}
-					active={sidebarActive}
-					visible={sidebarInline}
-					onSelectionChange={handleSelectionChange}
-					onSnapshot={(files) => {
-						setNavigatorSnapshot((current) => ({ ...current, files, scanning: true }))
-						setTimeout(() => {
-							const handle = navigatorRef.current
-							if (!handle) return
-							const next = handle.getSnapshot()
-							const target = takePendingRestoreTarget(next.filteredFiles)
-							if (target !== null) {
-								clearPendingSelection()
-								setNavigatorSnapshot(handle.selectPath(target))
-								return
-							}
-							setNavigatorSnapshot(next.error ? { ...next, scanning: false } : next)
-						}, 0)
-					}}
-					onSelectedFileInvalidated={(file) => invalidateSelectedReader(file)}
-					onDiagnostic={(diagnostic: Diagnostic) => {
-						const skipped = isSkippedDirectory(diagnostic)
-						setNavigatorSnapshot((current) => ({
-							...current,
-							scanning: skipped ? current.scanning : false,
-							diagnostics: [...current.diagnostics, diagnostic],
-							error: skipped ? current.error : diagnostic.error,
-						}))
-						setTimeout(() => {
-							const next = navigatorRef.current?.getSnapshot()
-							if (next) setNavigatorSnapshot(next)
-						}, 0)
-					}}
-				/>
+				{singleFile === null && (
+					<Sidebar
+						root={root}
+						initialSelectedPath={initialSelectedPath}
+						policy={policy}
+						watch={watch}
+						order={browseOrder}
+						debounceMs={filterDebounceMs}
+						navigatorRef={navigatorRef}
+						snapshot={liveSnapshot}
+						filterInput={filterInput}
+						filterOpen={filterOpen}
+						onFilterInput={(next) => {
+							filterInputRef.current = next
+							setFilterInput(next)
+							navigator.selectIndex(0)
+						}}
+						onFilterEditingReady={(ready) => {
+							filterInputReadyRef.current = ready
+						}}
+						discoveryActive={discoveryActive}
+						rootLabel={rootLabel}
+						viewportHeight={height}
+						paneWidth={isNarrow ? width : sidebarWidth}
+						narrow={isNarrow}
+						active={sidebarActive}
+						visible={sidebarInline}
+						onSelectionChange={handleSelectionChange}
+						onSnapshot={(files) => {
+							setNavigatorSnapshot((current) => ({ ...current, files, scanning: true }))
+							setTimeout(() => {
+								const handle = navigatorRef.current
+								if (!handle) return
+								const next = handle.getSnapshot()
+								const target = takePendingRestoreTarget(next.filteredFiles)
+								if (target !== null) {
+									clearPendingSelection()
+									setNavigatorSnapshot(handle.selectPath(target))
+									return
+								}
+								setNavigatorSnapshot(next.error ? { ...next, scanning: false } : next)
+							}, 0)
+						}}
+						onSelectedFileInvalidated={(file) => invalidateSelectedReader(file)}
+						onDiagnostic={(diagnostic: Diagnostic) => {
+							const skipped = isSkippedDirectory(diagnostic)
+							setNavigatorSnapshot((current) => ({
+								...current,
+								scanning: skipped ? current.scanning : false,
+								diagnostics: [...current.diagnostics, diagnostic],
+								error: skipped ? current.error : diagnostic.error,
+							}))
+							setTimeout(() => {
+								const next = navigatorRef.current?.getSnapshot()
+								if (next) setNavigatorSnapshot(next)
+							}, 0)
+						}}
+					/>
+				)}
 				{readerVisible && (
 					<box
 						style={{
@@ -2376,6 +2461,16 @@ export const Browser = ({
 					context={trashConfirm.target.relativePath}
 					message="This file will go to the trash."
 					hints="y move to trash  any other key cancels"
+					viewportWidth={width}
+					viewportHeight={height}
+				/>
+			)}
+			{launchWarningOpen && (
+				<ConfirmModal
+					title={launchWarningOpen.warning.title}
+					context={launchWarningOpen.warning.context}
+					message={launchWarningOpen.warning.message}
+					hints="enter or esc close"
 					viewportWidth={width}
 					viewportHeight={height}
 				/>

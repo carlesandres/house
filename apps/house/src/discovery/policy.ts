@@ -31,6 +31,12 @@ const extensionOf = (name: string): string => {
 	return dot === -1 ? "" : name.slice(dot).toLowerCase()
 }
 
+/** True when house reads files with the extension of the one at `path`. */
+export const hasAllowedExtension = (extensions: readonly string[]): ((path: string) => boolean) => {
+	const allowed = allowedExtensions(extensions)
+	return (path) => allowed.has(extensionOf(basename(path)))
+}
+
 /**
  * Says why the scanner would leave out the file at a path, an absolute path, or null when it
  * lists it (unless `.gitignore` hides it). Every part of the path counts, even above the root.

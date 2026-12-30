@@ -61,6 +61,15 @@ export const parseAndHandleFastExit = (
 		console.error("house: --filter requires text to filter by")
 		process.exit(2)
 	}
+	// The parser would read `--sidebar=off` as `--sidebar`, the opposite of what it says.
+	const options = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv
+	const sidebarValue = options.find((arg) => arg.startsWith("--sidebar="))
+	if (sidebarValue !== undefined) {
+		console.error(
+			`house: --sidebar takes no value (got "${sidebarValue}"); without it, house open <file> shows the file on its own`,
+		)
+		process.exit(2)
+	}
 	if (args.wrapConflict) {
 		console.error("house: --wrap and --no-wrap cannot be used together")
 		process.exit(2)

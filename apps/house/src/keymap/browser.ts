@@ -8,6 +8,9 @@ import type { KeyBinding } from "./keymap.ts"
 export type BrowserFocus = "sidebar" | "reader"
 
 export interface BrowserCtx {
+	/** True in single-file mode (`house open <file>`): no sidebar, so nothing that needs one or acts
+	 *  on other files, and the reader always has the keyboard (DESIGN.md §7.4). */
+	readonly singleFile: boolean
 	readonly files: readonly FileRecord[]
 	/** True iff `files[selectedIndex]` resolves to an entry. The honest
 	 *  predicate for File-group actions (`O`, `E`, `[`, `]`): with debounced
@@ -88,7 +91,9 @@ const haveFiles = (c: BrowserCtx) => c.files.length > 0
 const hasSelected = (c: BrowserCtx) => c.hasSelected
 const hasReaderFile = (c: BrowserCtx) => c.hasReaderFile
 
-const inSidebar = (c: BrowserCtx) => c.focus === "sidebar"
+/** Folder mode: there is a sidebar, and files besides the Reader File. */
+const folderMode = (c: BrowserCtx) => !c.singleFile
+const inSidebar = (c: BrowserCtx) => folderMode(c) && c.focus === "sidebar"
 const filterClosed = (c: BrowserCtx) => !c.filterOpen
 const paletteClosed = (c: BrowserCtx) => !c.paletteOpen
 const inReader = (c: BrowserCtx) => c.focus === "reader"
@@ -96,7 +101,8 @@ const inSidebarWithFiles = (c: BrowserCtx) => inSidebar(c) && haveFiles(c)
 /** Reader-only sibling-step gate: needs a current selection plus a sibling
  *  to step to. `hasSelected` implies `files.length >= 1`, so `>= 2` is the
  *  meaningful extra condition. */
-const inReaderWithSibling = (c: BrowserCtx) => inReader(c) && hasSelected(c) && c.files.length >= 2
+const inReaderWithSibling = (c: BrowserCtx) =>
+	folderMode(c) && inReader(c) && hasSelected(c) && c.files.length >= 2
 
 export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 	// Global
@@ -130,6 +136,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "Global",
 		description: "Toggle focus (sidebar ↔ reader)",
 		keys: ["tab"],
+		when: folderMode,
 		run: (c) => {
 			if (c.focus === "reader" && c.restoreFilterOnSidebarFocus) {
 				c.openFilter()
@@ -143,6 +150,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "Global",
 		description: "Toggle sidebar visibility",
 		keys: ["s"],
+		when: folderMode,
 		run: (c) => c.toggleShown(),
 	},
 	{
@@ -153,7 +161,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		// Fires from anywhere except inside an already-open filter. `openFilter`
 		// itself force-opens the sidebar and moves focus there, so the binding
 		// no longer needs to gate on focus or sidebar visibility.
-		when: filterClosed,
+		when: (c) => folderMode(c) && filterClosed(c),
 		run: (c) => c.openFilter(),
 	},
 	{
@@ -170,7 +178,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		// filter input without colliding with the typed character; ctrl+u
 		// is deliberately left to its reader/sidebar half-page-up role to
 		// avoid overload.
-		when: filterClosed,
+		when: (c) => folderMode(c) && filterClosed(c),
 		run: (c) => c.clearAndOpenFilter(),
 	},
 	{
@@ -178,6 +186,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "Sidebar",
 		description: "Show / hide hidden and gitignored files",
 		keys: ["shift+a"],
+		when: folderMode,
 		// Selection-preservation logic lives in Browser.tsx — see the
 		// `pendingSelectionPath` ref. The toggle itself is session-only and
 		// does not write back to the TOML config.
@@ -202,6 +211,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "Global",
 		description: "Toggle file order (recent / tree)",
 		keys: ["o"],
+		when: folderMode,
 		run: (c) => c.cycleOrder(),
 	},
 	{
@@ -334,6 +344,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "File",
 		description: "New file at discovery root",
 		keys: ["shift+n"],
+		when: folderMode,
 		run: (c) => c.openNewFilePrompt(),
 	},
 	{
@@ -341,7 +352,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "File",
 		description: "Rename selected file",
 		keys: ["shift+r"],
-		when: hasSelected,
+		when: (c) => folderMode(c) && hasSelected(c),
 		run: (c) => c.openRenamePrompt(),
 	},
 	{
@@ -351,7 +362,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "File",
 		description: "Move to trash",
 		keys: ["shift+d"],
-		when: (c) => (inReader(c) ? hasReaderFile(c) : hasSelected(c)),
+		when: (c) => folderMode(c) && (inReader(c) ? hasReaderFile(c) : hasSelected(c)),
 		run: (c) => c.openTrashConfirm(),
 	},
 	{
@@ -380,7 +391,7 @@ export const browserBindings: readonly KeyBinding<BrowserCtx>[] = [
 		group: "Reader",
 		description: "Back to sidebar",
 		keys: ["escape", "left", "h"],
-		when: inReader,
+		when: (c) => folderMode(c) && inReader(c),
 		run: (c) => c.setFocus("sidebar"),
 	},
 ]

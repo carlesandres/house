@@ -146,6 +146,7 @@ describe("dispatch — when-gating", () => {
 describe("browserBindings — discovery.toggleAll", () => {
 	const noop = () => {}
 	const stubCtx = (overrides: Partial<BrowserCtx> = {}): BrowserCtx => ({
+		singleFile: false,
 		files: [],
 		hasSelected: false,
 		hasReaderFile: false,

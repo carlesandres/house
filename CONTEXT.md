@@ -52,12 +52,20 @@ The explicit command that commits the selected File Identity for focused reading
 Sidebar according to the `autoHideSidebar` Option; selection changes only update the Reader preview.
 _Avoid_: Select file, preview file
 
+**Single-file mode**:
+How house runs after `house open <file>`: only the Reader, showing that one file, with no **Sidebar** and no **File Navigator**, so nothing is scanned. The actions that need a Sidebar or act on other files are not there. Chosen at launch.
+_Avoid_: File mode, reader mode, file-target mode
+
+**Folder mode**:
+How house runs with no command, after `house open <folder>`, and after `house open <file> --sidebar`: the **Sidebar** and the Reader, over a **Discovery Root**. Chosen at launch.
+_Avoid_: Browser mode, sidebar mode
+
 **Open command**:
-`house open <file>`: starts house with that file as the **Initial Selection**. It is not **Open file**: it doesn't hide the **Sidebar** or move focus.
+`house open <file|folder>`. With a file, it starts **Single-file mode** on that file; with a file and `--sidebar`, **Folder mode** with that file as the **Initial Selection**; with a folder, **Folder mode** over it. It is not **Open file**: it doesn't hide the **Sidebar** or move focus.
 _Avoid_: Open file (for the command line)
 
 **Initial Selection**:
-The file the **File Navigator** selects at launch once its scan lists it, even when other files rank ahead of it; set only by the **Open command**.
+The file the **File Navigator** selects at launch once its scan lists it, even when other files rank ahead of it; set only by the **Open command** with `--sidebar`.
 
 **New file**:
 The command that prompts for a name, creates an empty markdown file at the Discovery Root, waits for File Navigator membership, selects it, and opens it in the same editor as `E` (`$VISUAL`, `$EDITOR`, or an installed fallback).
@@ -115,6 +123,8 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
   Strategy**.
 - **Open file** acts on the selected **File Identity**; navigation may change that selection without
   invoking **Open file**.
+- **Single-file mode** has a **Reader File** but no **File Navigator**, **Sidebar**, **Discovery Root** or **Browse Order**; **New file**, **Rename** and **Move to trash** belong to **Folder mode**.
+- In **Folder mode**, the **Open command** may widen the **Discovery Policy** for the session so the **Initial Selection** is listed, never add it to the **Sidebar** another way.
 - **New file** creates an empty markdown file at the **Discovery Root**; the **File Navigator** admits it as a
   **File Identity** before it can be selected and opened in the editor.
 - **Rename** replaces one **File Identity** with another in the same parent directory; it is not a **Move**.
@@ -150,6 +160,7 @@ _Avoid_: Toast, hint (footer hints are keymap hints)
 - “New note” was used for creating a markdown file there; resolved: the action is **New file**.
 - “Rename” was used loosely for path changes; resolved: **Rename** is basename-only; changing parent path is **Move** (out of scope).
 - “Current selection” was conflated with the file an open prompt will act on; resolved: that frozen file is the **Action Target**.
+- “File-target mode” named the old split between a file view and the Browser; resolved: there is one Browser, in **Single-file mode** or **Folder mode**.
 - “Footer notice”, “toast” and “status message” were used for the footer's self-clearing messages; resolved: each is a
   **Notice** of one kind (**Success**, **Error** or **Info**). “Confirmation” stays reserved for the dialog that asks
   before **Move to trash**.
