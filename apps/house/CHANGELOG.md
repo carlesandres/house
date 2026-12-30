@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0
+
+### Minor Changes
+
+- Every command now has a short help of its own: `house open --help`, `house serve --help` and `house upgrade --help` each say what the command does, how to run it, the options it takes and an example, and `house open --help` also shows how to open a file in a new Rex or tmux pane. Only `house --help` still prints everything, and it now says that each command has its own help. Started without a terminal, for example from a script or with its output redirected, house no longer keeps running and writes control codes: it says on stderr that it needs a terminal, shows how to open the file in a new pane, and exits with code 1. A bad option still gets its own error first.
+- Breaking: house no longer reads its settings from environment variables. `HOUSE_THEME`, `HOUSE_TONE`, `HOUSE_WIDTH`, `HOUSE_WRAP`, `HOUSE_ALIGN`, `HOUSE_AUTO_HIDE_SIDEBAR`, `HOUSE_EXTENSIONS`, `HOUSE_SHOW`, `HOUSE_FOCUS`, `HOUSE_DEFAULT_ROOT` and `HOUSE_ORDER` are now ignored. Set these options in the config file instead (`house --config-path` prints where it is), or with the matching flags (`--theme`, `--tone`, `--width`, `--wrap` / `--no-wrap`, `--align`, `--auto-hide-sidebar` / `--no-auto-hide-sidebar`, `--ext`, `--show`, `--focus`, `--order`); `defaultRoot` is set only in the config file. Flags win over the config file.
+- Breaking: the `recently-modified` file order is now called `recent`. It still lists the most recently modified files first, and it is still the default. If you set it yourself, replace `recently-modified` with `recent` in your config file (`order = "recent"`) and in `--order`; the old name is now rejected as an invalid value.
+- `house open <file>` now opens the file on its own, in single-file mode: only the document, with no sidebar and no scan of the folder around it, so it fits a narrow pane beside other work. Any Markdown file opens this way, even a hidden one, one git ignores, or one in `node_modules`. `house open <file> --sidebar` keeps what `house open <file>` did before: the sidebar, with the file selected; for a hidden or git-ignored file it now opens too, listing files of that kind until you quit, and says so in a window at the start. With a file and no `--sidebar`, `--order`, `--focus`, `--show` and `--auto-hide-sidebar` / `--no-auto-hide-sidebar` are errors that suggest `--sidebar`.
+
+### Patch Changes
+
+- `house serve <file> --root <dir>` now refuses a folder that doesn't contain the file, instead of quietly loading images and videos from the file's own folder. It says which, on stderr, and exits with code 2 before the server starts. The same goes for a `--root` folder that doesn't exist or isn't a folder, and for `--root` with no folder, which used to be ignored, or with an empty one, which used to serve the working directory. A file inside the folder once symbolic links are followed, such as through `/tmp` on macOS or a linked file that points into the folder, is now served with that folder, and its images load.
+
 ## 0.18.1
 
 ### Patch Changes
