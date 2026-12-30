@@ -54,7 +54,7 @@ describe("loadConfig", () => {
 			wrap: false,
 			show: [],
 			focus: "sidebar",
-			order: "recently-modified",
+			order: "recent",
 			align: "left",
 		})
 	})
@@ -196,7 +196,7 @@ describe("loadConfig", () => {
 	test("theme, tone, focus, defaultRoot, and order resolve from file, env, and CLI by precedence", async () => {
 		await writeFile(
 			cfgPath,
-			'theme = "nord"\ntone = "light"\nfocus = "reader"\ndefaultRoot = "git"\norder = "recently-modified"\n',
+			'theme = "nord"\ntone = "light"\nfocus = "reader"\ndefaultRoot = "git"\norder = "recent"\n',
 		)
 		const cfg = await run(
 			loadConfig({
@@ -213,7 +213,7 @@ describe("loadConfig", () => {
 					theme: "opencode",
 					tone: "light",
 					focus: "sidebar",
-					order: "recently-modified",
+					order: "recent",
 				},
 			}),
 		)
@@ -221,20 +221,20 @@ describe("loadConfig", () => {
 		expect(cfg.tone).toBe("light")
 		expect(cfg.focus).toBe("sidebar")
 		expect(cfg.defaultRoot).toBe("cwd")
-		expect(cfg.order).toBe("recently-modified")
+		expect(cfg.order).toBe("recent")
 	})
 
 	test("file values win over defaults when env and CLI are unset", async () => {
 		await writeFile(
 			cfgPath,
-			'theme = "nord"\ntone = "light"\nfocus = "reader"\ndefaultRoot = "git"\norder = "recently-modified"\n',
+			'theme = "nord"\ntone = "light"\nfocus = "reader"\ndefaultRoot = "git"\norder = "recent"\n',
 		)
 		const cfg = await run(loadConfig({ filePath: cfgPath, env: {} }))
 		expect(cfg.theme).toBe("nord")
 		expect(cfg.tone).toBe("light")
 		expect(cfg.focus).toBe("reader")
 		expect(cfg.defaultRoot).toBe("git")
-		expect(cfg.order).toBe("recently-modified")
+		expect(cfg.order).toBe("recent")
 	})
 
 	test("rejects unknown theme, tone, focus, and order from env", async () => {
@@ -259,6 +259,10 @@ describe("loadConfig", () => {
 		expect(await loadMessage({ filePath: cfgPath, env: {} })).toMatch(/invalid value for focus/)
 
 		await writeFile(cfgPath, 'order = "dirs-first"\n')
+		expect(await loadMessage({ filePath: cfgPath, env: {} })).toMatch(/invalid value for order/)
+
+		// The old name of the recent order has no alias.
+		await writeFile(cfgPath, 'order = "recently-modified"\n')
 		expect(await loadMessage({ filePath: cfgPath, env: {} })).toMatch(/invalid value for order/)
 	})
 

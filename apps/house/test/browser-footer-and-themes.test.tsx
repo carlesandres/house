@@ -214,7 +214,7 @@ describe("Browser — footer", () => {
 			setup = await renderBrowser(
 				<Browser
 					root={root}
-					order="recently-modified"
+					order="recent"
 					readFile={makeReader({})}
 					onQuit={() => {}}
 					disableNoticeAutoClear
@@ -226,9 +226,9 @@ describe("Browser — footer", () => {
 		await waitForFrame(rowsAre(recent))
 		for (const [order, rows] of [
 			["tree", tree],
-			["recently-modified", recent],
+			["recent", recent],
 			["tree", tree],
-			["recently-modified", recent],
+			["recent", recent],
 		] as const) {
 			await runPaletteCommand("toggle file order")
 			const frame = await waitForFrame(
@@ -277,12 +277,12 @@ describe("Browser — footer", () => {
 		const readConfig = () => (existsSync(configPath) ? readFileSync(configPath, "utf8") : null)
 		const configBefore = readConfig()
 
-		// From the sidebar: tree (a, b, c) → recently modified (c, a, b).
+		// From the sidebar: tree (a, b, c) → recent (c, a, b).
 		await act(async () => {
 			setup!.mockInput.pressKey("o")
 		})
 		const recentFrame = await waitForFrame(
-			(frame) => frame.includes("order: recently-modified") && rowsAre(recent)(frame),
+			(frame) => frame.includes("order: recent") && rowsAre(recent)(frame),
 		)
 		expect(sidebarRows(recentFrame)).toEqual(recent)
 		expect(readerTitleContains(recentFrame, "b.md")).toBe(true)

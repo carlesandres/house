@@ -353,7 +353,7 @@ export const loadConfig = (
 				new Error(`defaultRoot: expected one of cwd, git, got ${JSON.stringify(defaultRoot)}`),
 			)
 		}
-		if (order !== "tree" && order !== "recently-modified") {
+		if (order !== "tree" && order !== "recent") {
 			return yield* Effect.fail(
 				new Error(
 					`order: expected one of ${FILE_NAVIGATOR_ORDERS.join(", ")}, got ${JSON.stringify(order)}`,

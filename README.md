@@ -113,7 +113,7 @@ Press `O` in the TUI, choose **Open in browser** from the command palette, or ru
 | `--no-auto-hide-sidebar` | off           | Keep the sidebar visible after explicitly opening a file                                                     |
 | `--show <list>`      | `""`              | Reveal normally-skipped entries; comma-separated subset of `hidden`, `gitignored`. Use `--show ""` to clear. |
 | `--focus <mode>`     | `sidebar`         | Startup focus: `sidebar`, `reader`, or `filter`. `filter` opens the sidebar filter prompt immediately.       |
-| `--order <mode>`     | `recently-modified` | File Navigator browse order when the filter is empty: `tree` or `recently-modified`.                      |
+| `--order <mode>`     | `recent`          | File Navigator browse order when the filter is empty: `tree` or `recent`.                                    |
 | `--port <N>`         | OS-assigned       | Port for `house serve`                                                                                       |
 | `--root <dir>`       | the file's folder | `house serve` only: the folder its preview may load images and videos from                                   |
 | `--ext <list>`       | none              | Include extra file extensions (comma-separated)                                                               |
@@ -144,7 +144,7 @@ autoHideSidebar = true
 show  = ["hidden", "gitignored"]
 focus = "sidebar"
 defaultRoot = "cwd" # or "git"
-order = "recently-modified" # or "tree"
+order = "recent" # or "tree"
 ```
 
 Supported keys: `theme`, `tone`, `extensions`, `width`, `wrap`, `align`, `autoHideSidebar`, `show`, `focus`, `defaultRoot`, `order`.
@@ -156,7 +156,7 @@ Precedence, highest to lowest:
 1. CLI flags (`--theme`, `--tone`, `--ext`, `--width`, `--wrap`, `--no-wrap`, `--align`, `--auto-hide-sidebar`, `--no-auto-hide-sidebar`, `--show`, `--focus`, `--order`, and the folder `house open <folder>` names)
 2. Env vars (`HOUSE_THEME`, `HOUSE_TONE`, `HOUSE_EXTENSIONS`, `HOUSE_WIDTH`, `HOUSE_WRAP`, `HOUSE_ALIGN`, `HOUSE_AUTO_HIDE_SIDEBAR`, `HOUSE_SHOW`, `HOUSE_FOCUS`, `HOUSE_DEFAULT_ROOT`, `HOUSE_ORDER`)
 3. Config file
-4. Built-in defaults (`opencode` / `dark` / `extensions = []` / `width = 80` / `wrap = false` / `align = "left"` / `autoHideSidebar = true` / `show = []` / `focus = "sidebar"` / `defaultRoot = "cwd"` / `order = "recently-modified"`)
+4. Built-in defaults (`opencode` / `dark` / `extensions = []` / `width = 80` / `wrap = false` / `align = "left"` / `autoHideSidebar = true` / `show = []` / `focus = "sidebar"` / `defaultRoot = "cwd"` / `order = "recent"`)
 
 `HOUSE_SHOW` takes a comma-separated list (`HOUSE_SHOW=hidden,gitignored`). For `show` specifically, each source completely replaces the next — categories don't merge across layers. Press `shift+a` in the TUI to round-trip between the configured set and the full vocabulary without editing config.
 
@@ -169,7 +169,7 @@ the command palette, or a matching filter Return. Selection movement still previ
 hiding it. Press `s` or `/` to bring the sidebar back. Set the option to `false` to retain the
 two-pane view after Open file.
 
-`order` is the File Navigator browse order when no filter query is active. `recently-modified` (default) lists the most recently updated files first, using filesystem modification time, then tree order for ties. `tree` lists files before directories, alphabetically within each group, so current-directory files appear before nested subtrees. An active filter still ranks by relevance first. Press `o` in the TUI to switch the order for the current session without editing config; the selected file stays selected.
+`order` is the File Navigator browse order when no filter query is active. `recent` (default) lists the most recently updated files first, using filesystem modification time, then tree order for ties. `tree` lists files before directories, alphabetically within each group, so current-directory files appear before nested subtrees. An active filter still ranks by relevance first. Press `o` in the TUI to switch the order for the current session without editing config; the selected file stays selected.
 
 The file is optional — a missing file is fine. Invalid keys, unknown themes, invalid `defaultRoot`, or malformed TOML fail loudly with a one-line error. Per-project config (`.house/config.toml`) and additional keys are deferred.
 

@@ -323,7 +323,7 @@ least:
 The public `order` prop accepts out-of-the-box names or a custom strategy object:
 
 ```ts
-type FileOrder = "tree" | "recently-modified" | FileOrderStrategy
+type FileOrder = "tree" | "recent" | FileOrderStrategy
 ```
 
 Omitting `order` selects `"tree"`. The caller chooses the active order and owns any picker, keybinding,
@@ -339,7 +339,7 @@ considers names equivalent. Consumers may construct a tree strategy with a pinne
 Callers may supply additional named strategy objects. The File Navigator copies before sorting,
 applies deterministic final tie-breaking, and retains selection by stable identity when order changes.
 
-The built-in recently modified strategy is defined as:
+The built-in `recent` strategy is defined as:
 
 1. Filesystem `mtimeMs` descending.
 2. Structural tree order.

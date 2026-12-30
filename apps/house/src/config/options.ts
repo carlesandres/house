@@ -1,7 +1,7 @@
 import { themeDefinitions } from "@carlesandres/tui-kit"
 import { defineOptions } from "@house/options"
 
-export const FILE_NAVIGATOR_ORDERS = ["tree", "recently-modified"] as const
+export const FILE_NAVIGATOR_ORDERS = ["tree", "recent"] as const
 export type FileNavigatorOrder = (typeof FILE_NAVIGATOR_ORDERS)[number]
 
 /** Where the reader column sits in its pane when wrapping is enabled. `a` steps through these. */
@@ -63,7 +63,7 @@ export const houseOptions = defineOptions({
 	},
 	order: {
 		type: "string",
-		default: "recently-modified",
+		default: "recent",
 		choices: FILE_NAVIGATOR_ORDERS,
 		// Session-only for now: startup still comes from CLI/env/file; changing it
 		// mid-session does not write the config file.

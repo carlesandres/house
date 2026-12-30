@@ -156,7 +156,7 @@ export const DiscoverShell = ({
 	initialAlign,
 	initialAutoHideSidebar,
 	startupFocus,
-	order = "recently-modified",
+	order = "recent",
 }: DiscoverShellProps) => {
 	const updateNotice = useUpdateNotice()
 	const [show, setShow] = useState<readonly ShowCategory[]>(initialShow)
