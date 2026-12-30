@@ -1,6 +1,6 @@
 import pkg from "../../package.json" with { type: "json" }
 import { defaultConfigPath } from "../config/load.ts"
-import { openUsage, parseArgv, type ParsedArgs, usage } from "./argv.ts"
+import { commandHelp, parseArgv, type ParsedArgs, usage } from "./argv.ts"
 import { type CommandInvocation, existingKind, findCommand, isCommandName } from "./commands.ts"
 import { isProgramCommand } from "./run-command.ts"
 
@@ -36,7 +36,8 @@ export const parseAndHandleFastExit = (
 		process.exit(2)
 	}
 	if (args.help) {
-		console.log(first === "open" ? openUsage : usage)
+		// A command's own help, and the full help without one or after a word that names none.
+		console.log(isCommandName(first) ? commandHelp[first] : usage)
 		process.exit(0)
 	}
 	const command = findCommand(args)

@@ -1,6 +1,30 @@
 import { describe, expect, test } from "bun:test"
-import { openUsage, usage } from "../src/cli/argv.ts"
-import { findCommand } from "../src/cli/commands.ts"
+import { fileURLToPath } from "node:url"
+import { commandHelp, openUsage, usage } from "../src/cli/argv.ts"
+import { commandNames, findCommand, flagsOfCommand } from "../src/cli/commands.ts"
+
+const entry = fileURLToPath(new URL("../src/index.tsx", import.meta.url))
+const TEST_TIMEOUT_MS = 30_000
+
+/** Runs house with no terminal, as a script does. */
+const runHouse = async (...args: string[]) => {
+	const child = Bun.spawn([process.execPath, entry, ...args], {
+		env: { ...process.env, NO_UPDATE_NOTIFIER: "1" },
+		stdin: "ignore",
+		stdout: "pipe",
+		stderr: "pipe",
+	})
+	const exitCode = await child.exited
+	return {
+		exitCode,
+		stdout: await new Response(child.stdout).text(),
+		stderr: await new Response(child.stderr).text(),
+	}
+}
+
+/** The long flags of a help text's option lines, in order. */
+const flagsOf = (text: string): string[] =>
+	optionLines(text).flatMap((line) => line.match(/^ {2}(?:-\w, )?(--[\w-]+)/)?.[1] ?? [])
 
 /** The option lines of a help text: each starts with a flag, and its continuation lines follow. */
 const optionLines = (text: string): string[] => {
@@ -43,7 +67,7 @@ describe("house open --help", () => {
 		const lines = optionLines(openUsage)
 		const full = optionLines(usage)
 		for (const line of lines) expect(full).toContain(line)
-		const flags = lines.flatMap((line) => line.match(/^ {2}(?:-\w, )?(--[\w-]+)/)?.[1] ?? [])
+		const flags = flagsOf(openUsage)
 		expect([...flags].sort()).toEqual(
 			[
 				"--theme",
@@ -82,11 +106,47 @@ describe("house open --help", () => {
 	})
 })
 
+describe("house <command> --help", () => {
+	// Goes through the table of commands, so a command added without its own help fails here.
+	for (const name of commandNames) {
+		test(
+			`house ${name} --help prints ${name}'s own help, with exactly the options it takes`,
+			async () => {
+				const help = commandHelp[name]
+				expect(await runHouse(name, "--help")).toEqual({
+					exitCode: 0,
+					stdout: `${help}\n`,
+					stderr: "",
+				})
+				expect(help).not.toBe(usage)
+				expect(help.split("\n").length).toBeLessThan(usage.split("\n").length)
+				expect(help).toStartWith(`usage:\n  house ${name}`)
+				expect(help).toEndWith("\n\nhouse --help lists the other commands, all options and the config file.")
+				expect(flagsOf(help).sort()).toEqual([...flagsOfCommand(name), "--help"].sort())
+				const full = optionLines(usage)
+				for (const line of optionLines(help)) expect(full).toContain(line)
+			},
+			TEST_TIMEOUT_MS,
+		)
+	}
+})
+
 describe("house --help", () => {
-	test("keeps the full help and points to house open --help", () => {
+	test("keeps the full help and says that every command has its own", () => {
 		for (const heading of ["commands:", "options:", "examples:", "configuration:"])
 			expect(usage).toContain(`\n${heading}\n`)
-		expect(usage).toContain("house open --help")
+		expect(usage).toContain("every command has its own help: house <command> --help")
+		expect(usage).toContain("house open --help shows how to open a file or a folder")
 		expect(usage).toContain("--port <N>")
 	})
+
+	for (const args of [["--help"], ["docs", "--help"], ["--help", "README.md"]]) {
+		test(
+			`house ${args.join(" ")} prints the full help`,
+			async () => {
+				expect(await runHouse(...args)).toEqual({ exitCode: 0, stdout: `${usage}\n`, stderr: "" })
+			},
+			TEST_TIMEOUT_MS,
+		)
+	}
 })

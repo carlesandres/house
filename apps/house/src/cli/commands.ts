@@ -95,6 +95,12 @@ type InvocationOf<S> = S extends { readonly name: infer N; readonly folder: obje
 			? { readonly name: N }
 			: never
 
+/** The name of a command house defines. */
+export type CommandName = (typeof commandSpecs)[number]["name"]
+
+/** Every command house defines, in `--help`'s order. */
+export const commandNames: readonly CommandName[] = commandSpecs.map(({ name }) => name)
+
 /** A command line that names a command and gives it what it takes: its file or folder, as typed,
  *  if any. `sidebar` says whether `house open <file>` shows the folder around it. */
 export type CommandInvocation = InvocationOf<(typeof commandSpecs)[number]>
@@ -115,6 +121,9 @@ const commandUsage = (spec: CommandSpec): string => {
 
 /** `--help`'s usage lines for the commands. */
 export const commandUsageLines = commandSpecs.map(commandUsage)
+
+/** The usage line of one command, as `--help` shows it. */
+export const usageOf = (name: CommandName): string => commandUsage(findSpec(name)!)
 
 /** `--help`'s list of commands, one per line, with what each does. */
 export const commandSummaryLines = commandSpecs.map(
@@ -154,7 +163,11 @@ const acceptedFlags = (spec: CommandSpec): Set<string> =>
 		: new Set()
 
 /** True when `name` names a command house defines. */
-export const isCommandName = (name: string | undefined): boolean => findSpec(name) !== undefined
+export const isCommandName = (name: string | undefined): name is CommandName =>
+	findSpec(name) !== undefined
+
+/** Every flag `name` takes, with a file or with a folder, in the table's order. */
+export const flagsOfCommand = (name: CommandName): string[] => [...acceptedFlags(findSpec(name)!)]
 
 /** What `path` names, for hints that suggest `house open`: a file, a folder, or neither. */
 export const existingKind = (path: string): "file" | "folder" | null => {
