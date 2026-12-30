@@ -42,6 +42,10 @@ async function launchHouse(
 		args: [
 			"run",
 			HOUSE_ENTRY,
+			"--theme",
+			"opencode",
+			"--tone",
+			"dark",
 			"--focus=sidebar",
 			"open",
 			cwd,
@@ -51,8 +55,6 @@ async function launchHouse(
 		rows: 24,
 		env: {
 			...process.env,
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
 			...options.env,
 		},
 	})

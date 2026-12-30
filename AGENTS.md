@@ -21,6 +21,7 @@
 - A PR that changes app code needs before and after pictures, or a `No visual change: <reason>` line.
 - If the PR is `BEHIND`, merge `origin/main` into the branch; don't rebase.
 - Never push to `changeset-release/main`: a workflow rebuilds it.
+- Never stack PRs: branch from `main` and target `main`. If work depends on an open PR, add it to that PR or wait for it to merge.
 
 ## Issues
 

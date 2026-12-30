@@ -2,7 +2,7 @@
  * PTY-backed regression: the sidebar's selection background must extend
  * across the full row, covering both the basename span and the dim parent
  * span. A row shows its parent while a filter is applied (and in
- * recently-modified order when names repeat). Two-span rendering raises
+ * recent order when names repeat). Two-span rendering raises
  * the risk that the row-level bg fails to propagate to one of the children;
  * this test catches that by filtering the terminal output by SGR background
  * color and asserting both pieces of the row are painted.
@@ -48,13 +48,11 @@ function makeFixture(): string {
 async function launchHouse(cwd: string, extraArgs: readonly string[] = []): Promise<Session> {
 	const session = await launchTerminal({
 		command: process.execPath,
-		args: ["run", HOUSE_ENTRY, ...extraArgs, "open", cwd],
+		args: ["run", HOUSE_ENTRY, "--theme", "opencode", "--tone", "dark", ...extraArgs, "open", cwd],
 		cols: 80,
 		rows: 24,
 		env: {
 			...process.env,
-			HOUSE_THEME: "opencode",
-			HOUSE_TONE: "dark",
 		},
 	})
 	sessions.push(session)

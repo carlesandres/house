@@ -973,7 +973,7 @@ describe("FileNavigator headings", () => {
 		])
 	})
 
-	test("recently-modified order groups files by day and names only repeated files' folders", async () => {
+	test("recent order groups files by day and names only repeated files' folders", async () => {
 		const directory = await writeFilesOnDays({
 			"today.md": 0,
 			"work/todo.md": 1,
@@ -981,7 +981,7 @@ describe("FileNavigator headings", () => {
 			"week.md": 6,
 			"old/archive.md": 7,
 		})
-		await mount(directory, { order: "recently-modified" })
+		await mount(directory, { order: "recent" })
 		await waitForRows([
 			"Today",
 			"  today.md",
@@ -997,7 +997,7 @@ describe("FileNavigator headings", () => {
 
 	test("shows no headings and the usual rows while a filter is applied", async () => {
 		const directory = await writeFilesOnDays({ "README.md": 0, "docs/guide.md": 2 })
-		for (const order of ["tree", "recently-modified"] as const) {
+		for (const order of ["tree", "recent"] as const) {
 			await mount(directory, { order, query: "guide" })
 			await waitForRows(["guide.md docs"])
 			await act(async () => setup!.renderer.destroy())
@@ -1067,9 +1067,9 @@ describe("FileNavigator headings", () => {
 		const recorder = new TestRecorder(setup!.renderer)
 		recorder.rec()
 		for (const [order, rows] of [
-			["recently-modified", recent],
+			["recent", recent],
 			["tree", tree],
-			["recently-modified", recent],
+			["recent", recent],
 			["tree", tree],
 		] as const) {
 			await act(async () => setOrder!(order))
@@ -1113,10 +1113,9 @@ describe("fileHeadings", () => {
 			else process.env.TZ = previous
 		}
 	}
-	const dayOf = (now: Date, at: Date) =>
-		fileHeadings("recently-modified", now)!(file("x.md", at.getTime()))
+	const dayOf = (now: Date, at: Date) => fileHeadings("recent", now)!(file("x.md", at.getTime()))
 
-	test("recently-modified order: local calendar days around midnight, not 24-hour periods", () => {
+	test("recent order: local calendar days around midnight, not 24-hour periods", () => {
 		inZone("America/New_York", () => {
 			const now = new Date(2026, 5, 10, 0, 5)
 			expect(dayOf(now, new Date(2026, 5, 11, 9, 0))).toBe("Today")
@@ -1132,7 +1131,7 @@ describe("fileHeadings", () => {
 		})
 	})
 
-	test("recently-modified order: days stay calendar days across a daylight saving change", () => {
+	test("recent order: days stay calendar days across a daylight saving change", () => {
 		inZone("Europe/Madrid", () => {
 			// 29 March 2026 has 23 hours, 25 October 2026 has 25.
 			const afterSpring = new Date(2026, 2, 30, 0, 30)

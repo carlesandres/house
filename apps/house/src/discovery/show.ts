@@ -4,9 +4,8 @@
  * Each name identifies a class of entries that the walker normally skips and
  * that the user can opt into showing. The set is intentionally an open vocab:
  * adding a future category (e.g. `"build-artifacts"`) means one entry here,
- * one branch in `walk`, and no churn in the CLI/config surface — `--show`,
- * `HOUSE_SHOW`, and TOML `show = [...]` all carry whatever names live in this
- * tuple.
+ * one branch in `walk`, and no churn in the CLI/config surface — `--show`
+ * and TOML `show = [...]` both carry whatever names live in this tuple.
  */
 export const SHOW_CATEGORIES = ["hidden", "gitignored"] as const
 

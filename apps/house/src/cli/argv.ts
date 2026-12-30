@@ -21,13 +21,13 @@ export interface ParsedArgs {
 	readonly tone: string | null
 	/** Value of `--width <N>`, or null. Validated by the boot layer (must be a positive integer). */
 	readonly width: string | null
-	/** Startup reader wrap override. Null means config/env/default decides. */
+	/** Startup reader wrap override. Null means config/default decides. */
 	readonly wrap: boolean | null
 	/** True when both `--wrap` and `--no-wrap` were passed. */
 	readonly wrapConflict: boolean
 	/** Value of `--align <mode>` (`left`, `center`), or null. Validated by the boot layer. */
 	readonly align: string | null
-	/** Startup Open-file sidebar auto-hide override. Null means config/env/default decides. */
+	/** Startup Open-file sidebar auto-hide override. Null means config/default decides. */
 	readonly autoHideSidebar: boolean | null
 	/** True when both auto-hide sidebar flags were passed. */
 	readonly autoHideSidebarConflict: boolean
@@ -52,7 +52,7 @@ export interface ParsedArgs {
 	/** Value of `--focus <mode>` (`sidebar`, `reader`, `filter`), or null.
 	 *  Validated by the boot layer. */
 	readonly focus: string | null
-	/** Value of `--order <mode>` (`tree`, `recently-modified`), or null.
+	/** Value of `--order <mode>` (`tree`, `recent`), or null.
 	 *  Validated by the boot layer. */
 	readonly order: string | null
 	/** Raw value of `--show <list>`, or null if the flag wasn't passed.
@@ -217,7 +217,7 @@ const optionsHelp = `  --filter <text> start with the sidebar filtered by a file
   --show <list>  reveal normally-skipped entries; comma-separated subset of:
                    hidden, gitignored. Use --show "" to clear.
   --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)
-  --order <mode> browse order: tree or recently-modified (default: recently-modified)
+  --order <mode> browse order: tree or recent (default: recent)
   --port <N>     port for house serve (default: OS-assigned)
   --root <dir>   house serve only: folder the preview may load images and videos from
                    (default: the file's folder)
@@ -250,8 +250,7 @@ examples:
 configuration:
   file: $XDG_CONFIG_HOME/house/config.toml  (default ~/.config/house/config.toml)
 	  keys: theme, tone, width, wrap, align, autoHideSidebar, extensions, show, focus, defaultRoot, order
-	  env:  HOUSE_THEME, HOUSE_TONE, HOUSE_WIDTH, HOUSE_WRAP, HOUSE_ALIGN, HOUSE_AUTO_HIDE_SIDEBAR, HOUSE_EXTENSIONS, HOUSE_SHOW, HOUSE_FOCUS, HOUSE_DEFAULT_ROOT, HOUSE_ORDER
-  precedence (high → low): flags → env → file → defaults`
+  precedence (high → low): flags → file → defaults`
 
 /** Each option's lines in `optionsHelp`, by the first long flag the entry names. */
 const optionEntries = new Map<string, string>()
@@ -302,4 +301,4 @@ ${optionLines(openOptionGroups.sidebar)}
 with a folder only:
 ${optionLines(openOptionGroups.folder)}
 
-house --help lists the other commands, the config file and the environment variables.`
+house --help lists the other commands, all options and the config file.`

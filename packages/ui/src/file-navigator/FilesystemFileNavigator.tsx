@@ -65,7 +65,7 @@ export interface FileNavigatorHandle {
 }
 
 /**
- * Passed to `renderFile` for each visible row. In `tree` and `recently-modified` order with no filter
+ * Passed to `renderFile` for each visible row. In `tree` and `recent` order with no filter
  * applied, rows can sit under folder or day headings; a row under a heading gets a `width` already
  * reduced by its indent.
  */
@@ -447,7 +447,7 @@ const Component = (props: FileNavigatorProps, ref: Ref<FileNavigatorHandle>) => 
 			: undefined
 	const names = new Set<string>()
 	const repeatedNames = new Set<string>()
-	if (headingOf && shownOrder === "recently-modified")
+	if (headingOf && shownOrder === "recent")
 		for (const { basename } of snapshot.filteredFiles) {
 			if (names.has(basename)) repeatedNames.add(basename)
 			names.add(basename)

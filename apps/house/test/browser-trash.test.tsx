@@ -212,7 +212,7 @@ describe("Browser — move to trash", () => {
 		expect(existsSync(join(root, "b.md"))).toBe(true)
 	})
 
-	for (const order of ["tree", "recently-modified"] as const) {
+	for (const order of ["tree", "recent"] as const) {
 		test(`with a filter applied, in ${order} order, the next matching file is selected`, async () => {
 			const root = makeFiles(["note-1.md", "note-2.md", "note-3.md", "other.md"])
 			// Distinct times, so the two orders differ.

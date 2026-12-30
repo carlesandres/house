@@ -26,13 +26,13 @@ const treeCompare = (a: FileRecord, b: FileRecord): number => {
 }
 
 export const treeOrder: BrowseStrategy = Object.freeze({ id: "tree", compare: treeCompare })
-export const recentlyModifiedOrder: BrowseStrategy = Object.freeze({
-	id: "recently-modified",
+export const recentOrder: BrowseStrategy = Object.freeze({
+	id: "recent",
 	compare: (a: FileRecord, b: FileRecord) =>
 		b.mtimeMs - a.mtimeMs || treeCompare(a, b) || pathCompare(a, b),
 })
 export const resolveBrowse = (order: BrowseOrder = "tree"): BrowseStrategy =>
-	typeof order === "string" ? (order === "tree" ? treeOrder : recentlyModifiedOrder) : order
+	typeof order === "string" ? (order === "tree" ? treeOrder : recentOrder) : order
 /** Default search: case-insensitive fuzzy match of the query against each file's relative path. */
 export const fuzzySearch: SearchStrategy = Object.freeze({
 	id: "fuzzy",

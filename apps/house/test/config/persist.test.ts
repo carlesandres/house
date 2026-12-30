@@ -31,7 +31,7 @@ describe("persistHouseOption", () => {
 			},
 			cfgPath,
 		)
-		const cfg = await run(loadConfig({ filePath: cfgPath, env: {} }))
+		const cfg = await run(loadConfig({ filePath: cfgPath }))
 		expect(cfg.theme).toBe("nord")
 		expect(cfg.tone).toBe("light")
 	})
@@ -52,7 +52,7 @@ describe("persistHouseOption", () => {
 			},
 			cfgPath,
 		)
-		const cfg = await run(loadConfig({ filePath: cfgPath, env: {} }))
+		const cfg = await run(loadConfig({ filePath: cfgPath }))
 		expect(cfg.theme).toBe("tokyonight")
 		expect(cfg.tone).toBe("light")
 	})
@@ -63,7 +63,7 @@ describe("persistHouseOption", () => {
 			{ persist: (event) => persistHouseOption(event, cfgPath) },
 		)
 		await session.set("theme", "nord")
-		const cfg = await run(loadConfig({ filePath: cfgPath, env: {} }))
+		const cfg = await run(loadConfig({ filePath: cfgPath }))
 		expect(cfg.theme).toBe("nord")
 		expect(cfg.tone).toBe("light")
 	})

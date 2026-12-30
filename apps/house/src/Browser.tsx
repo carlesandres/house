@@ -110,7 +110,7 @@ import { persistHouseOption } from "./config/persist.ts"
 const asFileNavigatorOrder = (value: BrowseOrder | string): FileNavigatorOrder =>
 	typeof value === "string" && (FILE_NAVIGATOR_ORDERS as readonly string[]).includes(value)
 		? (value as FileNavigatorOrder)
-		: "recently-modified"
+		: "recent"
 
 const asReaderAlign = (value: string): ReaderAlign =>
 	READER_ALIGNS.find((align) => align === value) ?? "left"
@@ -366,7 +366,7 @@ export const Browser = ({
 	onNavigatorIdle,
 	onToggleAll,
 	startupFocus = null,
-	order = "recently-modified",
+	order = "recent",
 	launchEditor = openInEditor,
 	findExecutable,
 	createEmptyFile = createEmptyFileExclusive,

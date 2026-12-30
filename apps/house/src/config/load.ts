@@ -1,7 +1,7 @@
 /**
  * Layered configuration loader.
  *
- * Precedence (high to low): CLI args → env vars → user TOML file → built-in defaults.
+ * Precedence (high to low): CLI args → user TOML file → built-in defaults.
  * Scalar options resolve through `@house/options`. List keys (`extensions`,
  * `show`) still go through Effect `ConfigProvider.orElse`.
  *
@@ -51,8 +51,8 @@ export interface CliOverrides {
 	readonly theme: string | null
 	readonly tone: string | null
 	readonly extensions: readonly string[] | null
-	/** When non-null, the parsed `--show` list completely replaces env/file
-	 *  (no per-category merging — sets compose by replacement, like every
+	/** When non-null, the parsed `--show` list completely replaces the file
+	 *  value (no per-category merging — sets compose by replacement, like every
 	 *  other CLI override here). `--show ""` sets the empty set. */
 	readonly show: readonly ShowCategory[] | null
 	readonly focus: string | null
@@ -201,24 +201,6 @@ const fileProvider = (data: Record<string, unknown> | null): ConfigProvider.Conf
 		}),
 	)
 
-/**
- * Reads `HOUSE_EXTENSIONS` / `HOUSE_SHOW` directly into a `fromUnknown` provider.
- *
- * We don't use `fromEnv().pipe(nested("HOUSE"), constantCase)` here because
- * `ConfigProvider.orElse` composes providers via `.get(path)` (raw store
- * access), which bypasses `mapInput`/`prefix`. That means an env provider
- * built with `nested` + `constantCase` silently returns `undefined` once it
- * sits behind an `orElse`. Reading env vars eagerly sidesteps the issue.
- */
-const envProvider = (env: Record<string, string | undefined>): ConfigProvider.ConfigProvider => {
-	const entries: Array<[string, string]> = []
-	const extensions = env["HOUSE_EXTENSIONS"]
-	const show = env["HOUSE_SHOW"]
-	if (extensions !== undefined) entries.push(["extensions", extensions])
-	if (show !== undefined) entries.push(["show", show])
-	return fromUnknown(Object.fromEntries(entries))
-}
-
 const cliProvider = (overrides: CliOverrides): ConfigProvider.ConfigProvider => {
 	const entries: Array<[string, string]> = []
 	if (overrides.extensions !== null) entries.push(["extensions", overrides.extensions.join(",")])
@@ -230,8 +212,6 @@ export interface LoadOptions {
 	readonly cli?: CliOverrides
 	/** Override the TOML path (tests). Defaults to `$XDG_CONFIG_HOME/house/config.toml`. */
 	readonly filePath?: string
-	/** Override env (tests). Defaults to `process.env`. */
-	readonly env?: Record<string, string>
 	/** Sink for non-fatal warnings (unknown keys). Defaults to stderr. */
 	readonly onWarning?: (message: string) => void
 }
@@ -275,10 +255,8 @@ export const loadConfig = (
 		}
 		const onWarning = options.onWarning ?? ((msg) => process.stderr.write(`${msg}\n`))
 		const filePath = options.filePath ?? defaultConfigPath()
-		const env = options.env ?? process.env
 		const fileData = yield* readUserFile(filePath, onWarning)
 		const provider = cliProvider(cli).pipe(
-			ConfigProvider.orElse(envProvider(env)),
 			ConfigProvider.orElse(fileProvider(fileData)),
 			ConfigProvider.orElse(defaultsProvider()),
 		)
@@ -306,17 +284,6 @@ export const loadConfig = (
 				tone: cli.tone,
 				focus: cli.focus,
 				order: cli.order,
-			},
-			env: {
-				autoHideSidebar: env["HOUSE_AUTO_HIDE_SIDEBAR"],
-				wrap: env["HOUSE_WRAP"],
-				align: env["HOUSE_ALIGN"],
-				width: env["HOUSE_WIDTH"],
-				theme: env["HOUSE_THEME"],
-				tone: env["HOUSE_TONE"],
-				focus: env["HOUSE_FOCUS"],
-				defaultRoot: env["HOUSE_DEFAULT_ROOT"],
-				order: env["HOUSE_ORDER"],
 			},
 			file: {
 				autoHideSidebar: fileData?.["autoHideSidebar"],
@@ -353,7 +320,7 @@ export const loadConfig = (
 				new Error(`defaultRoot: expected one of cwd, git, got ${JSON.stringify(defaultRoot)}`),
 			)
 		}
-		if (order !== "tree" && order !== "recently-modified") {
+		if (order !== "tree" && order !== "recent") {
 			return yield* Effect.fail(
 				new Error(
 					`order: expected one of ${FILE_NAVIGATOR_ORDERS.join(", ")}, got ${JSON.stringify(order)}`,

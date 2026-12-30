@@ -4,11 +4,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { FileNavigatorCore } from "../src/file-navigator/core/engine.ts"
 import { scanFiles } from "../src/file-navigator/core/scanner.ts"
-import {
-	fuzzySearch,
-	projectFiles,
-	recentlyModifiedOrder,
-} from "../src/file-navigator/core/strategies.ts"
+import { fuzzySearch, projectFiles, recentOrder } from "../src/file-navigator/core/strategies.ts"
 import type { DiscoveryPolicy, FileRecord, ParcelEvent } from "../src/file-navigator/core/types.ts"
 import {
 	createParcelWatcherFromBinding,
@@ -213,15 +209,11 @@ const record = (relativePath: string, mtimeMs: number): FileRecord =>
 	})
 
 describe("File Navigator projections", () => {
-	test("orders structurally and recently modified with deterministic ties", () => {
+	test("orders structurally and by recent with deterministic ties", () => {
 		const files = [record("z/deep.md", 3), record("root.md", 2), record("a.md", 1)]
 		expect(projectFiles(files, "")).toEqual([files[2]!, files[1]!, files[0]!])
-		expect(projectFiles(files, "", "recently-modified")).toEqual([files[0]!, files[1]!, files[2]!])
-		expect(projectFiles(files, "", recentlyModifiedOrder)).toEqual([
-			files[0]!,
-			files[1]!,
-			files[2]!,
-		])
+		expect(projectFiles(files, "", "recent")).toEqual([files[0]!, files[1]!, files[2]!])
+		expect(projectFiles(files, "", recentOrder)).toEqual([files[0]!, files[1]!, files[2]!])
 	})
 
 	test("searches relative paths, copies input, and preserves atomic projection on failure", () => {
@@ -794,7 +786,7 @@ describe("File Navigator default selection", () => {
 						root,
 						policy: policy(),
 						watch,
-						order: "recently-modified",
+						order: "recent",
 						consistencyIntervalMs: null,
 						metadata: largeRootMetadata,
 						onSelectionChange: (file) => announced.push(file?.relativePath ?? null),
@@ -818,7 +810,7 @@ describe("File Navigator default selection", () => {
 				{
 					root,
 					policy: policy(),
-					order: "recently-modified",
+					order: "recent",
 					consistencyIntervalMs: null,
 					metadata: largeRootMetadata,
 					// What Browser does on every filter keystroke.
@@ -843,7 +835,7 @@ describe("File Navigator default selection", () => {
 				{
 					root,
 					policy: policy(),
-					order: "recently-modified",
+					order: "recent",
 					consistencyIntervalMs: null,
 					metadata: largeRootMetadata,
 					initialSelectedPath: initial,
@@ -882,14 +874,14 @@ const holdBefore = (directory: string) => {
 		},
 	}
 }
-const firstRowOf = (order: "tree" | "recently-modified"): string =>
+const firstRowOf = (order: "tree" | "recent"): string =>
 	order === "tree" ? "a/note-000.md" : "z/latest.md"
 
 // The scanner walks `a/` (150 files, several batches) before `z/`, so a scan held before `z/` has
 // read most of the files but not all of them.
 describe("File Navigator first scan", () => {
 	for (const watch of [true, false])
-		for (const order of ["tree", "recently-modified"] as const)
+		for (const order of ["tree", "recent"] as const)
 			test(`shows nothing until the first scan finishes, then the whole list once (${watch ? "watch" : "static"}, ${order})`, async () => {
 				await withRoot(async (root) => {
 					await writeLargeRoot(root)
@@ -978,7 +970,7 @@ describe("File Navigator first scan", () => {
 						root,
 						policy: policy(),
 						watch,
-						order: "recently-modified",
+						order: "recent",
 						consistencyIntervalMs: null,
 						metadata: largeRootMetadata,
 						initialSelectedPath: initial,
@@ -1086,7 +1078,7 @@ describe("File Navigator first scan", () => {
 						root: first,
 						policy: policy(),
 						watch,
-						order: "recently-modified",
+						order: "recent",
 						consistencyIntervalMs: null,
 						metadata: largeRootMetadata,
 						barrier: hold.barrier,

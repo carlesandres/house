@@ -90,7 +90,7 @@ export const Sidebar = ({
 	onSnapshot,
 	onSelectedFileInvalidated,
 	onDiagnostic,
-	order = "recently-modified",
+	order = "recent",
 	onFilterInput,
 	onFilterEditingReady,
 }: SidebarProps) => {
