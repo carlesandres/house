@@ -4,11 +4,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { FileNavigatorCore } from "../src/file-navigator/core/engine.ts"
 import { scanFiles } from "../src/file-navigator/core/scanner.ts"
-import {
-	fuzzySearch,
-	projectFiles,
-	recentlyModifiedOrder,
-} from "../src/file-navigator/core/strategies.ts"
+import { fuzzySearch, projectFiles, recentOrder } from "../src/file-navigator/core/strategies.ts"
 import type { DiscoveryPolicy, FileRecord, ParcelEvent } from "../src/file-navigator/core/types.ts"
 import {
 	createParcelWatcherFromBinding,
@@ -217,11 +213,7 @@ describe("File Navigator projections", () => {
 		const files = [record("z/deep.md", 3), record("root.md", 2), record("a.md", 1)]
 		expect(projectFiles(files, "")).toEqual([files[2]!, files[1]!, files[0]!])
 		expect(projectFiles(files, "", "recent")).toEqual([files[0]!, files[1]!, files[2]!])
-		expect(projectFiles(files, "", recentlyModifiedOrder)).toEqual([
-			files[0]!,
-			files[1]!,
-			files[2]!,
-		])
+		expect(projectFiles(files, "", recentOrder)).toEqual([files[0]!, files[1]!, files[2]!])
 	})
 
 	test("searches relative paths, copies input, and preserves atomic projection on failure", () => {

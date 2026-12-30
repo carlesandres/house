@@ -256,6 +256,10 @@ describe("loadConfig", () => {
 
 		await writeFile(cfgPath, 'order = "dirs-first"\n')
 		expect(await loadMessage({ filePath: cfgPath })).toMatch(/invalid value for order/)
+
+		// The old name of the recent order has no alias.
+		await writeFile(cfgPath, 'order = "recently-modified"\n')
+		expect(await loadMessage({ filePath: cfgPath })).toMatch(/invalid value for order/)
 	})
 
 	test("rejects non-string theme, tone, focus, and order in TOML", async () => {
