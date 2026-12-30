@@ -26,6 +26,7 @@ const empty: Omit<ParsedArgs, "flags"> = {
 	wrapConflict: false,
 	autoHideSidebar: null,
 	autoHideSidebarConflict: false,
+	sidebar: false,
 	serve: null,
 	port: null,
 	help: false,
@@ -265,11 +266,17 @@ describe("parseArgv — removed flags", () => {
 	test("--sort does not swallow the next word", () => {
 		expect(parseArgv(["--sort", "dirs-first"])).toEqual(args({ words: ["dirs-first"] }))
 	})
-	test("--sidebar does not swallow the next word", () => {
-		expect(parseArgv(["--sidebar", "off"])).toEqual(args({ words: ["off"] }))
+})
+
+describe("parseArgv — --sidebar", () => {
+	test("is a flag with no value, so it does not swallow the next word", () => {
+		expect(parseArgv(["open", "plan.md", "--sidebar"])).toEqual(
+			args({ words: ["open", "plan.md"], sidebar: true }),
+		)
+		expect(parseArgv(["--sidebar", "off"])).toEqual(args({ words: ["off"], sidebar: true }))
 	})
-	test("removed --sidebar does not swallow the following flag", () => {
-		expect(parseArgv(["--sidebar", "--width", "80"])).toEqual(args({ width: "80" }))
+	test("does not swallow the following flag", () => {
+		expect(parseArgv(["--sidebar", "--width", "80"])).toEqual(args({ sidebar: true, width: "80" }))
 	})
 })
 
@@ -315,7 +322,18 @@ describe("house open's options", () => {
 			})
 		}
 		for (const flag of expected.filter((flag) => flag !== "--filter")) {
-			expect(findCommand({ words: ["open", file], flags: [flag] })).toEqual({ name: "open", file })
+			expect(findCommand({ words: ["open", file], flags: [flag, "--sidebar"] })).toEqual({
+				name: "open",
+				file,
+				sidebar: true,
+			})
+		}
+		for (const flag of ["--filter", "--sidebar"]) {
+			expect(findCommand({ words: ["open", file], flags: [flag, "--sidebar"] })).toEqual(
+				flag === "--filter"
+					? { error: `open takes --filter only with a folder, and "${file}" is a file` }
+					: { name: "open", file, sidebar: true },
+			)
 		}
 		expect(findCommand({ words: ["open", file], flags: ["--filter"] })).toEqual({
 			error: `open takes --filter only with a folder, and "${file}" is a file`,
@@ -327,5 +345,24 @@ describe("house open's options", () => {
 				})
 			}
 		}
+	})
+
+	test("with a file and no --sidebar, refuse the options about the sidebar and suggest --sidebar", () => {
+		const sidebarOnly = [
+			"--order",
+			"--focus",
+			"--show",
+			"--auto-hide-sidebar",
+			"--no-auto-hide-sidebar",
+		]
+		for (const flag of sidebarOnly) {
+			expect(findCommand({ words: ["open", file], flags: [flag] })).toEqual({
+				error: `open "${file}" shows the file on its own, with no sidebar; to use ${flag}, add --sidebar`,
+			})
+		}
+		const others = ["--theme", "--tone", "--width", "--wrap", "--no-wrap", "--align", "--ext"]
+		expect(findCommand({ words: ["open", file], flags: [...others, "--no-update-check"] })).toEqual(
+			{ name: "open", file, sidebar: false },
+		)
 	})
 })

@@ -354,8 +354,12 @@ describe("standalone entrypoint", () => {
 
 		expect(result.stdout).toContain(`  ${SERVE_USAGE}\n  ${OPEN_USAGE}\n`)
 		expect(result.stdout).toContain(
-			"  open <file|folder>  open house with exactly this file in the reader, or browsing this folder\n",
+			"  open <file|folder>  read this file on its own (with --sidebar, in its folder), or browse this folder\n",
 		)
+		expect(result.stdout).toContain(
+			"  --sidebar      house open <file> only: show the sidebar too, with the file selected\n",
+		)
+		expect(result.stdout).toContain("  house open plan.md --sidebar\n")
 		expect(result.stdout).toContain("  house open docs --filter guide\n")
 		expect(result.stdout).toContain(
 			"  --root <dir>   house serve only: folder the preview may load images and videos from\n",

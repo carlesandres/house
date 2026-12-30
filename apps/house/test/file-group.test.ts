@@ -28,6 +28,7 @@ interface CtxOverrides {
 	readonly files?: readonly FileRecord[]
 	readonly hasSelected?: boolean
 	readonly hasReaderFile?: boolean
+	readonly singleFile?: boolean
 	readonly focus?: BrowserFocus
 	readonly filterOpen?: boolean
 	readonly filterQuery?: string
@@ -42,6 +43,7 @@ interface CtxOverrides {
 }
 
 const makeCtx = (o: CtxOverrides = {}): BrowserCtx => ({
+	singleFile: o.singleFile ?? false,
 	files: o.files ?? makeFiles(3),
 	hasSelected: o.hasSelected ?? true,
 	hasReaderFile: o.hasReaderFile ?? true,

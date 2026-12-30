@@ -80,7 +80,7 @@ export const TAKES: readonly Take[] = [
 	},
 	{
 		name: "reload",
-		args: ["open", "journal/sunday-brew.md"],
+		args: ["open", "journal/sunday-brew.md", "--sidebar"],
 		ready: "Sunday brew",
 		tape: [
 			"Sleep 1200ms",
@@ -118,7 +118,7 @@ export const TAKES: readonly Take[] = [
 	},
 	{
 		name: "palette",
-		args: ["open", "README.md"],
+		args: ["open", "README.md", "--sidebar"],
 		ready: "Most used",
 		tape: [
 			"Sleep 500ms",
@@ -137,7 +137,7 @@ export const TAKES: readonly Take[] = [
 	},
 	{
 		name: "themes",
-		args: ["open", "README.md"],
+		args: ["open", "README.md", "--sidebar"],
 		ready: "Most used",
 		tape: [
 			"Sleep 800ms",

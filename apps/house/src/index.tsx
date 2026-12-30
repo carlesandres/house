@@ -17,7 +17,11 @@ import type { FileNavigatorOrder, ReaderAlign } from "./config/options.ts"
 import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
 import { isProgramCommand, runCommand } from "./cli/run-command.ts"
 import { formatConfigError, loadConfig } from "./config/load.ts"
-import { resolveOpenTarget } from "./discovery/openTarget.ts"
+import {
+	resolveOpenTarget,
+	resolveSingleFile,
+	unlistedFileWarning,
+} from "./discovery/openTarget.ts"
 import { buildDiscoveryPolicy } from "./discovery/policy.ts"
 import { parseShowList, SHOW_CATEGORIES, type ShowCategory } from "./discovery/show.ts"
 import { formatDiscoveryRootLabel } from "./discovery/rootLabel.ts"
@@ -118,6 +122,10 @@ interface DiscoverShellProps {
 	readonly initialQuery: string
 	/** The file `house open` names, as an absolute path, or null. */
 	readonly initialSelectedPath?: string | null
+	/** The file single-file mode shows, as an absolute path, or null for folder mode. */
+	readonly singleFile?: string | null
+	/** The warning shown once over the open file at the start, or null. */
+	readonly launchWarning?: string | null
 	/** Resolved discovery vocabulary from the config layer. The shift+a
 	 *  toggle (#145) is session-only sugar that flips between this set
 	 *  and the full vocabulary; the underlying categories remain
@@ -137,6 +145,8 @@ export const DiscoverShell = ({
 	target,
 	initialQuery,
 	initialSelectedPath = null,
+	singleFile = null,
+	launchWarning = null,
 	initialShow,
 	rootLabel = target,
 	extensions,
@@ -156,6 +166,8 @@ export const DiscoverShell = ({
 			policy={policy}
 			initialQuery={initialQuery}
 			initialSelectedPath={initialSelectedPath}
+			singleFile={singleFile}
+			launchWarning={launchWarning}
 			wrapWidth={wrapWidth}
 			initialWrap={initialWrap}
 			initialAlign={initialAlign}
@@ -276,41 +288,72 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 	const cwd = process.cwd()
 	// Every other command has run and exited by now.
 	const open = command !== null && !isProgramCommand(command) ? command : null
-	const folder = open !== null && "folder" in open ? open.folder : null
-	let discoveryRoot = await resolveDiscoveryRoot({ folder, defaultRoot, cwd })
-	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
-	let initialSelectedPath: string | null = null
-	if (open !== null && "file" in open) {
-		const target = await resolveOpenTarget({
-			file: open.file,
-			cwd,
-			discoveryRoot,
-			show,
-			extensions,
-		})
-		if ("error" in target) {
-			console.error(`house: ${target.error}`)
-			process.exit(2)
-		}
-		discoveryRoot = target.root
-		initialSelectedPath = target.path
-	}
-
-	await runTui({
-		discoveryRoot,
-		initialQuery,
-		initialSelectedPath,
+	const tui = {
 		themeId,
 		tone,
 		wrapWidth,
 		initialWrap,
 		initialAlign,
 		initialAutoHideSidebar,
-		show,
 		extensions,
-		startupFocus,
 		order,
 		updateCheck: !args.noUpdateCheck,
+	}
+
+	// Single-file mode: only the file, with nothing around it scanned, so the options about the
+	// sidebar and discovery have nothing to act on (DESIGN.md §7.4).
+	if (open !== null && "file" in open && !open.sidebar) {
+		const single = await resolveSingleFile({ file: open.file, cwd, extensions })
+		if ("error" in single) {
+			console.error(`house: ${single.error}`)
+			process.exit(2)
+		}
+		await runTui({
+			...tui,
+			discoveryRoot: single.root,
+			singleFile: single.path,
+			initialQuery: "",
+			initialSelectedPath: single.path,
+			show,
+			startupFocus: "reader",
+			launchWarning: null,
+		})
+		return
+	}
+
+	const folder = open !== null && "folder" in open ? open.folder : null
+	let discoveryRoot = await resolveDiscoveryRoot({ folder, defaultRoot, cwd })
+	const initialQuery = resolveInitialQuery({ filter: args.filter, discoveryRoot, cwd })
+	let initialSelectedPath: string | null = null
+	let sessionShow = show
+	let launchWarning: string | null = null
+	if (open !== null && "file" in open) {
+		const target = await resolveOpenTarget({ file: open.file, cwd, discoveryRoot, extensions })
+		if ("error" in target) {
+			console.error(`house: ${target.error}`)
+			process.exit(2)
+		}
+		discoveryRoot = target.root
+		initialSelectedPath = target.path
+		// The user named this file, so for the session the sidebar lists files of its kind too.
+		sessionShow = [...show, ...target.unlisted.filter((kind) => !show.includes(kind))]
+		launchWarning = unlistedFileWarning({
+			unlisted: target.unlisted,
+			cliShow: cliShow ?? [],
+			// `--show` replaces what the config file and the environment say.
+			settingsShow: cliShow === null ? show : [],
+		})
+	}
+
+	await runTui({
+		...tui,
+		discoveryRoot,
+		singleFile: null,
+		initialQuery,
+		initialSelectedPath,
+		show: sessionShow,
+		startupFocus,
+		launchWarning,
 	})
 }
 
@@ -320,6 +363,10 @@ interface TuiBootOptions {
 	readonly discoveryRoot: string
 	readonly initialQuery: string
 	readonly initialSelectedPath: string | null
+	/** The file single-file mode shows, or null for folder mode. */
+	readonly singleFile: string | null
+	/** The warning shown once over the open file at the start, or null. */
+	readonly launchWarning: string | null
 	readonly themeId: string
 	readonly tone: "dark" | "light"
 	readonly wrapWidth: number
@@ -339,6 +386,8 @@ async function runTui({
 	discoveryRoot,
 	initialQuery,
 	initialSelectedPath,
+	singleFile,
+	launchWarning,
 	themeId,
 	tone,
 	wrapWidth,
@@ -351,7 +400,8 @@ async function runTui({
 	order,
 	updateCheck,
 }: TuiBootOptions): Promise<void> {
-	await validateRootOrExit(discoveryRoot)
+	// Single-file mode lists nothing, so its folder only needs to hold the file.
+	if (singleFile === null) await validateRootOrExit(discoveryRoot)
 
 	if (updateCheck) {
 		// Fire the npm-registry probe in the background. Result lands in a
@@ -385,6 +435,8 @@ async function runTui({
 				target={discoveryRoot}
 				initialQuery={initialQuery}
 				initialSelectedPath={initialSelectedPath}
+				singleFile={singleFile}
+				launchWarning={launchWarning}
 				initialShow={show}
 				rootLabel={formatDiscoveryRootLabel({ discoveryRoot, home: homedir() })}
 				extensions={extensions}
