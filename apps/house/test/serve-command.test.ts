@@ -310,20 +310,32 @@ describe("house serve --root", () => {
 		[
 			["--root", "notes"],
 			'house: --root "notes" does not contain "doc.md"; pass a folder that contains the file, or leave out --root to use the file\'s own folder',
+			"doc.md",
 		],
-		[["--root", "missing"], 'house: --root "missing" does not exist'],
-		[["--root", "doc.md/inner"], 'house: --root "doc.md/inner" does not exist'],
-		[["--root", "doc.md"], 'house: --root "doc.md" is not a folder'],
-		[["--root"], "house: --root requires a folder"],
-		[["--root", ""], "house: --root requires a folder"],
-		[["--root="], "house: --root requires a folder"],
-		[["--root", "--no-update-check"], "house: --root requires a folder"],
+		[["--root", "missing"], 'house: --root "missing" does not exist', "doc.md"],
+		[["--root", "doc.md/inner"], 'house: --root "doc.md/inner" does not exist', "doc.md"],
+		[["--root", "doc.md"], 'house: --root "doc.md" is not a folder', "doc.md"],
+		[["--root"], "house: --root requires a folder", "doc.md"],
+		[["--root", ""], "house: --root requires a folder", "doc.md"],
+		[["--root="], "house: --root requires a folder", "doc.md"],
+		[["--root", "--no-update-check"], "house: --root requires a folder", "doc.md"],
+		// notes/link/.. is the folder the link points to, not notes: the file is other/doc.md.
+		[
+			["--root", "notes"],
+			'house: --root "notes" does not contain "notes/link/../doc.md"; pass a folder that contains the file, or leave out --root to use the file\'s own folder',
+			"notes/link/../doc.md",
+		],
 	])(
 		"refuses %j before the server starts",
-		async (args, message) => {
+		async (args, message, file) => {
 			const root = await setup({ freshCache: false })
 			await mkdir(join(root, "notes"))
-			const run = startServe(root, { args })
+			// For the case with "..": a decoy notes/doc.md, and the real file in other/.
+			await mkdir(join(root, "other", "dir"), { recursive: true })
+			await writeFile(join(root, "other", "doc.md"), "# Other\n")
+			await writeFile(join(root, "notes", "doc.md"), "# Decoy\n")
+			await symlink(join(root, "other", "dir"), join(root, "notes", "link"))
+			const run = startServe(root, { file, args })
 			await exitedOrStarted(run)
 			expect(run.stdout()).toBe("")
 			expect(await run.finished()).toBe(2)

@@ -42,9 +42,16 @@ const servedWithRoot = async (
 			if (dirname(current) === current) return null
 		}
 	}
+	// After a link, ".." leaves the folder the link points to, not the one it sits in, but
+	// `resolve` and Bun's `realpath` drop it first. So a path counts only when it names the same file.
+	const entryOf = (path: string) => stat(path).catch(() => null)
+	const fileEntry = await entryOf(file)
 	for (const path of [resolve(file), await realpath(file).catch(() => null)]) {
-		const above = path === null ? null : await rootAbove(path)
-		if (path !== null && above !== null) return { path, root: above }
+		if (path === null) continue
+		const entry = await entryOf(path)
+		if (entry === null || entry.dev !== fileEntry?.dev || entry.ino !== fileEntry.ino) continue
+		const above = await rootAbove(path)
+		if (above !== null) return { path, root: above }
 	}
 	return `--root "${root}" does not contain "${file}"; pass a folder that contains the file, or leave out --root to use the file's own folder`
 }

@@ -115,7 +115,7 @@ Press `O` in the TUI, choose **Open in browser** from the command palette, or ru
 | `--focus <mode>`     | `sidebar`         | Startup focus: `sidebar`, `reader`, or `filter`. `filter` opens the sidebar filter prompt immediately.       |
 | `--order <mode>`     | `recent`          | File Navigator browse order when the filter is empty: `tree` or `recent`.                                    |
 | `--port <N>`         | OS-assigned       | Port for `house serve`                                                                                       |
-| `--root <dir>`       | the file's folder | `house serve` only: the folder its preview may load images and videos from. It must contain the file        |
+| `--root <dir>`       | the file's folder | `house serve` only: the folder its preview may load images and videos from. It must contain the file         |
 | `--ext <list>`       | none              | Include extra file extensions (comma-separated)                                                               |
 | `--no-update-check`  | off               | Suppress the "newer version available" check, in the TUI and with `house serve` (also via `NO_UPDATE_NOTIFIER=1`) |
 | `--config-path`      | —                 | Print the resolved config-file path and exit                                                                 |
