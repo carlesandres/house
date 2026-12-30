@@ -1,6 +1,14 @@
 import { themeDefinitions } from "@carlesandres/tui-kit"
 import { Command } from "commander"
-import { commandSummaryLines, commandUsageLines } from "./commands.ts"
+import {
+	type CommandName,
+	commandSummaryLines,
+	commandUsageLines,
+	flagsOfCommand,
+	openOptionGroups,
+	usageOf,
+} from "./commands.ts"
+import { paneCommands } from "./terminal.ts"
 
 export interface ParsedArgs {
 	/** Words that are neither a flag nor a flag's value, in order. The first names a command, and
@@ -201,36 +209,86 @@ export const parseArgv = (argv: readonly string[]): ParsedArgs => {
 
 const themeList = themeDefinitions.map((t) => t.id).join(", ")
 
+/** `--help`'s options, each with the long flag it is found by and its lines. Every command's own
+ *  help takes the lines of its options from here, so the helps can't disagree. */
+export const optionEntries: readonly { readonly flag: string; readonly lines: string }[] = [
+	{
+		flag: "--filter",
+		lines: "  --filter <text> start with the sidebar filtered by a file name, path, or part of one",
+	},
+	{
+		flag: "--sidebar",
+		lines: "  --sidebar      house open <file> only: show the sidebar too, with the file selected",
+	},
+	{ flag: "--theme", lines: `  --theme <id>   color theme: ${themeList} (default: opencode)` },
+	{ flag: "--tone", lines: "  --tone <mode>  dark or light (default: dark)" },
+	{
+		flag: "--width",
+		lines: "  --width <N>    reader wrap width used when wrapping is enabled (default: 80)",
+	},
+	{ flag: "--wrap", lines: "  --wrap         start with reader wrapping enabled" },
+	{ flag: "--no-wrap", lines: "  --no-wrap      start with reader wrapping disabled" },
+	{
+		flag: "--align",
+		lines:
+			"  --align <mode> reader column position when wrapping is enabled: left or center (default: left)",
+	},
+	{
+		flag: "--auto-hide-sidebar",
+		lines: "  --auto-hide-sidebar     hide the sidebar after opening a file (default)",
+	},
+	{
+		flag: "--no-auto-hide-sidebar",
+		lines: "  --no-auto-hide-sidebar  keep the sidebar visible after opening a file",
+	},
+	{
+		flag: "--show",
+		lines: `  --show <list>  reveal normally-skipped entries; comma-separated subset of:
+                   hidden, gitignored. Use --show "" to clear.`,
+	},
+	{
+		flag: "--focus",
+		lines: "  --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)",
+	},
+	{ flag: "--order", lines: "  --order <mode> browse order: tree or recent (default: recent)" },
+	{ flag: "--port", lines: "  --port <N>     port for house serve (default: OS-assigned)" },
+	{
+		flag: "--root",
+		lines: `  --root <dir>   house serve only: folder the preview may load images and videos from
+                   (default: the file's folder)`,
+	},
+	{ flag: "--help", lines: "  -h, --help     show this help and exit" },
+	{ flag: "--version", lines: "  -v, --version  print version and exit" },
+	{ flag: "--config-path", lines: "  --config-path  print path to the config file and exit" },
+	{
+		flag: "--no-update-check",
+		lines:
+			'  --no-update-check  suppress the "newer version available" check (also via NO_UPDATE_NOTIFIER=1)',
+	},
+	{ flag: "--ext", lines: "  --ext <list>   include extra file extensions (comma-separated)" },
+]
+
+/** The lines of `flags`, in `--help`'s order. */
+const optionLines = (flags: readonly string[]): string => {
+	const missing = flags.find((flag) => !optionEntries.some((entry) => entry.flag === flag))
+	if (missing !== undefined) throw new Error(`--help has no line for ${missing}`)
+	return optionEntries
+		.filter(({ flag }) => flags.includes(flag))
+		.map(({ lines }) => lines)
+		.join("\n")
+}
+
 export const usage = `usage:
   house [options]
 ${commandUsageLines.map((line) => `  ${line}`).join("\n")}
 
 commands:
 ${commandSummaryLines.map((line) => `  ${line}`).join("\n")}
+  (every command has its own help: house <command> --help;
+   house open --help shows how to open a file or a folder, also in a new pane)
 
 options:
-  --filter <text> start with the sidebar filtered by a file name, path, or part of one
-  --sidebar      house open <file> only: show the sidebar too, with the file selected
-  --theme <id>   color theme: ${themeList} (default: opencode)
-  --tone <mode>  dark or light (default: dark)
-  --width <N>    reader wrap width used when wrapping is enabled (default: 80)
-  --wrap         start with reader wrapping enabled
-  --no-wrap      start with reader wrapping disabled
-  --align <mode> reader column position when wrapping is enabled: left or center (default: left)
-  --auto-hide-sidebar     hide the sidebar after opening a file (default)
-  --no-auto-hide-sidebar  keep the sidebar visible after opening a file
-  --show <list>  reveal normally-skipped entries; comma-separated subset of:
-                   hidden, gitignored. Use --show "" to clear.
-  --focus <m>    startup focus: sidebar, reader, or filter (default: sidebar)
-  --order <mode> browse order: tree or recent (default: recent)
-  --port <N>     port for house serve (default: OS-assigned)
-  --root <dir>   house serve only: folder the preview may load images and videos from
-                   (default: the file's folder)
-  -h, --help     show this help and exit
-  -v, --version  print version and exit
-  --config-path  print path to the config file and exit
-  --no-update-check  suppress the "newer version available" check (also via NO_UPDATE_NOTIFIER=1)
-	--ext <list>   include extra file extensions (comma-separated)
+${optionEntries.map(({ lines }) => lines).join("\n")}
 
 examples:
   house --filter README.md
@@ -245,3 +303,78 @@ configuration:
   file: $XDG_CONFIG_HOME/house/config.toml  (default ~/.config/house/config.toml)
 	  keys: theme, tone, width, wrap, align, autoHideSidebar, extensions, show, focus, defaultRoot, order
   precedence (high → low): flags → file → defaults`
+
+/** `house open --help`: enough on its own for a person or a coding agent to open a file. */
+export const openUsage = `usage:
+  house open <file> [options]            read the file on its own
+  house open <file> --sidebar [options]  read it with the sidebar, the file selected
+  house open <folder> [options]          browse the folder's files
+
+house needs a terminal, and runs until you press q. From a script or a coding agent,
+open the file in a new pane beside the current one:
+${paneCommands("house open README.md")
+	.map((line) => `  ${line}`)
+	.join("\n")}
+
+examples:
+  house open README.md
+  house open README.md --sidebar
+  house open docs
+  house open docs --filter guide
+
+options:
+${optionLines(openOptionGroups.always)}
+${optionLines(["--help"])}
+
+with a folder, or with a file and --sidebar:
+${optionLines(openOptionGroups.sidebar)}
+
+with a folder only:
+${optionLines(openOptionGroups.folder)}
+
+house --help lists the other commands, all options and the config file.`
+
+/** `house serve --help`. */
+const serveUsage = `usage:
+  ${usageOf("serve")}
+
+house serve shows a Markdown file as a web page in your browser, without the terminal
+interface, so it needs no terminal. It prints the page's address, on this computer only,
+opens it in your default browser if it can, and reloads the page when the file changes.
+It runs until you press ctrl+c.
+
+examples:
+  house serve README.md
+  house serve docs/guide.md --port 8080 --root .
+
+options:
+${optionLines(flagsOfCommand("serve"))}
+${optionLines(["--help"])}
+
+house --help lists the other commands, all options and the config file.`
+
+/** `house upgrade --help`. */
+const upgradeUsage = `usage:
+  ${usageOf("upgrade")}
+
+house upgrade checks npm for the newest version of house and installs it with the tool that
+installed this copy, npm or Bun. It needs no terminal, and changes nothing if this copy is
+already the newest. If the upgrade fails, house puts this copy back if it can, prints how
+to upgrade by hand and exits with code 1. It does the same, changing nothing, when it can't
+upgrade itself, as with a standalone download.
+
+example:
+  house upgrade
+
+options:
+${optionLines([...flagsOfCommand("upgrade"), "--help"])}
+
+house --help lists the other commands, all options and the config file.`
+
+/** Each command's own help, printed by `house <command> --help`. Only `house --help` prints
+ *  `usage`, the full help. */
+export const commandHelp = {
+	open: openUsage,
+	serve: serveUsage,
+	upgrade: upgradeUsage,
+} as const satisfies Record<CommandName, string>

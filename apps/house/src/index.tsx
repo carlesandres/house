@@ -16,6 +16,7 @@ import { Browser, type StartupFocus } from "./Browser.tsx"
 import type { FileNavigatorOrder, ReaderAlign } from "./config/options.ts"
 import { parseAndHandleFastExit } from "./cli/fast-exit.ts"
 import { isProgramCommand, runCommand } from "./cli/run-command.ts"
+import { missingTerminal, noTerminalMessage } from "./cli/terminal.ts"
 import { formatConfigError, loadConfig } from "./config/load.ts"
 import {
 	type LaunchWarning,
@@ -290,6 +291,7 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 	// Every other command has run and exited by now.
 	const open = command !== null && !isProgramCommand(command) ? command : null
 	const tui = {
+		argv,
 		themeId,
 		tone,
 		wrapWidth,
@@ -363,6 +365,8 @@ export async function main(argv: readonly string[] = Bun.argv.slice(2)): Promise
 if (import.meta.main) await main()
 
 interface TuiBootOptions {
+	/** The command line, to show in the message when there is no terminal. */
+	readonly argv: readonly string[]
 	readonly discoveryRoot: string
 	readonly initialQuery: string
 	readonly initialSelectedPath: string | null
@@ -386,6 +390,7 @@ interface TuiBootOptions {
 }
 
 async function runTui({
+	argv,
 	discoveryRoot,
 	initialQuery,
 	initialSelectedPath,
@@ -405,6 +410,13 @@ async function runTui({
 }: TuiBootOptions): Promise<void> {
 	// Single-file mode lists nothing, so its folder only needs to hold the file.
 	if (singleFile === null) await validateRootOrExit(discoveryRoot)
+
+	// Last, so a bad command line or a path house can't open keeps its own error without a terminal.
+	const missing = missingTerminal()
+	if (missing !== null) {
+		console.error(noTerminalMessage(argv, missing))
+		process.exit(1)
+	}
 
 	if (updateCheck) {
 		// Fire the npm-registry probe in the background. Result lands in a
