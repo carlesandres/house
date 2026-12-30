@@ -86,12 +86,7 @@ describe("Browser — sidebar", () => {
 		await utimes(join(root, "z.md"), now + 30, now + 30)
 		await act(async () => {
 			setup = await renderBrowser(
-				<Browser
-					root={root}
-					order="recent"
-					readFile={makeReader({})}
-					onQuit={() => {}}
-				/>,
+				<Browser root={root} order="recent" readFile={makeReader({})} onQuit={() => {}} />,
 				VIEWPORT,
 			)
 		})
