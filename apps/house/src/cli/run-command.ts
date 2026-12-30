@@ -19,7 +19,8 @@ export const runCommand = async (command: ProgramCommand, args: ParsedArgs): Pro
 			return serveFile({
 				file: command.file,
 				port: args.port,
-				root: args.root,
+				// `--root` with no value is refused, not ignored.
+				root: args.flags.includes("--root") ? (args.root ?? "") : null,
 				updateCheck: !args.noUpdateCheck,
 			})
 		}

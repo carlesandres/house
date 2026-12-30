@@ -114,6 +114,13 @@ describe("option entries", () => {
 	test("each entry's lines start with the flag it is found by", () => {
 		for (const { flag, lines } of optionEntries) expect(flagsOf(lines)[0]).toBe(flag)
 	})
+
+	test("--root says that its folder must contain the file", () => {
+		const root = optionEntries.find(({ flag }) => flag === "--root")!.lines
+		expect(root).toContain("must contain the file")
+		expect(commandHelp.serve).toContain(root)
+		expect(usage).toContain(root)
+	})
 })
 
 describe("house <command> --help", () => {
