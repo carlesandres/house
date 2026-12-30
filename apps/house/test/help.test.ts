@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
-import { commandHelp, openUsage, usage } from "../src/cli/argv.ts"
+import { commandHelp, openUsage, optionEntries, usage } from "../src/cli/argv.ts"
 import { commandNames, findCommand, flagsOfCommand } from "../src/cli/commands.ts"
 
 const entry = fileURLToPath(new URL("../src/index.tsx", import.meta.url))
@@ -14,7 +14,10 @@ const runHouse = async (...args: string[]) => {
 		stdout: "pipe",
 		stderr: "pipe",
 	})
+	// If a help started the command instead, stop it instead of waiting forever.
+	const timer = setTimeout(() => child.kill("SIGKILL"), 20_000)
 	const exitCode = await child.exited
+	clearTimeout(timer)
 	return {
 		exitCode,
 		stdout: await new Response(child.stdout).text(),
@@ -103,6 +106,12 @@ describe("house open --help", () => {
 		expect(after("with a folder only:")).toContain("--filter <text>")
 		expect(after("options:")).not.toContain("--order <mode>")
 		expect(after("options:")).not.toContain("--filter <text>")
+	})
+})
+
+describe("option entries", () => {
+	test("each entry's lines start with the flag it is found by", () => {
+		for (const { flag, lines } of optionEntries) expect(flagsOf(lines)[0]).toBe(flag)
 	})
 })
 

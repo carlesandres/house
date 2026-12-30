@@ -211,7 +211,7 @@ const themeList = themeDefinitions.map((t) => t.id).join(", ")
 
 /** `--help`'s options, each with the long flag it is found by and its lines. Every command's own
  *  help takes the lines of its options from here, so the helps can't disagree. */
-const optionEntries: readonly { readonly flag: string; readonly lines: string }[] = [
+export const optionEntries: readonly { readonly flag: string; readonly lines: string }[] = [
 	{
 		flag: "--filter",
 		lines: "  --filter <text> start with the sidebar filtered by a file name, path, or part of one",
@@ -348,7 +348,8 @@ examples:
   house serve docs/guide.md --port 8080 --root .
 
 options:
-${optionLines([...flagsOfCommand("serve"), "--help"])}
+${optionLines(flagsOfCommand("serve"))}
+${optionLines(["--help"])}
 
 house --help lists the other commands, all options and the config file.`
 
@@ -357,9 +358,10 @@ const upgradeUsage = `usage:
   ${usageOf("upgrade")}
 
 house upgrade checks npm for the newest version of house and installs it with the tool that
-installed this copy, npm or Bun. It needs no terminal. If this copy is already the newest,
-or the upgrade fails, this copy stays as it was. When house can't upgrade itself, as with a
-standalone download, it prints how to upgrade by hand and exits with code 1.
+installed this copy, npm or Bun. It needs no terminal, and changes nothing if this copy is
+already the newest. If the upgrade fails, house puts this copy back, prints how to upgrade
+by hand and exits with code 1. It does the same, changing nothing, when it can't upgrade
+itself, as with a standalone download.
 
 example:
   house upgrade
