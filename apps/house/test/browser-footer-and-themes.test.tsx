@@ -277,7 +277,7 @@ describe("Browser — footer", () => {
 		const readConfig = () => (existsSync(configPath) ? readFileSync(configPath, "utf8") : null)
 		const configBefore = readConfig()
 
-		// From the sidebar: tree (a, b, c) → recently modified (c, a, b).
+		// From the sidebar: tree (a, b, c) → recent (c, a, b).
 		await act(async () => {
 			setup!.mockInput.pressKey("o")
 		})

@@ -323,7 +323,7 @@ least:
 The public `order` prop accepts out-of-the-box names or a custom strategy object:
 
 ```ts
-type FileOrder = "tree" | "recently-modified" | FileOrderStrategy
+type FileOrder = "tree" | "recent" | FileOrderStrategy
 ```
 
 Omitting `order` selects `"tree"`. The caller chooses the active order and owns any picker, keybinding,
