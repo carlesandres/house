@@ -359,9 +359,9 @@ const upgradeUsage = `usage:
 
 house upgrade checks npm for the newest version of house and installs it with the tool that
 installed this copy, npm or Bun. It needs no terminal, and changes nothing if this copy is
-already the newest. If the upgrade fails, house puts this copy back, prints how to upgrade
-by hand and exits with code 1. It does the same, changing nothing, when it can't upgrade
-itself, as with a standalone download.
+already the newest. If the upgrade fails, house puts this copy back if it can, prints how
+to upgrade by hand and exits with code 1. It does the same, changing nothing, when it can't
+upgrade itself, as with a standalone download.
 
 example:
   house upgrade

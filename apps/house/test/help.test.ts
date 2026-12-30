@@ -14,7 +14,8 @@ const runHouse = async (...args: string[]) => {
 		stdout: "pipe",
 		stderr: "pipe",
 	})
-	// If a help started the command instead, stop it instead of waiting forever.
+	// If a help started the command instead, kill it before the test's own limit, so no house
+	// is left running.
 	const timer = setTimeout(() => child.kill("SIGKILL"), 20_000)
 	const exitCode = await child.exited
 	clearTimeout(timer)
