@@ -41,7 +41,7 @@ const EXPECTED: Record<string, string> = {
 	"https://example.com/quote": "quote link",
 }
 
-// Environment variables OpenTUI 0.9.17 passes to its native terminal detection
+// Environment variables OpenTUI 0.9.19 passes to its native terminal detection
 // (`DEFAULT_FORWARDED_ENV_KEYS`, minus `TMPDIR`, and `TERM` and `COLORTERM`, which tuistory sets).
 // The test removes them so the runner's own terminal can't change the result.
 const TERMINAL_HINTS = [

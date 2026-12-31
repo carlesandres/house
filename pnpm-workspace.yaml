@@ -6,7 +6,7 @@ overrides:
   # @carlesandres/tui-kit depends on @opencode/theme 2.5.1 for its types, and that package pins older
   # exact versions of both. Without these, pnpm installs a second OpenTUI and a second effect. Keep
   # these equal to the versions in apps/house/package.json (a test checks it).
-  '@opencode/theme>@opentui/core': 0.9.17
+  '@opencode/theme>@opentui/core': 0.9.19
   '@opencode/theme>effect': 4.2.1
   web-tree-sitter: 0.25.10
   # tuistory 0.12.0 (a test-only devDependency, latest release) pins zod to exactly 4.3.6, which has
