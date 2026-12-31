@@ -251,6 +251,17 @@ describe.skipIf(!RUN)("the reader's file changes on disk (PTY, real editors)", (
 		expect(screen.above).not.toContain("ENOENT")
 	})
 
+	test("house asks for focus reports from a terminal that doesn't say it supports them", async () => {
+		// tuistory's terminal leaves the support query (`CSI ? 1004 $ p`) unanswered, as Konsole,
+		// Zellij and mosh do.
+		const house = await launchHouse(makeVault(NOTE), ORIGINAL_SHOWN)
+		const deadline = Date.now() + 15_000
+		while (!house.getRawOutput().includes("\x1b[?1004h") && Date.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 20))
+		}
+		expect(house.getRawOutput()).toContain("\x1b[?1004h")
+	})
+
 	test("a change the watcher missed shows when the terminal regains focus", async () => {
 		const vault = makeVault(NOTE)
 		// A hard link outside the folder house watches: writing through it changes the Reader File

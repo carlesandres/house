@@ -1981,17 +1981,19 @@ export const Browser = ({
 		}
 
 		// The palette and the name prompt are tui-kit dialogs, which take every key but ctrl+c once
-		// they are on screen. Keys typed in the same read as the one that opened them come here
-		// first; they go to the dialog's own handler, and never to a shortcut or the pane behind.
-		// ctrl+c lands here too, and does nothing: it doesn't quit while one is open.
+		// they are on screen. A key typed in the same read as the one that opened them can come here
+		// first; it goes to the dialog's own handler, and never to a shortcut or the pane behind.
+		// OpenTUI commits the opening key before it delivers the next one, so the dialog's input can
+		// already have focus: that key is then the input's to type. ctrl+c lands here too, and does
+		// nothing: it doesn't quit while one is open.
 		if (floatingOverlayRef.current.kind === "command-palette") {
 			handlePaletteKey(key)
-			key.preventDefault()
+			if (!paletteInputReadyRef.current || (key.ctrl && key.name === "c")) key.preventDefault()
 			return
 		}
 		if (floatingOverlayRef.current.kind === "prompt") {
 			handlePromptKey(key)
-			key.preventDefault()
+			if (!promptInputReadyRef.current || (key.ctrl && key.name === "c")) key.preventDefault()
 			return
 		}
 
