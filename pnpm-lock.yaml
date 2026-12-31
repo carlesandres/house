@@ -26,10 +26,10 @@ importers:
     dependencies:
       '@carlesandres/tui-kit':
         specifier: 0.2.1
-        version: 0.2.1(@opentui/core@0.9.17(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/react@0.9.17(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4))(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)
+        version: 0.2.1(@opentui/core@0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/react@0.9.19(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4))(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)
       '@effect/atom-react':
-        specifier: 4.2.1
-        version: 4.2.1(effect@4.2.1)(react@19.3.1)(scheduler@0.28.0)
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)(react@19.3.1)(scheduler@0.28.0)
       '@house/options':
         specifier: workspace:*
         version: link:../../packages/options
@@ -37,11 +37,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       '@opentui/core':
-        specifier: 0.9.17
-        version: 0.9.17(typescript@7.1.2)(web-tree-sitter@0.25.10)
+        specifier: 0.9.19
+        version: 0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)
       '@opentui/react':
-        specifier: 0.9.17
-        version: 0.9.17(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
+        specifier: 0.9.19
+        version: 0.9.19(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
       '@parcel/watcher':
         specifier: 2.6.0
         version: 2.6.0
@@ -61,8 +61,8 @@ importers:
         specifier: ^15.1.0
         version: 15.1.0
       effect:
-        specifier: 4.2.1
-        version: 4.2.1
+        specifier: 4.2.2
+        version: 4.2.2
       github-slugger:
         specifier: 2.0.0
         version: 2.0.0
@@ -202,11 +202,11 @@ importers:
   packages/ui:
     devDependencies:
       '@opentui/core':
-        specifier: 0.9.17
-        version: 0.9.17(typescript@7.1.2)(web-tree-sitter@0.25.10)
+        specifier: 0.9.19
+        version: 0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)
       '@opentui/react':
-        specifier: 0.9.17
-        version: 0.9.17(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
+        specifier: 0.9.19
+        version: 0.9.19(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
       '@parcel/watcher':
         specifier: 2.6.0
         version: 2.6.0
@@ -364,10 +364,10 @@ packages:
     resolution: {integrity: sha512-dlT1m5e/0yUL0kRNcQn7yGLVThkgbB0Ga/1AmfDDC/8ik6AIiSf2QLQO2zPYvefsHP0aFgxO93cVLCCfDp7kzQ==}
     engines: {node: '>= 20.12.0'}
 
-  '@effect/atom-react@4.2.1':
-    resolution: {integrity: sha512-xM80ymZEG6ZfH3xyGnYZS+haJ2gL6ywkcF7o2bUhXb8/Buh5mGthNM8UDsH07R7L2RFixJu+rWDQtCt1QKGZjQ==}
+  '@effect/atom-react@4.2.2':
+    resolution: {integrity: sha512-wTTvbS6QjkRV0GJcg2uqU5J6/9Sv6srnqJ+x60xe6pNDg5QaB8aV+OxyhhcZqsmVdEHk55F4kI8mWI6S6cb2zg==}
     peerDependencies:
-      effect: ^4.2.1
+      effect: ^4.2.2
       react: '>=19.0.0 <20.0.0'
       scheduler: '>=0.25.0 <0.29.0'
 
@@ -726,6 +726,11 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
+  '@opentui/core-darwin-arm64@0.9.19':
+    resolution: {integrity: sha512-zZeFFeKE/eVoZXYNw1ZYJqqhUVjt4k+ezYs/0u9Kn/Y7XaVNSVg6qjTbJiRgxrkpjx4qbrLO7/xTL7Vb9I7ffQ==}
+    cpu: [arm64]
+    os: [darwin]
+
   '@opentui/core-darwin-x64@0.4.5':
     resolution: {integrity: sha512-R2bocsg55gwjOqCp/MWFgFYzRmsduKegB6nzgFAPCvAD/L5Jf30xpWJWFlSg3x8vxe1L9WJ84dfqa4M7mZZ3wA==}
     cpu: [x64]
@@ -733,6 +738,11 @@ packages:
 
   '@opentui/core-darwin-x64@0.9.17':
     resolution: {integrity: sha512-+pBJuwLtTOniRIJjghxUCxDA+3lLuKplIiKwxjfz/FpQog1BNATBAmjgr5hoskIqwDRZWh+ze0Ha22dGIRS/Lg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@opentui/core-darwin-x64@0.9.19':
+    resolution: {integrity: sha512-nHuvYVbJcPCKnNgVA5GF8KNan4/nKpEbC69O0hPY/BuKLqX5DN1NSkwDF1XBRqtZJhhKkI8Nn3fOkssn5t8xGw==}
     cpu: [x64]
     os: [darwin]
 
@@ -748,6 +758,12 @@ packages:
     os: [linux]
     libc: [musl]
 
+  '@opentui/core-linux-arm64-musl@0.9.19':
+    resolution: {integrity: sha512-t1v16u3hKOWSoXaQfBiC2BhHwszYGEvkL/CTNASV/X1pfptcP2zI3+p7f9TCUX+PvI4B/9pYAL7gQZoWh824Og==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
   '@opentui/core-linux-arm64@0.4.5':
     resolution: {integrity: sha512-R4MZ25a4CzOAGVjW9aj1hUfzQGVfCJwrwBDbNs2SXaIvzcZqkxCVtU4FoQ5LsaD0j/BdNQVg2CIfFkFsm1fDuQ==}
     cpu: [arm64]
@@ -755,6 +771,11 @@ packages:
 
   '@opentui/core-linux-arm64@0.9.17':
     resolution: {integrity: sha512-0ZIheQr5H4D9gVwswgLih0eYLnzNbLV44ZEAyifxjND2HIoG582jTYb/VkTEtWCjoAGhm6eVTHCtqybhQ7IRUA==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@opentui/core-linux-arm64@0.9.19':
+    resolution: {integrity: sha512-6dIkho+tmej88ukVvG0q64AUyOM9r2rLh9sVy8h/bBuveYg5M4M4hnDHx0N9/0mDTFgbvmYnG1AY4h4uNsOWKw==}
     cpu: [arm64]
     os: [linux]
 
@@ -770,6 +791,12 @@ packages:
     os: [linux]
     libc: [musl]
 
+  '@opentui/core-linux-x64-musl@0.9.19':
+    resolution: {integrity: sha512-4ySPz7wrqM5YVUj5koXjvlEyzwpAR4OPPImFcaDgd4PHiEoO8pY0uhLbFCzzH2rHH922gu8KMYsTfBtabeMhCQ==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
   '@opentui/core-linux-x64@0.4.5':
     resolution: {integrity: sha512-SNyuQoxMKI1vuJhgxSSW96adWM6LqFl2SoS3GM4tGeneGOanVVG2Y06PvlytXvF4cKik97t0rqkVMRetmOs93w==}
     cpu: [x64]
@@ -777,6 +804,11 @@ packages:
 
   '@opentui/core-linux-x64@0.9.17':
     resolution: {integrity: sha512-2jzIAeVdRPQdbflHalt1fTA/p69CWgwwpWNGEeg/LGnDtfIyzIH12hGaPZzHaQZWjW61LfCdM7VjFpVeuTCnKg==}
+    cpu: [x64]
+    os: [linux]
+
+  '@opentui/core-linux-x64@0.9.19':
+    resolution: {integrity: sha512-kxhmaB5uCINksms0RGM0vNlRe77IEqaLKx4hxJewgrZW+1X/b4Kd7J++M3OreBDBSRNwdRSdwiGf3iH5D3JSnw==}
     cpu: [x64]
     os: [linux]
 
@@ -790,6 +822,11 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  '@opentui/core-win32-arm64@0.9.19':
+    resolution: {integrity: sha512-PshBOjIeVGG1WGq7GuegZaR/QDBAgQkrxNbzEFz3lCGB0r+zEuHCYUicxNpER6WClz+OeNpWGLiL/5LYNz5QrA==}
+    cpu: [arm64]
+    os: [win32]
+
   '@opentui/core-win32-x64@0.4.5':
     resolution: {integrity: sha512-Y8T/yXCDGagRGiQrtmuB6AhRcPucKFs/Dre3v8kJwNYqDccI4FzUPKclZ7djfmRZNjl7JUqPhZZP/PwDpQocMg==}
     cpu: [x64]
@@ -797,6 +834,11 @@ packages:
 
   '@opentui/core-win32-x64@0.9.17':
     resolution: {integrity: sha512-r9CluV+Z3zBMhHAtd3brR/pvzwU+aF7GoXlQMcklmFYDs3hukcTRe3sbThYtXfeI99yv2EzzihkH3IX2ZjFdjQ==}
+    cpu: [x64]
+    os: [win32]
+
+  '@opentui/core-win32-x64@0.9.19':
+    resolution: {integrity: sha512-pTYNc174qJ/C5tj/7SlZyIRVHaW7w7Ii786+OCnnUJZcyPbP8fBu7OAsvNmHd+mHM3KYcwaAkwHju5qCE35jEw==}
     cpu: [x64]
     os: [win32]
 
@@ -811,6 +853,12 @@ packages:
     peerDependencies:
       web-tree-sitter: 0.25.10
 
+  '@opentui/core@0.9.19':
+    resolution: {integrity: sha512-XVQYdAZbydaaeROy8Esr0JzfuPDBq90/Cf5xswbh5vd9zFy+gFasMRQpsp3s0z6I5mL91AZ/XCj0TFm8SgaUww==}
+    engines: {bun: '>=1.3.14', node: '>=26.4.0'}
+    peerDependencies:
+      web-tree-sitter: 0.25.10
+
   '@opentui/react@0.4.5':
     resolution: {integrity: sha512-n88Vx0cMmAu++/S14WscjvdcT46IDcxve02jMtcfHQ9j6cySRHfILfGEpOB7xxc8RpCwQceEyOjkKkfzPzm6Jg==}
     peerDependencies:
@@ -818,8 +866,8 @@ packages:
       react-devtools-core: ^7.0.1
       ws: ^8.18.0
 
-  '@opentui/react@0.9.17':
-    resolution: {integrity: sha512-PZDSSuxGcfvao732UUj5LdReuixUbazjt3hIs21/SttCE0oR0xr4INZrp/vaTc5j5m4vz+RC3KvAutovg7/8TQ==}
+  '@opentui/react@0.9.19':
+    resolution: {integrity: sha512-bwPXl2tCNxIJQ3+GnIBpdRg3xDGbuytUIYHqUFgRb0rVh03ajvqk2GjOLQSI5qaL7VrPSOWfjlcLfSrxOZDGOg==}
     peerDependencies:
       react: '>=19.2.0'
       react-devtools-core: ^7.0.1
@@ -1868,6 +1916,9 @@ packages:
   effect@4.2.1:
     resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
 
+  effect@4.2.2:
+    resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
+
   elkjs@0.12.2:
     resolution: {integrity: sha512-YC42gyUwsOeKWB/EVTr1abEnNhDEoz+qeLshCBufNW0qrJPcxk+/s1lih4Sbke4BOgjficJGvJ2D9jL/QTC/ew==}
 
@@ -2612,11 +2663,11 @@ snapshots:
   '@carlesandres/house-linux-x64@0.5.1':
     optional: true
 
-  '@carlesandres/tui-kit@0.2.1(@opentui/core@0.9.17(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/react@0.9.17(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4))(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)':
+  '@carlesandres/tui-kit@0.2.1(@opentui/core@0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/react@0.9.19(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4))(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)':
     dependencies:
       '@opencode/theme': 2.5.1(typescript@7.1.2)(web-tree-sitter@0.25.10)
-      '@opentui/core': 0.9.17(typescript@7.1.2)(web-tree-sitter@0.25.10)
-      '@opentui/react': 0.9.17(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
+      '@opentui/core': 0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)
+      '@opentui/react': 0.9.19(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
       react: 19.3.1
     transitivePeerDependencies:
       - typescript
@@ -2754,9 +2805,9 @@ snapshots:
       fast-wrap-ansi: 0.2.2
       sisteransi: 1.0.5
 
-  '@effect/atom-react@4.2.1(effect@4.2.1)(react@19.3.1)(scheduler@0.28.0)':
+  '@effect/atom-react@4.2.2(effect@4.2.2)(react@19.3.1)(scheduler@0.28.0)':
     dependencies:
-      effect: 4.2.1
+      effect: 4.2.2
       react: 19.3.1
       scheduler: 0.28.0
 
@@ -3020,10 +3071,16 @@ snapshots:
   '@opentui/core-darwin-arm64@0.9.17':
     optional: true
 
+  '@opentui/core-darwin-arm64@0.9.19':
+    optional: true
+
   '@opentui/core-darwin-x64@0.4.5':
     optional: true
 
   '@opentui/core-darwin-x64@0.9.17':
+    optional: true
+
+  '@opentui/core-darwin-x64@0.9.19':
     optional: true
 
   '@opentui/core-linux-arm64-musl@0.4.5':
@@ -3032,10 +3089,16 @@ snapshots:
   '@opentui/core-linux-arm64-musl@0.9.17':
     optional: true
 
+  '@opentui/core-linux-arm64-musl@0.9.19':
+    optional: true
+
   '@opentui/core-linux-arm64@0.4.5':
     optional: true
 
   '@opentui/core-linux-arm64@0.9.17':
+    optional: true
+
+  '@opentui/core-linux-arm64@0.9.19':
     optional: true
 
   '@opentui/core-linux-x64-musl@0.4.5':
@@ -3044,10 +3107,16 @@ snapshots:
   '@opentui/core-linux-x64-musl@0.9.17':
     optional: true
 
+  '@opentui/core-linux-x64-musl@0.9.19':
+    optional: true
+
   '@opentui/core-linux-x64@0.4.5':
     optional: true
 
   '@opentui/core-linux-x64@0.9.17':
+    optional: true
+
+  '@opentui/core-linux-x64@0.9.19':
     optional: true
 
   '@opentui/core-win32-arm64@0.4.5':
@@ -3056,10 +3125,16 @@ snapshots:
   '@opentui/core-win32-arm64@0.9.17':
     optional: true
 
+  '@opentui/core-win32-arm64@0.9.19':
+    optional: true
+
   '@opentui/core-win32-x64@0.4.5':
     optional: true
 
   '@opentui/core-win32-x64@0.9.17':
+    optional: true
+
+  '@opentui/core-win32-x64@0.9.19':
     optional: true
 
   '@opentui/core@0.4.5(typescript@7.1.2)(web-tree-sitter@0.25.10)':
@@ -3100,6 +3175,24 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
+  '@opentui/core@0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)':
+    dependencies:
+      bun-ffi-structs: 0.3.1(typescript@7.1.2)
+      diff: 9.0.0
+      string-width: 7.2.0
+      web-tree-sitter: 0.25.10
+    optionalDependencies:
+      '@opentui/core-darwin-arm64': 0.9.19
+      '@opentui/core-darwin-x64': 0.9.19
+      '@opentui/core-linux-arm64': 0.9.19
+      '@opentui/core-linux-arm64-musl': 0.9.19
+      '@opentui/core-linux-x64': 0.9.19
+      '@opentui/core-linux-x64-musl': 0.9.19
+      '@opentui/core-win32-arm64': 0.9.19
+      '@opentui/core-win32-x64': 0.9.19
+    transitivePeerDependencies:
+      - typescript
+
   '@opentui/react@0.4.5(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)':
     dependencies:
       '@opentui/core': 0.4.5(typescript@7.1.2)(web-tree-sitter@0.25.10)
@@ -3111,9 +3204,9 @@ snapshots:
       - typescript
       - web-tree-sitter
 
-  '@opentui/react@0.9.17(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)':
+  '@opentui/react@0.9.19(react-devtools-core@7.0.1)(react@19.3.1)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)':
     dependencies:
-      '@opentui/core': 0.9.17(typescript@7.1.2)(web-tree-sitter@0.25.10)
+      '@opentui/core': 0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)
       react: 19.3.1
       react-devtools-core: 7.0.1
       react-reconciler: 0.33.0(react@19.3.1)
@@ -3948,6 +4041,8 @@ snapshots:
       domhandler: 6.0.1
 
   effect@4.2.1: {}
+
+  effect@4.2.2: {}
 
   elkjs@0.12.2: {}
 

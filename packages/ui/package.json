@@ -18,8 +18,8 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
-		"@opentui/core": "0.9.17",
-		"@opentui/react": "0.9.17",
+		"@opentui/core": "0.9.19",
+		"@opentui/react": "0.9.19",
 		"@parcel/watcher": "2.6.0",
 		"@types/bun": "1.5.0",
 		"@types/react": "19.3.4",
@@ -32,8 +32,8 @@
 		"typescript": "7.1.2"
 	},
 	"peerDependencies": {
-		"@opentui/core": "0.9.17",
-		"@opentui/react": "0.9.17",
+		"@opentui/core": "0.9.19",
+		"@opentui/react": "0.9.19",
 		"react": "19.3.1"
 	}
 }
