@@ -1988,12 +1988,12 @@ export const Browser = ({
 		// nothing: it doesn't quit while one is open.
 		if (floatingOverlayRef.current.kind === "command-palette") {
 			handlePaletteKey(key)
-			if (!paletteInputReadyRef.current || (key.ctrl && key.name === "c")) key.preventDefault()
+			if (key.ctrl && key.name === "c") key.preventDefault()
 			return
 		}
 		if (floatingOverlayRef.current.kind === "prompt") {
 			handlePromptKey(key)
-			if (!promptInputReadyRef.current || (key.ctrl && key.name === "c")) key.preventDefault()
+			if (key.ctrl && key.name === "c") key.preventDefault()
 			return
 		}
 
