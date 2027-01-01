@@ -6,7 +6,7 @@ settings:
 
 overrides:
   '@opencode/theme>@opentui/core': 0.9.19
-  '@opencode/theme>effect': 4.2.1
+  '@opencode/theme>effect': 4.2.2
   web-tree-sitter: 0.25.10
   tuistory>zod: ^4.6.6
   tuistory>@hono/node-server: ^2.1.6
@@ -1865,9 +1865,6 @@ packages:
     resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
     engines: {node: '>=20.19.0'}
 
-  effect@4.2.1:
-    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
-
   effect@4.2.2:
     resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
 
@@ -3008,7 +3005,7 @@ snapshots:
   '@opencode/theme@2.5.1(typescript@7.1.2)(web-tree-sitter@0.25.10)':
     dependencies:
       '@opentui/core': 0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)
-      effect: 4.2.1
+      effect: 4.2.2
     transitivePeerDependencies:
       - typescript
       - web-tree-sitter
@@ -3945,8 +3942,6 @@ snapshots:
       dom-serializer: 3.2.0
       domelementtype: 3.0.0
       domhandler: 6.0.1
-
-  effect@4.2.1: {}
 
   effect@4.2.2: {}
 
