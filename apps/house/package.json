@@ -73,7 +73,7 @@
 	},
 	"dependencies": {
 		"@carlesandres/tui-kit": "0.2.1",
-		"@effect/atom-react": "4.2.1",
+		"@effect/atom-react": "4.2.2",
 		"@house/options": "workspace:*",
 		"@house/ui": "workspace:*",
 		"@opentui/core": "0.9.19",
@@ -84,7 +84,7 @@
 		"@shikijs/langs": "4.8.2",
 		"@shikijs/themes": "4.8.2",
 		"commander": "^15.1.0",
-		"effect": "4.2.1",
+		"effect": "4.2.2",
 		"github-slugger": "2.0.0",
 		"marked": "^18.4.4",
 		"react": "19.3.1",
