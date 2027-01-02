@@ -30,6 +30,7 @@
 		},
 		"format:check": {},
 		"lint": {
+			"dependsOn": ["transit"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/.oxlintrc.json",
@@ -52,6 +53,7 @@
 			"persistent": true
 		},
 		"test": {
+			"dependsOn": ["transit"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/.oxlintrc.json",
@@ -64,7 +66,14 @@
 		"test:pty": {
 			"cache": false
 		},
-		"typecheck": {},
+		// No package has a `transit` script. Tasks that read other workspace packages' source depend on it,
+		// so a change there reruns them instead of replaying a cached result, without waiting for a build.
+		"transit": {
+			"dependsOn": ["^transit"]
+		},
+		"typecheck": {
+			"dependsOn": ["transit"]
+		},
 		"verify:github": {
 			"cache": false
 		}
